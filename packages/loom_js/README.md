@@ -85,7 +85,7 @@ const worker = new Worker(new Client({ url: "https://loom.example", token: readW
 
 const stop = new AbortController();
 process.on("SIGTERM", () => stop.abort());
-await worker.run({ signal: stop.signal });
+await worker.run({ signal: stop.signal });   // idle discovery waits for new work (waitMs, default 5000)
 ```
 
 | Call | What it does |

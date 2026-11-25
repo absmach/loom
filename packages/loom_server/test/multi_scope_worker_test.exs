@@ -111,6 +111,20 @@ defmodule Loom.Server.MultiScopeWorkerTest do
     assert Enum.map(only_a, & &1["workflow_id"]) == [a]
   end
 
+  test "a waiting multi-scope discovery is woken by work in any granted scope", c do
+    multi = c.client.("multi")
+    waiting = Task.async(fn -> W.discover(multi, Map.put(filters(), "wait_ms", 10_000)) end)
+    Process.sleep(200)
+    submitted = System.monotonic_time(:millisecond)
+    b = submit(c.client.("app-b"), "b-wake")
+
+    assert {:ok, %{"attempts" => [%{"workflow_id" => ^b, "scope" => scope}]}} =
+             Task.await(waiting, 15_000)
+
+    assert scope == json(@b)
+    assert System.monotonic_time(:millisecond) - submitted < 800
+  end
+
   test "a single-scope worker is unchanged and cannot reach another scope", c do
     a = submit(c.client.("app-a"), "a-2")
     _b = submit(c.client.("app-b"), "b-2")

@@ -26,7 +26,7 @@ worker := &loom.Worker{
         {Name: "agent.research", Version: "1"}: research,
     },
 }
-log.Fatal(worker.Run(ctx, 500*time.Millisecond))
+log.Fatal(worker.Run(ctx, 500*time.Millisecond)) // idle discovery waits for new work; 500 ms is the fallback poll
 ```
 
 ## Write a handler

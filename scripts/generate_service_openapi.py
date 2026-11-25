@@ -315,8 +315,8 @@ def generate():
                      "worker_instance": ID, "build_id": ID}
         if action == "discover":
             fields = {"operations": array(obj({"operation": ID, "version": ID}), 1, 32),
-                      "after_id": string(), "limit": integer(1, 64), **placement}
-            optional = ["after_id", "limit", "labels", "worker_instance", "build_id"]
+                      "after_id": string(), "limit": integer(1, 64), "wait_ms": integer(0, 25000), **placement}
+            optional = ["after_id", "limit", "wait_ms", "labels", "worker_instance", "build_id"]
         if action == "claim":
             fields.update(placement)
             optional = ["labels", "worker_instance", "build_id"]

@@ -11,7 +11,7 @@ request(Instance, Action, Context, Command) ->
         true ->
             O = loom_instance:options(Instance),
             case Action of
-                discover -> discover(O, Context, Command);
+                discover -> discover_waiting(O, Context, Command);
                 pending -> pending(O, Context, maps:get(workflow_id, Command));
                 _ ->
                     Result = loom_store:authorized_transaction(loom_services:store(O),
@@ -299,8 +299,10 @@ projection(#execution{result = Result}) ->
         push => maps:get(push, R, null)}.
 valid(discover, C, Cmd) when is_map(Cmd) ->
     Ops=maps:get(operations,Cmd,[]),After=maps:get(after_id,Cmd,<<>>),Limit=maps:get(limit,Cmd,32),
+    Wait=maps:get(wait_ms,Cmd,0),
     element(1,loom_protocol:validate(context,C))=:=ok andalso
-    lists:all(fun(K)->lists:member(K,[operations,after_id,limit,labels,worker_instance,build_id]) end,maps:keys(Cmd)) andalso
+    is_integer(Wait) andalso Wait>=0 andalso Wait=<25000 andalso
+    lists:all(fun(K)->lists:member(K,[operations,after_id,limit,labels,worker_instance,build_id,wait_ms]) end,maps:keys(Cmd)) andalso
     worker_placement(Cmd) andalso
     is_binary(After) andalso byte_size(After)=<256 andalso
     is_integer(Limit) andalso Limit>=1 andalso Limit=<64 andalso
@@ -410,6 +412,19 @@ placed(O,P,E,Cmd,Actor) ->
     Current=loom_worker_build:current(O,maps:get(scope,maps:get(context,loom_workflow:metadata(P)))),
     eligible(E,maps:get(labels,Cmd,#{}),instance(Cmd,Actor),maps:get(build_id,Cmd,null),Current,now_ms()).
 instance(Cmd,Actor) -> maps:get(worker_instance,Cmd,Actor).
+
+%% With `wait_ms`, a first page with nothing to claim waits until an attempt is
+%% queued in the scope (loom_remote_wake) or the wait passes, then answers. A later
+%% page (`after_id`) never waits: the worker is paging through a backlog.
+discover_waiting(O,C,Cmd) ->
+    case {maps:get(wait_ms,Cmd,0),maps:get(after_id,Cmd,<<>>)} of
+        {Wait,<<>>} when Wait>0 ->
+            Plain=maps:remove(wait_ms,Cmd),
+            loom_remote_wake:wait(fun() -> discover(O,C,Plain) end,
+                fun({ok,#{attempts:=[_|_]}}) -> true; ({ok,_}) -> false; (_) -> true end,
+                {maps:get(instance_id,O),[maps:get(scope,C)],Wait});
+        _ -> discover(O,C,maps:remove(wait_ms,Cmd))
+    end.
 
 rank(#execution{result=R}) ->
     case maps:get(priority,R,normal) of critical->3;high->2;normal->1;low->0 end.

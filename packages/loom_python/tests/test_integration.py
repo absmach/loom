@@ -163,8 +163,24 @@ class IntegrationTest(unittest.TestCase):
         self.assertEqual(unknown.exception.code, "unknown_query")
         self.app.send_message(run_id, "stop", True)
         worker.join(timeout=30)
-        run = self.app.get(f"/v1/runs/{run_id}")
-        self.assertEqual(run["status"], "completed")
+        # The run settles just after the worker reports, so wait for it.
+        self.assertEqual(self.run_until(run_id, "completed")["status"], "completed")
+
+    def test_a_waiting_worker_gets_new_work_at_once(self):
+        result = {}
+        def work():
+            result["handled"] = self.worker.run_once(wait_ms=5000)
+            result["returned"] = time.monotonic()
+        waiting = threading.Thread(target=work, daemon=True)
+        waiting.start()
+        time.sleep(0.3)
+        submitted = time.monotonic()
+        run_id = self.submit("final")
+        waiting.join(timeout=10)
+        self.assertEqual(result["handled"], 1)
+        # Woken when the attempt was queued, well before the one-second recheck.
+        self.assertLess(result["returned"] - submitted, 0.9)
+        self.run_until(run_id, "failed", timeout=20)
 
     def test_non_retryable_failure_is_final(self):
         run_id = self.submit("final")

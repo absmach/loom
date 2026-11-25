@@ -74,12 +74,18 @@ export class Worker {
     });
   }
 
-  /** Async iterator over every currently discoverable attempt for these operations. */
-  async *discover() {
+  /**
+   * Async iterator over every currently discoverable attempt for these operations.
+   * With `waitMs`, an empty first page waits up to that long for an attempt to be
+   * queued, and Loom answers the moment one is (no polling delay).
+   */
+  async *discover({ waitMs = 0, signal } = {}) {
     let after = null;
     for (;;) {
-      const body = { operations: this.operations(), limit: 32, ...this.placement, ...(after ? { after_id: after } : {}) };
-      const page = await this.client.post("/v1/worker/discover", body);
+      const wait = !after && waitMs > 0 ? { wait_ms: waitMs } : {};
+      const body = { operations: this.operations(), limit: 32, ...this.placement, ...wait, ...(after ? { after_id: after } : {}) };
+      const options = wait.wait_ms ? { timeoutMs: waitMs + 5000, signal } : {};
+      const page = await this.client.post("/v1/worker/discover", body, options);
       yield* page.attempts ?? [];
       if (page.scan_complete ?? true) return;
       if (!page.after_id) return;
@@ -88,9 +94,9 @@ export class Worker {
   }
 
   /** Handle every currently discoverable attempt, `concurrency` at a time; resolves with how many ran. */
-  async runOnce() {
+  async runOnce({ waitMs = 0, signal } = {}) {
     const items = [];
-    for await (const item of this.discover()) items.push(item);
+    for await (const item of this.discover({ waitMs, signal })) items.push(item);
     let handled = 0;
     let next = 0;
     const lane = async () => {
@@ -107,12 +113,23 @@ export class Worker {
     return handled;
   }
 
-  /** Poll until `signal` aborts. Errors are logged and polling continues. */
-  async run({ signal, pollMs = 500 } = {}) {
+  /**
+   * Work until `signal` aborts. Idle discovery waits up to `waitMs` (default 5000)
+   * for new attempts, which Loom hands over as soon as they are queued; a server
+   * without waiting discovery is polled every `pollMs` instead. Errors are logged
+   * and work continues.
+   */
+  async run({ signal, pollMs = 500, waitMs = 5000 } = {}) {
+    let wait = waitMs;
     while (!signal?.aborted) {
       try {
-        if ((await this.runOnce()) === 0) await sleep(pollMs, signal);
+        if ((await this.runOnce({ waitMs: wait, signal })) === 0 && !wait) await sleep(pollMs, signal);
       } catch (error) {
+        if (signal?.aborted) return;
+        if (wait && error instanceof LoomError && error.status === 422) {
+          wait = 0; // An older server: poll instead.
+          continue;
+        }
         if (!(error instanceof LoomError || error instanceof TransportError)) throw error;
         this.logger.warn?.(`discovery failed: ${error.message}`);
         await sleep(pollMs, signal);

@@ -71,33 +71,51 @@ class Worker:
     def operations(self) -> list:
         return [{"operation": n, "version": v} for (n, v) in sorted(self.handlers)]
 
-    def discover(self) -> Iterable[Dict[str, Any]]:
+    def discover(self, wait_ms: int = 0) -> Iterable[Dict[str, Any]]:
+        """Every currently discoverable attempt. With ``wait_ms``, an empty first page
+        waits up to that long for an attempt to be queued; Loom answers the moment one
+        is, so there is no polling delay."""
         after = None
         while True:
             body: Dict[str, Any] = {"operations": self.operations(), "limit": 32, **self.placement}
+            timeout = None
             if after:
                 body["after_id"] = after
-            page = self.client.post("/v1/worker/discover", body)
+            elif wait_ms > 0:
+                body["wait_ms"] = wait_ms
+                timeout = self.client.timeout + wait_ms / 1000
+            page = (self.client.post("/v1/worker/discover", body, timeout) if timeout
+                    else self.client.post("/v1/worker/discover", body))
             yield from page.get("attempts", [])
             if page.get("scan_complete", True) or not page.get("after_id"):
                 return
             after = page["after_id"]
 
-    def run_once(self) -> int:
+    def run_once(self, wait_ms: int = 0) -> int:
         """Handle every currently discoverable attempt; returns how many ran."""
         handled = 0
-        for item in list(self.discover()):
+        for item in list(self.discover(wait_ms)):
             if self.handle(item):
                 handled += 1
         return handled
 
-    def run(self, stop: threading.Event, poll_s: float = 0.5) -> None:
-        """Poll until ``stop`` is set. Errors are logged and polling continues."""
+    def run(self, stop: threading.Event, poll_s: float = 0.5, wait_ms: int = 5000) -> None:
+        """Work until ``stop`` is set. Idle discovery waits up to ``wait_ms`` for new
+        attempts, handed over as soon as they are queued (so ``stop`` takes effect
+        within that time); a server without waiting discovery is polled every
+        ``poll_s``. Errors are logged and work continues."""
+        wait = wait_ms
         while not stop.is_set():
             try:
-                if self.run_once() == 0:
+                if self.run_once(wait) == 0 and not wait:
                     stop.wait(poll_s)
-            except (LoomError, TransportError) as err:
+            except LoomError as err:
+                if wait and err.status == 422:
+                    wait = 0  # An older server: poll instead.
+                    continue
+                log.warning("discovery failed: %s", err)
+                stop.wait(poll_s)
+            except TransportError as err:
                 log.warning("discovery failed: %s", err)
                 stop.wait(poll_s)
 

@@ -593,7 +593,7 @@ revision. Worker identity comes from the authenticated actor, never a body field
 
 | Action | Required JSON fields | Result |
 | --- | --- | --- |
-| `discover` | `operations`: 1–32 `{operation, version}` objects; optional `after_id`, `limit` (1–64) | Scoped live candidates across workflows, `after_id` and `scan_complete` |
+| `discover` | `operations`: 1–32 `{operation, version}` objects; optional `after_id`, `limit` (1–64), `wait_ms` (0–25,000) | Scoped live candidates across workflows, `after_id` and `scan_complete` |
 | `pending` | `workflow_id` | Unclaimed live attempts for this known workflow |
 | `claim` | `workflow_id`, `attempt_id`, `claim_id` | Frozen envelope and lease deadline; exact replay returns original receipt |
 | `start` | Same identity | Permission to start until returned lease deadline; replay does not extend it |
@@ -714,6 +714,19 @@ carry `scopes`; duplicates, empty lists and partial scopes make the principal in
   `after_id` must name its `scope`. Carry the candidate's `scope` into `claim`,
   `start`, `heartbeat`, `complete` and `status` for that attempt.
 - Single-scope credentials behave as before, and their candidates carry no `scope`.
+- A multi-scope `discover` with `wait_ms` waits once, across all granted scopes.
+
+### Waiting discovery
+
+`discover` with `wait_ms` is a long poll: when the first page (no `after_id`) has
+nothing to claim, the request waits until an attempt for the caller's scope is
+queued, and answers the moment it is, or returns an empty page when `wait_ms`
+passes. The engine wakes waiting requests when it queues a remote attempt (also
+across connected nodes), and each waiter rechecks storage every second, so a missed
+wake-up only costs latency. An idle worker therefore makes one request per wait
+instead of one per poll interval, and a new attempt is handed over in milliseconds.
+The JavaScript, Python and Go workers wait 5 s per idle request by default and fall
+back to polling on a server that rejects `wait_ms`.
 
 ## Execution primitives and observations
 

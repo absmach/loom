@@ -254,9 +254,11 @@ export interface DiscoveredAttempt {
 export class Worker {
   constructor(client: Client, handlers: Record<string, Record<string, Handler>>, options?: WorkerOptions);
   operations(): { operation: string; version: string }[];
-  discover(): AsyncGenerator<DiscoveredAttempt, void>;
-  runOnce(): Promise<number>;
-  run(options?: { signal?: AbortSignal; pollMs?: number }): Promise<void>;
+  /** `waitMs`: an empty first page waits that long for an attempt to be queued. */
+  discover(options?: { waitMs?: number; signal?: AbortSignal }): AsyncGenerator<DiscoveredAttempt, void>;
+  runOnce(options?: { waitMs?: number; signal?: AbortSignal }): Promise<number>;
+  /** Idle discovery waits up to `waitMs` (default 5000); `pollMs` applies to servers without waiting discovery. */
+  run(options?: { signal?: AbortSignal; pollMs?: number; waitMs?: number }): Promise<void>;
   handle(item: DiscoveredAttempt): Promise<boolean>;
 }
 

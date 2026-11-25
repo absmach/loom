@@ -32,7 +32,8 @@ export class Client {
     this.codec = codec ?? plainCodec;
   }
 
-  async request(method, path, body, { timeoutMs = this.timeoutMs } = {}) {
+  /** `signal` aborts the request (not retried), for example a waiting discovery at shutdown. */
+  async request(method, path, body, { timeoutMs = this.timeoutMs, signal } = {}) {
     const data = body === undefined ? undefined : JSON.stringify(body);
     let last;
     for (let attempt = 0; attempt <= this.retries; attempt++) {
@@ -48,9 +49,10 @@ export class Client {
             ...this.headers,
           },
           body: data,
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: signal ? AbortSignal.any([AbortSignal.timeout(timeoutMs), signal]) : AbortSignal.timeout(timeoutMs),
         });
       } catch (error) {
+        if (signal?.aborted) throw error;
         last = error;
         if (attempt < this.retries) await sleep(Math.min(200 * 2 ** attempt, 2000));
         continue;

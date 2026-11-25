@@ -31,6 +31,7 @@ init([]) ->
         intensity => 0,
         period => 1
     },
-    {ok, {SupFlags, []}}.
+    %% Discovery wake-ups for long-polling remote workers (loom_remote_wake).
+    {ok, {SupFlags, [loom_remote_wake:child_spec()]}}.
 
 %% internal functions

@@ -125,7 +125,12 @@ func (w *Worker) operations() []map[string]string {
 }
 
 // Discover lists the attempts currently waiting for this worker's operations.
-func (w *Worker) Discover(ctx context.Context) ([]Attempt, error) {
+func (w *Worker) Discover(ctx context.Context) ([]Attempt, error) { return w.DiscoverWait(ctx, 0) }
+
+// DiscoverWait is Discover that, when nothing is waiting, waits up to wait for an
+// attempt to be queued; Loom answers the moment one is, so there is no polling
+// delay. Cancelling ctx ends the wait.
+func (w *Worker) DiscoverWait(ctx context.Context, wait time.Duration) ([]Attempt, error) {
 	w.defaults()
 	var all []Attempt
 	after := ""
@@ -137,6 +142,8 @@ func (w *Worker) Discover(ctx context.Context) ([]Attempt, error) {
 		}
 		if after != "" {
 			body["after_id"] = after
+		} else if wait > 0 {
+			body["wait_ms"] = wait.Milliseconds()
 		}
 		var page struct {
 			Attempts     []Attempt `json:"attempts"`
@@ -156,8 +163,10 @@ func (w *Worker) Discover(ctx context.Context) ([]Attempt, error) {
 
 // RunOnce handles every currently discoverable attempt, up to Concurrency at
 // once; it returns how many ran.
-func (w *Worker) RunOnce(ctx context.Context) (int, error) {
-	attempts, err := w.Discover(ctx)
+func (w *Worker) RunOnce(ctx context.Context) (int, error) { return w.runOnce(ctx, 0) }
+
+func (w *Worker) runOnce(ctx context.Context, wait time.Duration) (int, error) {
+	attempts, err := w.DiscoverWait(ctx, wait)
 	if err != nil {
 		return 0, err
 	}
@@ -187,17 +196,27 @@ func (w *Worker) RunOnce(ctx context.Context) (int, error) {
 	return handled, nil
 }
 
-// Run polls until ctx is done. Errors are logged and polling continues.
+// Run works until ctx is done. Idle discovery waits up to 5 s for new attempts,
+// handed over as soon as they are queued; a server without waiting discovery is
+// polled every poll (default 500 ms). Errors are logged and work continues.
 func (w *Worker) Run(ctx context.Context, poll time.Duration) error {
 	if poll <= 0 {
 		poll = 500 * time.Millisecond
 	}
+	wait := 5 * time.Second
 	for ctx.Err() == nil {
-		n, err := w.RunOnce(ctx)
+		n, err := w.runOnce(ctx, wait)
+		if err != nil && ctx.Err() != nil {
+			break
+		}
+		if err != nil && wait > 0 && ErrorStatus(err) == 422 {
+			wait = 0 // An older server: poll instead.
+			continue
+		}
 		if err != nil {
 			w.Logger.Warn("loom discovery failed", "error", err)
 		}
-		if n == 0 || err != nil {
+		if (n == 0 && wait == 0) || err != nil {
 			select {
 			case <-ctx.Done():
 			case <-time.After(poll):

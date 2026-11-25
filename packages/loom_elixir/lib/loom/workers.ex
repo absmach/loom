@@ -46,6 +46,29 @@ defmodule Loom.Workers do
     end
   end
 
+  @doc """
+  Waiting discovery over several scopes: calls `discover` (a zero-arity function
+  returning a discovery reply) until a reply has attempts, or `wait_ms` passes,
+  woken whenever the engine queues a remote attempt in one of `scopes`. A single
+  scope's `discover/3` takes `wait_ms` directly.
+  """
+  def wait_for_attempts(instance, scopes, wait_ms, discover)
+      when is_list(scopes) and is_integer(wait_ms) and is_function(discover, 0) do
+    found = fn
+      {:ok, %{attempts: [_ | _]}} -> true
+      {:ok, _} -> false
+      _ -> true
+    end
+
+    guarded(fn ->
+      :loom_remote_wake.wait(
+        discover,
+        found,
+        {:loom_instance.options(instance).instance_id, scopes, wait_ms}
+      )
+    end)
+  end
+
   @doc false
   def queries(instance, context, command),
     do: guarded(fn -> :loom_run_query.poll(instance, context, command) end)

@@ -102,7 +102,25 @@ defmodule Loom.Server.Workers do
   end
 
   # Cursors are per scope: paging a multi-scope discovery needs an explicit "scope".
+  # With "wait_ms", one wait covers every granted scope (:loom_remote_wake).
   defp discover_all(instance, principal, body) do
+    {wait, body} = Map.pop(body, "wait_ms", 0)
+
+    if is_integer(wait) and wait in 1..25_000 do
+      Loom.Workers.wait_for_attempts(
+        instance,
+        Loom.Server.Access.scopes(principal),
+        wait,
+        fn -> discover_scopes(instance, principal, body) end
+      )
+    else
+      if wait in [0, nil],
+        do: discover_scopes(instance, principal, body),
+        else: {:error, %{code: :invalid_request}}
+    end
+  end
+
+  defp discover_scopes(instance, principal, body) do
     limit = Map.get(body, "limit", 32)
 
     if Map.get(body, "after_id", "") not in ["", nil] or not is_integer(limit) or

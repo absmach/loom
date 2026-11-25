@@ -46,7 +46,8 @@ class Client:
     def token(self) -> str:
         return self._token() if callable(self._token) else self._token
 
-    def request(self, method: str, path: str, body: Optional[dict] = None) -> Any:
+    def request(self, method: str, path: str, body: Optional[dict] = None,
+                timeout: Optional[float] = None) -> Any:
         data = None if body is None else json.dumps(body).encode("utf-8")
         last: Optional[Exception] = None
         for attempt in range(self.retries + 1):
@@ -56,7 +57,7 @@ class Client:
             if data is not None:
                 req.add_header("content-type", "application/json")
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                with urllib.request.urlopen(req, timeout=timeout or self.timeout) as resp:
                     raw = resp.read()
                     return json.loads(raw) if raw else None
             except urllib.error.HTTPError as err:
@@ -164,8 +165,8 @@ class Client:
                                                           "name": name, "value": value, "timeout_ms": timeout_ms})
         return reply["response"]
 
-    def post(self, path: str, body: dict) -> Any:
-        return self.request("POST", path, body)
+    def post(self, path: str, body: dict, timeout: Optional[float] = None) -> Any:
+        return self.request("POST", path, body, timeout)
 
     def get(self, path: str) -> Any:
         return self.request("GET", path)

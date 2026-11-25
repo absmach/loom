@@ -49,7 +49,7 @@ def research(ctx):
 
 worker = Worker(Client("https://loom.example", token=lambda: read_worker_token()),
                 {("agent.research", "1"): research})
-worker.run(stop_event)
+worker.run(stop_event)  # idle discovery waits for new work (wait_ms, default 5000)
 ```
 
 | Call | What it does |

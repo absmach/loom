@@ -118,6 +118,29 @@ defmodule Loom.Server.FlowHttpTest do
              Loom.Client.replay(c.app, id, %{"command_id" => "rp3", "x" => 1})
   end
 
+  test "a waiting discovery answers as soon as an attempt is queued", c do
+    filters = %{"operations" => [%{"operation" => "fixture.draft", "version" => "1"}]}
+
+    # Nothing to claim: the wait runs out and returns an empty page.
+    started = System.monotonic_time(:millisecond)
+
+    assert {:ok, %{"attempts" => []}} =
+             W.discover(c.worker, Map.put(filters, "wait_ms", 300))
+
+    assert System.monotonic_time(:millisecond) - started >= 300
+
+    # Work submitted while the worker waits wakes it at once, well before the
+    # one-second recheck.
+    waiting = Task.async(fn -> W.discover(c.worker, Map.put(filters, "wait_ms", 10_000)) end)
+    Process.sleep(200)
+    submitted = System.monotonic_time(:millisecond)
+    id = submit(c.app, "remote", "wake", %{})
+    assert {:ok, %{"attempts" => [%{"workflow_id" => ^id}]}} = Task.await(waiting, 15_000)
+    assert System.monotonic_time(:millisecond) - submitted < 800
+
+    assert {:error, %{status: 422}} = W.discover(c.worker, Map.put(filters, "wait_ms", 25_001))
+  end
+
   test "rewind is checked over HTTP", c do
     {:ok, %{"workflow_id" => id}} = Loom.Client.submit(c.app, body("remote", "rw1", %{}))
 
