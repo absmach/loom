@@ -164,9 +164,18 @@ Python `client.rewind(run_id, step_id, command_id)`, Elixir `Loom.rewind/3`, and
   a rewind cannot repeat an uncertain effect unseen; a suspended run must be
   reconciled first (`run_not_finished`).
 - **Loops** rewind as one step: rewinding from a loop runs all its iterations again.
+- **Recorded calls are reused** inside the journaled steps that run again
+  (`journal: "reuse"`, the default). Each starts with a copy of the original's
+  completed calls, sleeps and waits: a call made again with the same key and input
+  returns its recorded result without running (reported `reused`), so a fix late in
+  an agent step does not pay for its earlier model calls again. A call whose input
+  changed runs fresh instead of being a `journal_divergence`, and so do calls that
+  failed. Tokens, spawns, continue-as-new and responses are not copied; they belong
+  to the original run. Copied entries show `rewound_from` in the step's journal.
+  `journal: "fresh"` copies nothing, for example to get a new answer from a model
+  call whose input did not change.
 - The new run keeps the input, priority, tags and session, and takes the scope's
-  current worker build, so a fixed worker runs the rewound steps. Within a rewound
-  journaled step, recorded calls are not reused: the step starts fresh.
+  current worker build, so a fixed worker runs the rewound steps.
 - It needs read access to the original and submit authority. The same `command_id`
   returns the same run; reusing it with another step is an `idempotency_conflict`.
 

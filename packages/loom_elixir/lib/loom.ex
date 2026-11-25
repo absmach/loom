@@ -437,9 +437,12 @@ defmodule Loom do
   @doc """
   Runs a finished run again from one step, for example after fixing that step's
   worker: `%{schema_version: 1, command_id: id, workflow_id: original, step_id: step}`
-  with optional `host_run_id`. The new run runs the step and every step after it
+  with optional `host_run_id` and `journal` (`:reuse`, the default, or `:fresh`).
+  The new run runs the step and every step after it
   again; every other step that completed or was skipped keeps its recorded result
-  and is not executed. A gate after which a step runs again asks for a new
+  and is not executed. With `journal: :reuse`, a journaled step that runs again
+  returns the original's recorded result for each call made with the same key and
+  input; a call whose input changed runs fresh. A gate after which a step runs again asks for a new
   decision. If a step that would run again outside that part has an uncertain
   effect, the rewind is refused with `rewind_repeats_uncertain_effect` and the
   `steps`; rewind from such a step to repeat it deliberately.

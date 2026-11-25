@@ -26,6 +26,31 @@ defmodule LoomRewindTest do
     end
   end
 
+  # A journaled agent step: a billable plan call, then research on a topic the
+  # test can change (a code fix), then the broken part.
+  defmodule Agent do
+    @behaviour Loom.Operation
+    def execute(envelope, %{owner: owner} = options) do
+      call = fn key ->
+        send(owner, {:call, key})
+        {:ok, %{"value" => key}}
+      end
+
+      topic = :persistent_term.get(:loom_rewind_topic, "a")
+
+      with {:ok, _} <-
+             Loom.Journal.step(options, "plan", :billable, %{"v" => 1}, fn -> call.("plan") end),
+           {:ok, found} <-
+             Loom.Journal.step(options, "research", :read_only, %{"topic" => topic}, fn ->
+               call.("research")
+             end) do
+        if :persistent_term.get(:loom_rewind_broken, false),
+          do: Loom.Operation.result(envelope, :failed, %{"reason" => "bug"}, retryable: false),
+          else: Loom.Operation.result(envelope, :completed, found)
+      end
+    end
+  end
+
   defmodule Unsure do
     @behaviour Loom.Operation
     def execute(envelope, %{owner: owner}) do
@@ -41,7 +66,10 @@ defmodule LoomRewindTest do
   }
 
   setup do
-    on_exit(fn -> :persistent_term.erase(:loom_rewind_broken) end)
+    on_exit(fn ->
+      :persistent_term.erase(:loom_rewind_broken)
+      :persistent_term.erase(:loom_rewind_topic)
+    end)
 
     i =
       start_supervised!(
@@ -51,6 +79,12 @@ defmodule LoomRewindTest do
          authorization: %{module: Policy, options: %{}},
          operations: %{
            {"work", "1"} => %{module: Work, options: %{owner: self()}, effect: :read_only},
+           {"agent", "1"} => %{
+             module: Agent,
+             options: %{owner: self()},
+             effect: :billable,
+             journaled: true
+           },
            {"unsure", "1"} => %{
              module: Unsure,
              options: %{owner: self()},
@@ -88,6 +122,9 @@ defmodule LoomRewindTest do
             dependencies: deps
           )
 
+        {:agent, id, deps}, w ->
+          Loom.Workflow.operation(w, id, "agent", "1", dependencies: deps)
+
         {:unsure, id, deps}, w ->
           Loom.Workflow.operation(w, id, "unsure", "1", dependencies: deps)
 
@@ -97,14 +134,24 @@ defmodule LoomRewindTest do
     )
   end
 
-  defp rewind(i, id, command_id, step),
+  defp rewind(i, id, command_id, step, extra \\ %{}),
     do:
-      Loom.rewind(i, @context, %{
-        schema_version: 1,
-        command_id: command_id,
-        workflow_id: id,
-        step_id: step
-      })
+      Loom.rewind(
+        i,
+        @context,
+        Map.merge(
+          %{schema_version: 1, command_id: command_id, workflow_id: id, step_id: step},
+          extra
+        )
+      )
+
+  defp calls do
+    receive do
+      {:call, key} -> [key | calls()]
+    after
+      200 -> []
+    end
+  end
 
   defp ran do
     receive do
@@ -230,5 +277,42 @@ defmodule LoomRewindTest do
              Enum.filter(run.steps, &Map.has_key?(&1, :loop)),
              &(not Map.has_key?(&1, :reused))
            )
+  end
+
+  test "a rewound journaled step reuses its recorded calls unless their input changed", %{i: i} do
+    d = definition([{:agent, "agent", []}])
+    :persistent_term.put(:loom_rewind_broken, true)
+
+    {:ok, %{workflow_id: original}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "j", "j", %{}))
+
+    {:ok, _} = Loom.Testing.await_status(i, @context, original, :failed, timeout: 10_000)
+    assert calls() == ["plan", "research"]
+
+    # The fix also changes the research topic: plan is reused, research runs again.
+    :persistent_term.put(:loom_rewind_broken, false)
+    :persistent_term.put(:loom_rewind_topic, "b")
+    {:ok, reply} = rewind(i, original, "jw1", "agent")
+
+    {:ok, _} =
+      Loom.Testing.await_status(i, @context, reply.workflow_id, :completed, timeout: 10_000)
+
+    assert calls() == ["research"]
+
+    {:ok, %{entries: entries}} = Loom.journal(i, @context, reply.workflow_id, "agent")
+    by_key = Map.new(entries, &{&1.key, &1})
+    assert by_key["plan"].rewound_from == original and by_key["plan"].reused_count == 1
+    refute Map.has_key?(by_key["research"], :rewound_from)
+
+    # `journal: :fresh` runs every call again.
+    {:ok, fresh} = rewind(i, original, "jw2", "agent", %{journal: :fresh})
+
+    {:ok, _} =
+      Loom.Testing.await_status(i, @context, fresh.workflow_id, :completed, timeout: 10_000)
+
+    assert calls() == ["plan", "research"]
+
+    # The journal choice is part of the rewind's identity.
+    assert {:error, %{code: :idempotency_conflict}} = rewind(i, original, "jw2", "agent")
   end
 end

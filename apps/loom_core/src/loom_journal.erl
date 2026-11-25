@@ -191,7 +191,7 @@ reconcilable(Effect, Policy) ->
 begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
     Id = id(Envelope, Key), Now = erlang:system_time(millisecond),
     Attempt = E#execution.id,
-    case loom_store:get(Store, journal_entries, Id) of
+    case rewound(loom_store:get(Store, journal_entries, Id), Kind, Effect, Digest) of
         {error, not_found} ->
             case {length(entries(Store, Envelope)) < ?MAX_ENTRIES, Kind =:= call orelse yields(Store, Envelope) < ?MAX_YIELDS} of
                 {true, true} ->
@@ -228,6 +228,15 @@ begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
             resolve(Store, Id, D, Attempt, E#execution.attempt, Policy);
         {ok, _} -> err(journal_divergence)
     end.
+
+%% A copy from the run this one was rewound from (loom_rewind) that this run has
+%% not used yet: reused when the call is the same, replaced when it changed.
+rewound({ok, #journal_entry{data = #{rewound := true} = D} = J}, Kind, Effect, Digest) ->
+    case D of
+        #{kind := Kind, effect := Effect, input_digest := Digest} -> {ok, J#journal_entry{data = maps:remove(rewound, D)}};
+        _ -> {error, not_found}
+    end;
+rewound(Found, _, _, _) -> Found.
 
 completed_entry(Store, Id, Base, Result) ->
     put(Store, Id, Base#{status => completed, result => Result, finished_at_unix_ms => erlang:system_time(millisecond)}),
@@ -510,7 +519,7 @@ list(_, _, _) -> err(invalid_request).
 projection(#journal_entry{data = D}) ->
     maps:with([key, kind, effect, status, attempt_id, generation, began_at_unix_ms,
         finished_at_unix_ms, result, receipt_ref, reused_count, deadline_unix_ms, signal_name, wait_outcome,
-        response, responded_at_unix_ms], D).
+        response, responded_at_unix_ms, rewound_from], D).
 
 %% The attempt must be the step's live running attempt under an active run.
 current(Store, Options, #{workflow_id := W, task_id := T, attempt_id := A, generation := G} = Envelope) ->

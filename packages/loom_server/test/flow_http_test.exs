@@ -126,6 +126,13 @@ defmodule Loom.Server.FlowHttpTest do
              Loom.Client.rewind(c.app, id, %{"command_id" => "rw2", "step_id" => "draft"})
 
     assert {:error, %{status: 422}} = Loom.Client.rewind(c.app, id, %{"command_id" => "rw3"})
+
+    assert {:error, %{status: 422}} =
+             Loom.Client.rewind(c.app, id, %{
+               "command_id" => "rw4",
+               "step_id" => "draft",
+               "journal" => "maybe"
+             })
   end
 
   test "runs submitted with tags are listed by tag", c do

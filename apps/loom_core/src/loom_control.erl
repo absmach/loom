@@ -309,7 +309,8 @@ rewind_call(Instance, Context, Command) ->
                 {ok, P} ->
                     case loom_authorization:check(Options, read, Context, #{workflow_id => Id}) of
                         ok ->
-                            case loom_rewind:plan(P, maps:get(step_id, Command), loom_services:store(Options)) of
+                            case loom_rewind:plan(P, maps:get(step_id, Command), maps:get(journal, Command, reuse),
+                                    loom_services:store(Options)) of
                                 {ok, Plan} ->
                                     W = loom_workflow:metadata(P), Original = maps:get(submission, W),
                                     CommandId = maps:get(command_id, Command),

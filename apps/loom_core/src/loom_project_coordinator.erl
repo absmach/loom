@@ -24,7 +24,8 @@ init({Sup, P, Tasks, O}) ->
             Fresh = [admitted(T) || T <- loom_workflow:tasks(Stored)],
             FreshStatuses = maps:from_list([{T#task.id, T#task.status} || T <- Fresh]),
             Started = Stored#project{planning_context = #{workflow => maps:remove(rewind_seed, SW#{hold => Hold#{started => true}})}},
-            {loom_workflow:save(Started, FreshStatuses, O, workflow_started, #{}, [{tasks, T} || T <- Fresh]),
+            {loom_workflow:save(Started, FreshStatuses, O, workflow_started, #{},
+                [{tasks, T} || T <- Fresh] ++ loom_rewind:journal_writes(Started, Store)),
                 [{resume, T} || T <- Fresh], none};
         {ok, Stored} -> loom_continuation:bootstrap(Stored, O);
         _ ->
@@ -32,7 +33,8 @@ init({Sup, P, Tasks, O}) ->
             Statuses = maps:from_list([{T#task.id, T#task.status} || T <- Admitted]),
             #{workflow := PW} = P#project.planning_context,
             Unseeded = P#project{planning_context = #{workflow => maps:remove(rewind_seed, PW)}},
-            {loom_workflow:save(Unseeded, Statuses, O, workflow_submitted, #{}, [{tasks, T} || T <- Admitted]),
+            {loom_workflow:save(Unseeded, Statuses, O, workflow_submitted, #{},
+                [{tasks, T} || T <- Admitted] ++ loom_rewind:journal_writes(Unseeded, Store)),
                 [{resume, T} || T <- Admitted], none}
     end,
     W = loom_workflow:metadata(Project),

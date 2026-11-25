@@ -20,9 +20,10 @@ build(Options, Context, Command) ->
     %% A rewind's identity includes where it starts, so the same command ID with
     %% another step is a conflict rather than the earlier run.
     {Digest, Rewind} = case maps:find(rewind, Options) of
-        {ok, #{workflow_id := From, step_id := Step, reused := Reused, seed := Seed}} ->
-            {hash([Digest0, From, Step]), #{rewound_from => #{workflow_id => From, step_id => Step},
-                rewind_reused => Reused, rewind_seed => Seed}};
+        {ok, #{workflow_id := From, step_id := Step, reused := Reused, seed := Seed,
+                journal := Journal, journal_from := JournalFrom}} ->
+            {hash([Digest0, From, Step, atom_to_binary(Journal)]), #{rewound_from => #{workflow_id => From, step_id => Step},
+                rewind_reused => Reused, rewind_seed => Seed, rewind_journal => JournalFrom}};
         error -> {Digest0, #{}}
     end,
     Now = erlang:system_time(millisecond),

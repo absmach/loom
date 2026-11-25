@@ -3828,6 +3828,13 @@
                     "minLength": 1,
                     "maxLength": 256,
                     "x-max-utf8-bytes": 256
+                  },
+                  "journal": {
+                    "type": "string",
+                    "enum": [
+                      "reuse",
+                      "fresh"
+                    ]
                   }
                 },
                 "required": [

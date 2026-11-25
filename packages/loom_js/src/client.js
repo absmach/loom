@@ -151,8 +151,9 @@ export class Client {
   }
 
   /**
-   * Run a finished run again from one step: { command_id, step_id, host_run_id? }.
-   * That step and every step after it run again; the others keep their results.
+   * Run a finished run again from one step: { command_id, step_id, host_run_id?, journal? }.
+   * That step and every step after it run again; the others keep their results, and
+   * with journal "reuse" (the default) unchanged recorded calls are reused.
    */
   rewind(runId, body) {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/rewind`, body);

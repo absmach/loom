@@ -454,7 +454,7 @@ schema(replay) -> object(#{schema_version => version, command_id => id, workflow
 schema(message) -> object(#{schema_version => version, workflow_id => id, message_id => id, value => json});
 %% Run a finished run again from one step, reusing the others' results.
 schema(rewind) -> object(#{schema_version => version, command_id => id, workflow_id => id,
-    step_id => id, host_run_id => {optional, id}});
+    step_id => id, host_run_id => {optional, id}, journal => {optional, {enum, [reuse, fresh]}}});
 schema(signal) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, step_id => id, signal_name => id, value => json});
 schema(gate_decision) -> object(#{schema_version => version, command_id => id,

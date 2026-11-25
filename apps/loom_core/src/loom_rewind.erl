@@ -10,14 +10,21 @@
 %%   approval covers the work it was given for, not a second execution of it;
 %% - a step that did not complete runs again, unless its effect is uncertain:
 %%   then the rewind is refused (rewind from that step to repeat it explicitly).
+%%
+%% With `journal => reuse` (the default) each journaled step that runs again
+%% starts with a copy of its recorded calls, sleeps and waits: a call made again
+%% with the same key and input reuses its result, while a copy whose input changed
+%% is dropped and the call runs fresh, instead of being a divergence (loom_journal).
+%% Failed calls, tokens, spawns, continuations and responses are not copied, as
+%% they must run again or belong to the original run. `fresh` copies nothing.
 -module(loom_rewind).
 -include_lib("loom_store/include/loom_store.hrl").
--export([plan/3, seed/2]).
+-export([plan/4, seed/2, journal_writes/2]).
 
 -define(FINISHED, [completed, failed, rejected, cancelled]).
 
 %% {ok, #{step_id, rerun, reused, seed}} or a structured error.
-plan(P, StepId, Store) ->
+plan(P, StepId, Journal, Store) ->
     W = loom_workflow:metadata(P),
     case lists:member(P#project.status, ?FINISHED) of
         false -> loom_workflow:error_result(run_not_finished);
@@ -25,11 +32,11 @@ plan(P, StepId, Store) ->
             Source = maps:get(steps, maps:get(definition, maps:get(submission, W))),
             case lists:any(fun(#{id := Id}) -> Id =:= StepId end, Source) of
                 false -> loom_workflow:error_result(unknown_step);
-                true -> plan(P, W, Source, StepId, Store)
+                true -> plan(P, W, Source, StepId, Journal, Store)
             end
     end.
 
-plan(P, W, Source, StepId, Store) ->
+plan(P, W, Source, StepId, Journal, Store) ->
     Rerun = descendants(Source, StepId),
     %% Expanded tasks (loop iterations) belong to their source step.
     Roles = maps:get(loop_steps, W, #{}),
@@ -55,8 +62,14 @@ plan(P, W, Source, StepId, Store) ->
     case Uncertain of
         [] ->
             Seed = maps:from_list([{E, seed_entry(P, maps:get(E, Tasks))} || Id <- Reused, E <- Members(Id)]),
-            {ok, #{step_id => StepId, reused => Reused,
-                rerun => [Id || #{id := Id} <- Source, not lists:member(Id, Reused)], seed => Seed}};
+            Rerun1 = [Id || #{id := Id} <- Source, not lists:member(Id, Reused)],
+            %% Where each rerun step's recorded journal is, read when its tasks start.
+            Copied = case Journal of
+                reuse -> maps:from_list([{E, maps:get(E, Ids)} || Id <- Rerun1, E <- Members(Id)]);
+                fresh -> #{}
+            end,
+            {ok, #{step_id => StepId, reused => Reused, rerun => Rerun1, seed => Seed,
+                journal => Journal, journal_from => Copied}};
         _ -> {error, #{code => rewind_repeats_uncertain_effect, steps => Uncertain}}
     end.
 
@@ -83,6 +96,26 @@ uncertain(Expanded, Ids, Tasks, Executions) ->
 %% the latest entry (which holds the output) stays last.
 seed_entry(P, #task{id = TaskId, status = Status, execution_history = History}) ->
     #{status => Status, history => [#{reused_from => #{workflow_id => P#project.id, task_id => TaskId}} | History]}.
+
+%% Copies of the original's recorded journal for the new run's rerun steps,
+%% written with its tasks. A copy is marked `rewound` until this run uses it.
+journal_writes(P, Store) ->
+    W = loom_workflow:metadata(P),
+    case {maps:get(rewind_journal, W, #{}), maps:get(rewound_from, W, null)} of
+        {From, #{workflow_id := Original}} when map_size(From) > 0 ->
+            Ids = maps:get(task_ids, W),
+            [{journal_entries, #journal_entry{id = {P#project.id, maps:get(Expanded, Ids), Key},
+                data = (maps:without([last_reused_by, unresolved], D))#{rewound => true,
+                    rewound_from => Original, reused_count => 0}}}
+             || {Expanded, OriginalTask} <- maps:to_list(From),
+                #journal_entry{id = {_, _, Key}, data = D} <- loom_store:journal_entries(Store, Original, OriginalTask),
+                copied(D)];
+        _ -> []
+    end.
+
+copied(#{kind := Kind, status := Status}) ->
+    lists:member(Kind, [call, sleep, wait]) andalso lists:member(Status, [completed, uncertain]);
+copied(_) -> false.
 
 %% Apply a planned seed to freshly built tasks of the new run.
 seed(Tasks, Seed) when map_size(Seed) =:= 0 -> Tasks;

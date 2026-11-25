@@ -500,8 +500,11 @@ defmodule Loom.Server.Router do
          body
        ) do
     reply =
-      case keys(body, ~w(command_id step_id), ~w(host_run_id)) do
-        :ok ->
+      case {keys(body, ~w(command_id step_id), ~w(host_run_id journal)), body["journal"]} do
+        {:ok, journal} when journal not in [nil, "reuse", "fresh"] ->
+          {:error, %{code: :invalid_request}}
+
+        {:ok, _} ->
           command =
             %{
               schema_version: 1,
@@ -515,10 +518,17 @@ defmodule Loom.Server.Router do
                 else: &1
               )
             )
+            |> then(
+              &case body["journal"] do
+                "reuse" -> Map.put(&1, :journal, :reuse)
+                "fresh" -> Map.put(&1, :journal, :fresh)
+                nil -> &1
+              end
+            )
 
           Loom.rewind(config.instance, p.context, command)
 
-        {:error, code} ->
+        {{:error, code}, _} ->
           {:error, %{code: code}}
       end
 

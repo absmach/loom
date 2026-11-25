@@ -82,9 +82,11 @@ original and submit authority; the same `command_id` returns the same run.
 ### Run rewind
 
 `POST /v1/runs/:run/rewind` with `command_id`, `step_id` and optional `host_run_id`
+and `journal` (`"reuse"`, the default, or `"fresh"`)
 (`Loom.Client.rewind/3`, `Loom.rewind/3`) runs a finished run again from one step, as
 a new run: the step and every step after it run again, and every other step that
-completed or was skipped keeps its recorded result without executing. The reply
+completed or was skipped keeps its recorded result without executing. Journaled
+steps that run again reuse their recorded calls whose input is unchanged. The reply
 lists `reused_steps` and `rerun_steps`; the new run reports `rewound_from` and marks
 reused steps `reused: true`. See
 [Rewind](../../docs/execution-primitives.md#rewind-from-a-step). Errors:
