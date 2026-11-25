@@ -75,6 +75,23 @@ defmodule Loom.Server.Router do
     |> send_resp(if(ready, do: 200, else: 503), Jason.encode!(%{ready: ready}))
   end
 
+  # Inbound webhooks: the provider's signature is the authority, and the event is
+  # published as the source's configured context (Loom.Server.Webhooks).
+  def call(%{method: "POST", path_info: ["v1", "webhooks", name]} = conn, config) do
+    conn = put_resp_header(conn, "cache-control", "no-store")
+
+    case Loom.Server.Webhooks.receive(
+           config.instance,
+           Map.get(config, :webhooks, %{}),
+           name,
+           conn
+         ) do
+      {:reply, status, body} -> json(conn, status, body)
+      {:error, %{code: code} = detail} -> error(conn, code, detail)
+      {:error, code} -> error(conn, code)
+    end
+  end
+
   # Waitpoint tokens are their own authority: no bearer credential is read.
   def call(%{method: "POST", path_info: ["v1", "waitpoints", token]} = conn, config) do
     conn = put_resp_header(conn, "cache-control", "no-store")
@@ -976,7 +993,8 @@ defmodule Loom.Server.Router do
         :request_timeout ->
           504
 
-        :unauthorized ->
+        code
+        when code in [:unauthorized, :webhook_signature_invalid, :webhook_timestamp_expired] ->
           401
 
         :forbidden ->
@@ -1048,7 +1066,11 @@ defmodule Loom.Server.Router do
           422
       end
 
-    conn = if status == 401, do: put_resp_header(conn, "www-authenticate", "Bearer"), else: conn
+    conn =
+      if code == :unauthorized,
+        do: put_resp_header(conn, "www-authenticate", "Bearer"),
+        else: conn
+
     # These public cursor bounds let clients recover a snapshot after retention.
     # Do not serialize arbitrary exception terms or host policy details.
     public = Map.take(detail, [:oldest_cursor, :latest_cursor]) |> Map.put(:code, code)

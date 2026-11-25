@@ -345,6 +345,15 @@ def generate():
     paths["/v1/waitpoints/{token}"]["post"].update({"security": [],
         "x-service-role": "unauthenticated holder of a waitpoint token created by a journaled step",
         "x-native-authorization": "Delivers the token's signal as the run's own context, at most once"})
+    # Third-party providers POST here; their signature is the authority.
+    add("receive_webhook", "post", "/v1/webhooks/{name}")
+    paths["/v1/webhooks/{name}"]["post"].update({
+        "security": [], "x-client-module": "external",
+        "x-service-role": "unauthenticated provider of a configured webhook source, verified by its signature",
+        "x-native-authorization": "Publishes the event as the source's configured context with publish_event authority",
+        "requestBody": {"required": True, "x-max-bytes": 1048576, "content": {
+            "application/json": {"schema": {"description": "The provider's JSON body, verified as raw bytes"}},
+            "application/x-www-form-urlencoded": {"schema": {"type": "object"}}}}})
     for action in ["live", "ready"]:
         add("service_" + action, "get", "/health/" + action)
         op = paths["/health/" + action]["get"]

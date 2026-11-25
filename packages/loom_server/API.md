@@ -320,6 +320,10 @@ Native permissions are `manage_event_triggers`, `read_event_trigger`,
 starts one run per batch of events (see the [Elixir SDK](../loom_elixir/README.md#event-triggers)). `GET /v1/events`
 remains the event-history feed.
 
+`POST /v1/webhooks/:name` receives a signed third-party webhook for a source
+configured with `webhooks:` and publishes it as an event; it reads no bearer
+credential. See [inbound webhooks](../../docs/webhooks.md).
+
 ## Service roles and capability discovery
 
 The trusted resolver may include `roles: [:application, :operator, :accounting,

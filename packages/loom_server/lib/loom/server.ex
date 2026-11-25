@@ -14,14 +14,22 @@ defmodule Loom.Server do
   a PostgreSQL runtime, instance and listener together; worker lifecycle lives in the engine.
 
   `:push` endpoints let Loom invoke HTTPS functions for remote operations; see
-  `Loom.Server.Push`.
+  `Loom.Server.Push`. `:webhooks` sources accept signed third-party webhooks as
+  events; see `Loom.Server.Webhooks`.
   """
 
   def child_spec(options) do
     {http, options} = Keyword.pop(options, :http, [])
     {callback_url, options} = Keyword.pop(options, :callback_url)
     endpoints = Loom.Server.Push.endpoints!(Keyword.get(options, :push, []))
-    config = Loom.Server.Router.init(Keyword.put(options, :push, endpoints))
+    webhooks = Loom.Server.Webhooks.sources!(Keyword.get(options, :webhooks, []))
+
+    config =
+      Loom.Server.Router.init(
+        options
+        |> Keyword.put(:push, endpoints)
+        |> Keyword.put(:webhooks, webhooks)
+      )
 
     listener =
       Bandit.child_spec(

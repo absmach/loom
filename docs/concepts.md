@@ -157,7 +157,8 @@ a workflow backup alone cannot recover an external object store.
 
 **Event triggers** subscribe a definition to an event type with optional payload
 filters; publishing an event starts one run per matching trigger, deduplicated by
-event ID.
+event ID. [Inbound webhooks](webhooks.md) publish signed Stripe, GitHub, Slack and
+other provider requests as events.
 
 Recurring timezone schedules, automatic step retries and delayed retries are
 different mechanisms. A recurring schedule submits new workflows under current host

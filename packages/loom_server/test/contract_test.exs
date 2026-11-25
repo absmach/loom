@@ -17,7 +17,9 @@ defmodule Loom.Server.ContractTest do
             "Loom.Client.Leases",
             "Loom.Client.Pools",
             "Loom.Client.Lifecycle",
-            "Loom.Client.Service"
+            "Loom.Client.Service",
+            # Inbound webhooks are called by third-party providers, not Loom clients.
+            "external"
           ],
           do: operation["operationId"]
 
@@ -111,7 +113,7 @@ defmodule Loom.Server.ContractTest do
       assert String.starts_with?(path, "/v1/") or path in ["/health/live", "/health/ready"]
       assert method in ["get", "post"]
 
-      if method == "post" do
+      if method == "post" and operation["x-client-module"] != "external" do
         schema = operation["requestBody"]["content"]["application/json"]["schema"]
         refute schema["additionalProperties"]
 
