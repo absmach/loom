@@ -487,976 +487,6 @@
                 "type": "object",
                 "properties": {
                   "definition": {
-                    "$defs": {
-                      "definition": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "admission_policy": {
-                            "enum": [
-                              "fail",
-                              "suspend"
-                            ]
-                          },
-                          "cancel_on": {
-                            "items": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "event_type": {
-                                  "maxLength": 256,
-                                  "minLength": 1,
-                                  "type": "string",
-                                  "x-max-utf8-bytes": 256
-                                },
-                                "match": {
-                                  "items": {
-                                    "additionalProperties": false,
-                                    "properties": {
-                                      "event": {
-                                        "items": {
-                                          "maxLength": 256,
-                                          "type": "string",
-                                          "x-max-utf8-bytes": 256
-                                        },
-                                        "maxItems": 16,
-                                        "minItems": 1,
-                                        "type": "array"
-                                      },
-                                      "input": {
-                                        "items": {
-                                          "maxLength": 256,
-                                          "type": "string",
-                                          "x-max-utf8-bytes": 256
-                                        },
-                                        "maxItems": 16,
-                                        "minItems": 1,
-                                        "type": "array"
-                                      }
-                                    },
-                                    "required": [
-                                      "event",
-                                      "input"
-                                    ],
-                                    "type": "object"
-                                  },
-                                  "maxItems": 8,
-                                  "minItems": 1,
-                                  "type": "array"
-                                }
-                              },
-                              "required": [
-                                "event_type"
-                              ],
-                              "type": "object"
-                            },
-                            "maxItems": 8,
-                            "minItems": 1,
-                            "type": "array"
-                          },
-                          "definition_version": {
-                            "maxLength": 256,
-                            "minLength": 1,
-                            "type": "string",
-                            "x-max-utf8-bytes": 256
-                          },
-                          "flow": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "debounce": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "max_wait_ms": {
-                                    "maximum": 604800000,
-                                    "minimum": 1,
-                                    "type": "integer"
-                                  },
-                                  "wait_ms": {
-                                    "maximum": 86400000,
-                                    "minimum": 1,
-                                    "type": "integer"
-                                  }
-                                },
-                                "required": [
-                                  "wait_ms"
-                                ],
-                                "type": "object"
-                              },
-                              "key": {
-                                "items": {
-                                  "maxLength": 256,
-                                  "type": "string",
-                                  "x-max-utf8-bytes": 256
-                                },
-                                "maxItems": 16,
-                                "minItems": 0,
-                                "type": "array"
-                              },
-                              "max_queued": {
-                                "maximum": 1000,
-                                "minimum": 1,
-                                "type": "integer"
-                              },
-                              "max_running": {
-                                "maximum": 1000,
-                                "minimum": 1,
-                                "type": "integer"
-                              },
-                              "rate": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "limit": {
-                                    "maximum": 1000,
-                                    "minimum": 1,
-                                    "type": "integer"
-                                  },
-                                  "period_ms": {
-                                    "maximum": 86400000,
-                                    "minimum": 100,
-                                    "type": "integer"
-                                  }
-                                },
-                                "required": [
-                                  "limit",
-                                  "period_ms"
-                                ],
-                                "type": "object"
-                              },
-                              "strategy": {
-                                "enum": [
-                                  "queue",
-                                  "cancel_newest",
-                                  "cancel_in_progress"
-                                ]
-                              }
-                            },
-                            "required": [],
-                            "type": "object"
-                          },
-                          "limits": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "max_attempts": {
-                                "maximum": 100,
-                                "minimum": 1,
-                                "type": "integer"
-                              },
-                              "max_cost_microunits": {
-                                "maximum": 9007199254740991,
-                                "minimum": 0,
-                                "type": "integer"
-                              },
-                              "max_duration_ms": {
-                                "maximum": 604800000,
-                                "minimum": 1,
-                                "type": "integer"
-                              },
-                              "max_output_bytes": {
-                                "maximum": 1048576,
-                                "minimum": 1,
-                                "type": "integer"
-                              },
-                              "max_steps": {
-                                "maximum": 1024,
-                                "minimum": 1,
-                                "type": "integer"
-                              },
-                              "max_tokens": {
-                                "maximum": 9007199254740991,
-                                "minimum": 0,
-                                "type": "integer"
-                              }
-                            },
-                            "required": [
-                              "max_attempts",
-                              "max_cost_microunits",
-                              "max_duration_ms",
-                              "max_output_bytes",
-                              "max_steps"
-                            ],
-                            "type": "object"
-                          },
-                          "name": {
-                            "maxLength": 256,
-                            "minLength": 1,
-                            "type": "string",
-                            "x-max-utf8-bytes": 256
-                          },
-                          "on_failure": {
-                            "$ref": "#/$defs/definition"
-                          },
-                          "policy_version": {
-                            "maxLength": 256,
-                            "minLength": 1,
-                            "type": "string",
-                            "x-max-utf8-bytes": 256
-                          },
-                          "schema_version": {
-                            "const": 1
-                          },
-                          "steps": {
-                            "items": {
-                              "oneOf": [
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "dependencies": {
-                                      "items": {
-                                        "maxLength": 256,
-                                        "minLength": 1,
-                                        "type": "string",
-                                        "x-max-utf8-bytes": 256
-                                      },
-                                      "maxItems": 256,
-                                      "minItems": 0,
-                                      "type": "array"
-                                    },
-                                    "id": {
-                                      "maxLength": 256,
-                                      "minLength": 1,
-                                      "type": "string",
-                                      "x-max-utf8-bytes": 256
-                                    },
-                                    "input": {
-                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                    },
-                                    "kind": {
-                                      "enum": [
-                                        "operation"
-                                      ]
-                                    },
-                                    "operation": {
-                                      "maxLength": 256,
-                                      "minLength": 1,
-                                      "type": "string",
-                                      "x-max-utf8-bytes": 256
-                                    },
-                                    "operation_version": {
-                                      "maxLength": 256,
-                                      "minLength": 1,
-                                      "type": "string",
-                                      "x-max-utf8-bytes": 256
-                                    },
-                                    "placement": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "prefer": {
-                                          "additionalProperties": {
-                                            "maxLength": 128,
-                                            "minLength": 1,
-                                            "type": "string",
-                                            "x-max-utf8-bytes": 128
-                                          },
-                                          "maxProperties": 16,
-                                          "propertyNames": {
-                                            "maxLength": 128,
-                                            "minLength": 1,
-                                            "x-max-utf8-bytes": 128
-                                          },
-                                          "type": "object"
-                                        },
-                                        "require": {
-                                          "additionalProperties": {
-                                            "maxLength": 128,
-                                            "minLength": 1,
-                                            "type": "string",
-                                            "x-max-utf8-bytes": 128
-                                          },
-                                          "maxProperties": 16,
-                                          "propertyNames": {
-                                            "maxLength": 128,
-                                            "minLength": 1,
-                                            "x-max-utf8-bytes": 128
-                                          },
-                                          "type": "object"
-                                        }
-                                      },
-                                      "required": [],
-                                      "type": "object"
-                                    },
-                                    "repair": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "evidence_step": {
-                                          "maxLength": 256,
-                                          "minLength": 1,
-                                          "type": "string",
-                                          "x-max-utf8-bytes": 256
-                                        },
-                                        "group_id": {
-                                          "maxLength": 256,
-                                          "minLength": 1,
-                                          "type": "string",
-                                          "x-max-utf8-bytes": 256
-                                        },
-                                        "max_no_progress": {
-                                          "maximum": 32,
-                                          "minimum": 1,
-                                          "type": "integer"
-                                        },
-                                        "max_repairs": {
-                                          "maximum": 32,
-                                          "minimum": 0,
-                                          "type": "integer"
-                                        }
-                                      },
-                                      "required": [
-                                        "evidence_step",
-                                        "group_id",
-                                        "max_no_progress",
-                                        "max_repairs"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    "retry": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "backoff_factor": {
-                                          "maximum": 10,
-                                          "minimum": 1,
-                                          "type": "integer"
-                                        },
-                                        "initial_delay_ms": {
-                                          "maximum": 86400000,
-                                          "minimum": 0,
-                                          "type": "integer"
-                                        },
-                                        "max_attempts": {
-                                          "maximum": 100,
-                                          "minimum": 2,
-                                          "type": "integer"
-                                        },
-                                        "max_delay_ms": {
-                                          "maximum": 86400000,
-                                          "minimum": 0,
-                                          "type": "integer"
-                                        }
-                                      },
-                                      "required": [
-                                        "max_attempts"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    "run_if": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "equals": {
-                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                        },
-                                        "not_equals": {
-                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                        },
-                                        "path": {
-                                          "items": {
-                                            "maxLength": 256,
-                                            "type": "string",
-                                            "x-max-utf8-bytes": 256
-                                          },
-                                          "maxItems": 16,
-                                          "minItems": 0,
-                                          "type": "array"
-                                        },
-                                        "step": {
-                                          "maxLength": 256,
-                                          "minLength": 1,
-                                          "type": "string",
-                                          "x-max-utf8-bytes": 256
-                                        }
-                                      },
-                                      "required": [
-                                        "path",
-                                        "step"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    "spawn": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "definitions": {
-                                          "items": {
-                                            "additionalProperties": false,
-                                            "properties": {
-                                              "definition": {
-                                                "$ref": "#/$defs/definition"
-                                              },
-                                              "name": {
-                                                "maxLength": 256,
-                                                "minLength": 1,
-                                                "type": "string",
-                                                "x-max-utf8-bytes": 256
-                                              }
-                                            },
-                                            "required": [
-                                              "definition",
-                                              "name"
-                                            ],
-                                            "type": "object"
-                                          },
-                                          "maxItems": 16,
-                                          "minItems": 1,
-                                          "type": "array"
-                                        },
-                                        "max_children": {
-                                          "maximum": 64,
-                                          "minimum": 1,
-                                          "type": "integer"
-                                        }
-                                      },
-                                      "required": [
-                                        "definitions",
-                                        "max_children"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    "timeout_ms": {
-                                      "maximum": 86400000,
-                                      "minimum": 1,
-                                      "type": "integer"
-                                    }
-                                  },
-                                  "required": [
-                                    "dependencies",
-                                    "id",
-                                    "input",
-                                    "kind",
-                                    "operation",
-                                    "operation_version"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "dependencies": {
-                                      "items": {
-                                        "maxLength": 256,
-                                        "minLength": 1,
-                                        "type": "string",
-                                        "x-max-utf8-bytes": 256
-                                      },
-                                      "maxItems": 256,
-                                      "minItems": 0,
-                                      "type": "array"
-                                    },
-                                    "id": {
-                                      "maxLength": 256,
-                                      "minLength": 1,
-                                      "type": "string",
-                                      "x-max-utf8-bytes": 256
-                                    },
-                                    "kind": {
-                                      "enum": [
-                                        "gate"
-                                      ]
-                                    },
-                                    "policy": {
-                                      "maxLength": 256,
-                                      "minLength": 1,
-                                      "type": "string",
-                                      "x-max-utf8-bytes": 256
-                                    },
-                                    "run_if": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "equals": {
-                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                        },
-                                        "not_equals": {
-                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                        },
-                                        "path": {
-                                          "items": {
-                                            "maxLength": 256,
-                                            "type": "string",
-                                            "x-max-utf8-bytes": 256
-                                          },
-                                          "maxItems": 16,
-                                          "minItems": 0,
-                                          "type": "array"
-                                        },
-                                        "step": {
-                                          "maxLength": 256,
-                                          "minLength": 1,
-                                          "type": "string",
-                                          "x-max-utf8-bytes": 256
-                                        }
-                                      },
-                                      "required": [
-                                        "path",
-                                        "step"
-                                      ],
-                                      "type": "object"
-                                    }
-                                  },
-                                  "required": [
-                                    "dependencies",
-                                    "id",
-                                    "kind",
-                                    "policy"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "dependencies": {
-                                      "items": {
-                                        "maxLength": 256,
-                                        "minLength": 1,
-                                        "type": "string",
-                                        "x-max-utf8-bytes": 256
-                                      },
-                                      "maxItems": 256,
-                                      "minItems": 0,
-                                      "type": "array"
-                                    },
-                                    "generate": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "input": {
-                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                        },
-                                        "operation": {
-                                          "maxLength": 256,
-                                          "minLength": 1,
-                                          "type": "string",
-                                          "x-max-utf8-bytes": 256
-                                        },
-                                        "operation_version": {
-                                          "maxLength": 256,
-                                          "minLength": 1,
-                                          "type": "string",
-                                          "x-max-utf8-bytes": 256
-                                        }
-                                      },
-                                      "required": [
-                                        "input",
-                                        "operation",
-                                        "operation_version"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    "id": {
-                                      "maxLength": 128,
-                                      "type": "string",
-                                      "x-max-utf8-bytes": 128
-                                    },
-                                    "kind": {
-                                      "enum": [
-                                        "loop"
-                                      ]
-                                    },
-                                    "max_iterations": {
-                                      "maximum": 32,
-                                      "minimum": 1,
-                                      "type": "integer"
-                                    },
-                                    "max_no_progress": {
-                                      "maximum": 32,
-                                      "minimum": 1,
-                                      "type": "integer"
-                                    },
-                                    "verify": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "input": {
-                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                        },
-                                        "operation": {
-                                          "maxLength": 256,
-                                          "minLength": 1,
-                                          "type": "string",
-                                          "x-max-utf8-bytes": 256
-                                        },
-                                        "operation_version": {
-                                          "maxLength": 256,
-                                          "minLength": 1,
-                                          "type": "string",
-                                          "x-max-utf8-bytes": 256
-                                        }
-                                      },
-                                      "required": [
-                                        "input",
-                                        "operation",
-                                        "operation_version"
-                                      ],
-                                      "type": "object"
-                                    }
-                                  },
-                                  "required": [
-                                    "dependencies",
-                                    "generate",
-                                    "id",
-                                    "kind",
-                                    "max_iterations",
-                                    "max_no_progress",
-                                    "verify"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "dependencies": {
-                                      "items": {
-                                        "maxLength": 256,
-                                        "minLength": 1,
-                                        "type": "string",
-                                        "x-max-utf8-bytes": 256
-                                      },
-                                      "maxItems": 256,
-                                      "minItems": 0,
-                                      "type": "array"
-                                    },
-                                    "id": {
-                                      "maxLength": 256,
-                                      "minLength": 1,
-                                      "type": "string",
-                                      "x-max-utf8-bytes": 256
-                                    },
-                                    "kind": {
-                                      "enum": [
-                                        "wait"
-                                      ]
-                                    },
-                                    "on_timeout": {
-                                      "enum": [
-                                        "fail",
-                                        "continue"
-                                      ]
-                                    },
-                                    "run_if": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "equals": {
-                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                        },
-                                        "not_equals": {
-                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                        },
-                                        "path": {
-                                          "items": {
-                                            "maxLength": 256,
-                                            "type": "string",
-                                            "x-max-utf8-bytes": 256
-                                          },
-                                          "maxItems": 16,
-                                          "minItems": 0,
-                                          "type": "array"
-                                        },
-                                        "step": {
-                                          "maxLength": 256,
-                                          "minLength": 1,
-                                          "type": "string",
-                                          "x-max-utf8-bytes": 256
-                                        }
-                                      },
-                                      "required": [
-                                        "path",
-                                        "step"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    "signal_name": {
-                                      "maxLength": 256,
-                                      "minLength": 1,
-                                      "type": "string",
-                                      "x-max-utf8-bytes": 256
-                                    },
-                                    "timeout_ms": {
-                                      "maximum": 604800000,
-                                      "minimum": 1,
-                                      "type": "integer"
-                                    }
-                                  },
-                                  "required": [
-                                    "dependencies",
-                                    "id",
-                                    "kind",
-                                    "signal_name",
-                                    "timeout_ms"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "dependencies": {
-                                      "items": {
-                                        "maxLength": 256,
-                                        "minLength": 1,
-                                        "type": "string",
-                                        "x-max-utf8-bytes": 256
-                                      },
-                                      "maxItems": 256,
-                                      "minItems": 0,
-                                      "type": "array"
-                                    },
-                                    "duration_ms": {
-                                      "maximum": 604800000,
-                                      "minimum": 1,
-                                      "type": "integer"
-                                    },
-                                    "id": {
-                                      "maxLength": 256,
-                                      "minLength": 1,
-                                      "type": "string",
-                                      "x-max-utf8-bytes": 256
-                                    },
-                                    "kind": {
-                                      "enum": [
-                                        "sleep"
-                                      ]
-                                    },
-                                    "run_if": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "equals": {
-                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                        },
-                                        "not_equals": {
-                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                        },
-                                        "path": {
-                                          "items": {
-                                            "maxLength": 256,
-                                            "type": "string",
-                                            "x-max-utf8-bytes": 256
-                                          },
-                                          "maxItems": 16,
-                                          "minItems": 0,
-                                          "type": "array"
-                                        },
-                                        "step": {
-                                          "maxLength": 256,
-                                          "minLength": 1,
-                                          "type": "string",
-                                          "x-max-utf8-bytes": 256
-                                        }
-                                      },
-                                      "required": [
-                                        "path",
-                                        "step"
-                                      ],
-                                      "type": "object"
-                                    }
-                                  },
-                                  "required": [
-                                    "dependencies",
-                                    "duration_ms",
-                                    "id",
-                                    "kind"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "definition": {
-                                      "$ref": "#/$defs/definition"
-                                    },
-                                    "dependencies": {
-                                      "items": {
-                                        "maxLength": 256,
-                                        "minLength": 1,
-                                        "type": "string",
-                                        "x-max-utf8-bytes": 256
-                                      },
-                                      "maxItems": 256,
-                                      "minItems": 0,
-                                      "type": "array"
-                                    },
-                                    "id": {
-                                      "maxLength": 256,
-                                      "minLength": 1,
-                                      "type": "string",
-                                      "x-max-utf8-bytes": 256
-                                    },
-                                    "input": {
-                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                    },
-                                    "kind": {
-                                      "enum": [
-                                        "child"
-                                      ]
-                                    },
-                                    "run_if": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "equals": {
-                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                        },
-                                        "not_equals": {
-                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                        },
-                                        "path": {
-                                          "items": {
-                                            "maxLength": 256,
-                                            "type": "string",
-                                            "x-max-utf8-bytes": 256
-                                          },
-                                          "maxItems": 16,
-                                          "minItems": 0,
-                                          "type": "array"
-                                        },
-                                        "step": {
-                                          "maxLength": 256,
-                                          "minLength": 1,
-                                          "type": "string",
-                                          "x-max-utf8-bytes": 256
-                                        }
-                                      },
-                                      "required": [
-                                        "path",
-                                        "step"
-                                      ],
-                                      "type": "object"
-                                    }
-                                  },
-                                  "required": [
-                                    "definition",
-                                    "dependencies",
-                                    "id",
-                                    "input",
-                                    "kind"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "definition": {
-                                      "$ref": "#/$defs/definition"
-                                    },
-                                    "dependencies": {
-                                      "items": {
-                                        "maxLength": 256,
-                                        "minLength": 1,
-                                        "type": "string",
-                                        "x-max-utf8-bytes": 256
-                                      },
-                                      "maxItems": 256,
-                                      "minItems": 0,
-                                      "type": "array"
-                                    },
-                                    "id": {
-                                      "maxLength": 256,
-                                      "minLength": 1,
-                                      "type": "string",
-                                      "x-max-utf8-bytes": 256
-                                    },
-                                    "input": {
-                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                    },
-                                    "kind": {
-                                      "enum": [
-                                        "map"
-                                      ]
-                                    },
-                                    "max_items": {
-                                      "maximum": 64,
-                                      "minimum": 1,
-                                      "type": "integer"
-                                    },
-                                    "on_item_failure": {
-                                      "enum": [
-                                        "fail",
-                                        "continue"
-                                      ]
-                                    },
-                                    "over": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "path": {
-                                          "items": {
-                                            "maxLength": 256,
-                                            "type": "string",
-                                            "x-max-utf8-bytes": 256
-                                          },
-                                          "maxItems": 16,
-                                          "minItems": 0,
-                                          "type": "array"
-                                        },
-                                        "step": {
-                                          "maxLength": 256,
-                                          "minLength": 1,
-                                          "type": "string",
-                                          "x-max-utf8-bytes": 256
-                                        }
-                                      },
-                                      "required": [
-                                        "path",
-                                        "step"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    "run_if": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "equals": {
-                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                        },
-                                        "not_equals": {
-                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                        },
-                                        "path": {
-                                          "items": {
-                                            "maxLength": 256,
-                                            "type": "string",
-                                            "x-max-utf8-bytes": 256
-                                          },
-                                          "maxItems": 16,
-                                          "minItems": 0,
-                                          "type": "array"
-                                        },
-                                        "step": {
-                                          "maxLength": 256,
-                                          "minLength": 1,
-                                          "type": "string",
-                                          "x-max-utf8-bytes": 256
-                                        }
-                                      },
-                                      "required": [
-                                        "path",
-                                        "step"
-                                      ],
-                                      "type": "object"
-                                    }
-                                  },
-                                  "required": [
-                                    "definition",
-                                    "dependencies",
-                                    "id",
-                                    "kind",
-                                    "max_items",
-                                    "over"
-                                  ],
-                                  "type": "object"
-                                }
-                              ]
-                            },
-                            "maxItems": 256,
-                            "minItems": 1,
-                            "type": "array"
-                          },
-                          "sticky": {
-                            "enum": [
-                              "soft",
-                              "hard"
-                            ]
-                          }
-                        },
-                        "required": [
-                          "definition_version",
-                          "limits",
-                          "name",
-                          "policy_version",
-                          "schema_version",
-                          "steps"
-                        ],
-                        "type": "object"
-                      }
-                    },
-                    "$id": "urn:loom:definition:workflow-v1",
-                    "$schema": "https://json-schema.org/draft/2020-12/schema",
                     "additionalProperties": false,
                     "properties": {
                       "admission_policy": {
@@ -1474,6 +504,14 @@
                               "minLength": 1,
                               "type": "string",
                               "x-max-utf8-bytes": 256
+                            },
+                            "filter": {
+                              "items": {
+                                "$ref": "#/components/schemas/Condition"
+                              },
+                              "maxItems": 8,
+                              "minItems": 1,
+                              "type": "array"
                             },
                             "match": {
                               "items": {
@@ -1649,7 +687,7 @@
                         "x-max-utf8-bytes": 256
                       },
                       "on_failure": {
-                        "$ref": "#/$defs/definition"
+                        "$ref": "#/components/schemas/WorkflowDefinition"
                       },
                       "policy_version": {
                         "maxLength": 256,
@@ -1804,36 +842,110 @@
                                   "type": "object"
                                 },
                                 "run_if": {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "equals": {
-                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                    },
-                                    "not_equals": {
-                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                    },
-                                    "path": {
-                                      "items": {
-                                        "maxLength": 256,
-                                        "type": "string",
-                                        "x-max-utf8-bytes": 256
+                                  "oneOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "contains": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "equals": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "exists": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "gt": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "gte": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "in": {
+                                          "items": {
+                                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                          },
+                                          "maxItems": 32,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "lt": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "lte": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "not_equals": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "not_in": {
+                                          "items": {
+                                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                          },
+                                          "maxItems": 32,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "path": {
+                                          "items": {
+                                            "maxLength": 256,
+                                            "type": "string",
+                                            "x-max-utf8-bytes": 256
+                                          },
+                                          "maxItems": 16,
+                                          "minItems": 0,
+                                          "type": "array"
+                                        },
+                                        "starts_with": {
+                                          "maxLength": 1024,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 1024
+                                        },
+                                        "step": {
+                                          "maxLength": 256,
+                                          "minLength": 1,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 256
+                                        }
                                       },
-                                      "maxItems": 16,
-                                      "minItems": 0,
-                                      "type": "array"
+                                      "required": [
+                                        "path",
+                                        "step"
+                                      ],
+                                      "type": "object"
                                     },
-                                    "step": {
-                                      "maxLength": 256,
-                                      "minLength": 1,
-                                      "type": "string",
-                                      "x-max-utf8-bytes": 256
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "all_of": {
+                                          "items": {
+                                            "$ref": "#/components/schemas/Condition"
+                                          },
+                                          "maxItems": 8,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "any_of": {
+                                          "items": {
+                                            "$ref": "#/components/schemas/Condition"
+                                          },
+                                          "maxItems": 8,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "step": {
+                                          "maxLength": 256,
+                                          "minLength": 1,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 256
+                                        }
+                                      },
+                                      "required": [
+                                        "step"
+                                      ],
+                                      "type": "object"
                                     }
-                                  },
-                                  "required": [
-                                    "path",
-                                    "step"
-                                  ],
-                                  "type": "object"
+                                  ]
                                 },
                                 "spawn": {
                                   "additionalProperties": false,
@@ -1843,7 +955,7 @@
                                         "additionalProperties": false,
                                         "properties": {
                                           "definition": {
-                                            "$ref": "#/$defs/definition"
+                                            "$ref": "#/components/schemas/WorkflowDefinition"
                                           },
                                           "name": {
                                             "maxLength": 256,
@@ -1922,36 +1034,110 @@
                                   "x-max-utf8-bytes": 256
                                 },
                                 "run_if": {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "equals": {
-                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                    },
-                                    "not_equals": {
-                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                    },
-                                    "path": {
-                                      "items": {
-                                        "maxLength": 256,
-                                        "type": "string",
-                                        "x-max-utf8-bytes": 256
+                                  "oneOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "contains": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "equals": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "exists": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "gt": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "gte": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "in": {
+                                          "items": {
+                                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                          },
+                                          "maxItems": 32,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "lt": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "lte": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "not_equals": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "not_in": {
+                                          "items": {
+                                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                          },
+                                          "maxItems": 32,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "path": {
+                                          "items": {
+                                            "maxLength": 256,
+                                            "type": "string",
+                                            "x-max-utf8-bytes": 256
+                                          },
+                                          "maxItems": 16,
+                                          "minItems": 0,
+                                          "type": "array"
+                                        },
+                                        "starts_with": {
+                                          "maxLength": 1024,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 1024
+                                        },
+                                        "step": {
+                                          "maxLength": 256,
+                                          "minLength": 1,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 256
+                                        }
                                       },
-                                      "maxItems": 16,
-                                      "minItems": 0,
-                                      "type": "array"
+                                      "required": [
+                                        "path",
+                                        "step"
+                                      ],
+                                      "type": "object"
                                     },
-                                    "step": {
-                                      "maxLength": 256,
-                                      "minLength": 1,
-                                      "type": "string",
-                                      "x-max-utf8-bytes": 256
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "all_of": {
+                                          "items": {
+                                            "$ref": "#/components/schemas/Condition"
+                                          },
+                                          "maxItems": 8,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "any_of": {
+                                          "items": {
+                                            "$ref": "#/components/schemas/Condition"
+                                          },
+                                          "maxItems": 8,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "step": {
+                                          "maxLength": 256,
+                                          "minLength": 1,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 256
+                                        }
+                                      },
+                                      "required": [
+                                        "step"
+                                      ],
+                                      "type": "object"
                                     }
-                                  },
-                                  "required": [
-                                    "path",
-                                    "step"
-                                  ],
-                                  "type": "object"
+                                  ]
                                 }
                               },
                               "required": [
@@ -2092,36 +1278,110 @@
                                   ]
                                 },
                                 "run_if": {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "equals": {
-                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                    },
-                                    "not_equals": {
-                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                    },
-                                    "path": {
-                                      "items": {
-                                        "maxLength": 256,
-                                        "type": "string",
-                                        "x-max-utf8-bytes": 256
+                                  "oneOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "contains": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "equals": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "exists": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "gt": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "gte": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "in": {
+                                          "items": {
+                                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                          },
+                                          "maxItems": 32,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "lt": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "lte": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "not_equals": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "not_in": {
+                                          "items": {
+                                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                          },
+                                          "maxItems": 32,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "path": {
+                                          "items": {
+                                            "maxLength": 256,
+                                            "type": "string",
+                                            "x-max-utf8-bytes": 256
+                                          },
+                                          "maxItems": 16,
+                                          "minItems": 0,
+                                          "type": "array"
+                                        },
+                                        "starts_with": {
+                                          "maxLength": 1024,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 1024
+                                        },
+                                        "step": {
+                                          "maxLength": 256,
+                                          "minLength": 1,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 256
+                                        }
                                       },
-                                      "maxItems": 16,
-                                      "minItems": 0,
-                                      "type": "array"
+                                      "required": [
+                                        "path",
+                                        "step"
+                                      ],
+                                      "type": "object"
                                     },
-                                    "step": {
-                                      "maxLength": 256,
-                                      "minLength": 1,
-                                      "type": "string",
-                                      "x-max-utf8-bytes": 256
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "all_of": {
+                                          "items": {
+                                            "$ref": "#/components/schemas/Condition"
+                                          },
+                                          "maxItems": 8,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "any_of": {
+                                          "items": {
+                                            "$ref": "#/components/schemas/Condition"
+                                          },
+                                          "maxItems": 8,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "step": {
+                                          "maxLength": 256,
+                                          "minLength": 1,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 256
+                                        }
+                                      },
+                                      "required": [
+                                        "step"
+                                      ],
+                                      "type": "object"
                                     }
-                                  },
-                                  "required": [
-                                    "path",
-                                    "step"
-                                  ],
-                                  "type": "object"
+                                  ]
                                 },
                                 "signal_name": {
                                   "maxLength": 256,
@@ -2175,36 +1435,110 @@
                                   ]
                                 },
                                 "run_if": {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "equals": {
-                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                    },
-                                    "not_equals": {
-                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                    },
-                                    "path": {
-                                      "items": {
-                                        "maxLength": 256,
-                                        "type": "string",
-                                        "x-max-utf8-bytes": 256
+                                  "oneOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "contains": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "equals": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "exists": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "gt": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "gte": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "in": {
+                                          "items": {
+                                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                          },
+                                          "maxItems": 32,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "lt": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "lte": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "not_equals": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "not_in": {
+                                          "items": {
+                                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                          },
+                                          "maxItems": 32,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "path": {
+                                          "items": {
+                                            "maxLength": 256,
+                                            "type": "string",
+                                            "x-max-utf8-bytes": 256
+                                          },
+                                          "maxItems": 16,
+                                          "minItems": 0,
+                                          "type": "array"
+                                        },
+                                        "starts_with": {
+                                          "maxLength": 1024,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 1024
+                                        },
+                                        "step": {
+                                          "maxLength": 256,
+                                          "minLength": 1,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 256
+                                        }
                                       },
-                                      "maxItems": 16,
-                                      "minItems": 0,
-                                      "type": "array"
+                                      "required": [
+                                        "path",
+                                        "step"
+                                      ],
+                                      "type": "object"
                                     },
-                                    "step": {
-                                      "maxLength": 256,
-                                      "minLength": 1,
-                                      "type": "string",
-                                      "x-max-utf8-bytes": 256
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "all_of": {
+                                          "items": {
+                                            "$ref": "#/components/schemas/Condition"
+                                          },
+                                          "maxItems": 8,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "any_of": {
+                                          "items": {
+                                            "$ref": "#/components/schemas/Condition"
+                                          },
+                                          "maxItems": 8,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "step": {
+                                          "maxLength": 256,
+                                          "minLength": 1,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 256
+                                        }
+                                      },
+                                      "required": [
+                                        "step"
+                                      ],
+                                      "type": "object"
                                     }
-                                  },
-                                  "required": [
-                                    "path",
-                                    "step"
-                                  ],
-                                  "type": "object"
+                                  ]
                                 }
                               },
                               "required": [
@@ -2219,7 +1553,7 @@
                               "additionalProperties": false,
                               "properties": {
                                 "definition": {
-                                  "$ref": "#/$defs/definition"
+                                  "$ref": "#/components/schemas/WorkflowDefinition"
                                 },
                                 "dependencies": {
                                   "items": {
@@ -2247,36 +1581,110 @@
                                   ]
                                 },
                                 "run_if": {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "equals": {
-                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                    },
-                                    "not_equals": {
-                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                    },
-                                    "path": {
-                                      "items": {
-                                        "maxLength": 256,
-                                        "type": "string",
-                                        "x-max-utf8-bytes": 256
+                                  "oneOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "contains": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "equals": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "exists": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "gt": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "gte": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "in": {
+                                          "items": {
+                                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                          },
+                                          "maxItems": 32,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "lt": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "lte": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "not_equals": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "not_in": {
+                                          "items": {
+                                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                          },
+                                          "maxItems": 32,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "path": {
+                                          "items": {
+                                            "maxLength": 256,
+                                            "type": "string",
+                                            "x-max-utf8-bytes": 256
+                                          },
+                                          "maxItems": 16,
+                                          "minItems": 0,
+                                          "type": "array"
+                                        },
+                                        "starts_with": {
+                                          "maxLength": 1024,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 1024
+                                        },
+                                        "step": {
+                                          "maxLength": 256,
+                                          "minLength": 1,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 256
+                                        }
                                       },
-                                      "maxItems": 16,
-                                      "minItems": 0,
-                                      "type": "array"
+                                      "required": [
+                                        "path",
+                                        "step"
+                                      ],
+                                      "type": "object"
                                     },
-                                    "step": {
-                                      "maxLength": 256,
-                                      "minLength": 1,
-                                      "type": "string",
-                                      "x-max-utf8-bytes": 256
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "all_of": {
+                                          "items": {
+                                            "$ref": "#/components/schemas/Condition"
+                                          },
+                                          "maxItems": 8,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "any_of": {
+                                          "items": {
+                                            "$ref": "#/components/schemas/Condition"
+                                          },
+                                          "maxItems": 8,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "step": {
+                                          "maxLength": 256,
+                                          "minLength": 1,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 256
+                                        }
+                                      },
+                                      "required": [
+                                        "step"
+                                      ],
+                                      "type": "object"
                                     }
-                                  },
-                                  "required": [
-                                    "path",
-                                    "step"
-                                  ],
-                                  "type": "object"
+                                  ]
                                 }
                               },
                               "required": [
@@ -2292,7 +1700,7 @@
                               "additionalProperties": false,
                               "properties": {
                                 "definition": {
-                                  "$ref": "#/$defs/definition"
+                                  "$ref": "#/components/schemas/WorkflowDefinition"
                                 },
                                 "dependencies": {
                                   "items": {
@@ -2357,36 +1765,110 @@
                                   "type": "object"
                                 },
                                 "run_if": {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "equals": {
-                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                    },
-                                    "not_equals": {
-                                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                                    },
-                                    "path": {
-                                      "items": {
-                                        "maxLength": 256,
-                                        "type": "string",
-                                        "x-max-utf8-bytes": 256
+                                  "oneOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "contains": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "equals": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "exists": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "gt": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "gte": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "in": {
+                                          "items": {
+                                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                          },
+                                          "maxItems": 32,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "lt": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "lte": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "not_equals": {
+                                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                        },
+                                        "not_in": {
+                                          "items": {
+                                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                                          },
+                                          "maxItems": 32,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "path": {
+                                          "items": {
+                                            "maxLength": 256,
+                                            "type": "string",
+                                            "x-max-utf8-bytes": 256
+                                          },
+                                          "maxItems": 16,
+                                          "minItems": 0,
+                                          "type": "array"
+                                        },
+                                        "starts_with": {
+                                          "maxLength": 1024,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 1024
+                                        },
+                                        "step": {
+                                          "maxLength": 256,
+                                          "minLength": 1,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 256
+                                        }
                                       },
-                                      "maxItems": 16,
-                                      "minItems": 0,
-                                      "type": "array"
+                                      "required": [
+                                        "path",
+                                        "step"
+                                      ],
+                                      "type": "object"
                                     },
-                                    "step": {
-                                      "maxLength": 256,
-                                      "minLength": 1,
-                                      "type": "string",
-                                      "x-max-utf8-bytes": 256
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "all_of": {
+                                          "items": {
+                                            "$ref": "#/components/schemas/Condition"
+                                          },
+                                          "maxItems": 8,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "any_of": {
+                                          "items": {
+                                            "$ref": "#/components/schemas/Condition"
+                                          },
+                                          "maxItems": 8,
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "step": {
+                                          "maxLength": 256,
+                                          "minLength": 1,
+                                          "type": "string",
+                                          "x-max-utf8-bytes": 256
+                                        }
+                                      },
+                                      "required": [
+                                        "step"
+                                      ],
+                                      "type": "object"
                                     }
-                                  },
-                                  "required": [
-                                    "path",
-                                    "step"
-                                  ],
-                                  "type": "object"
+                                  ]
                                 }
                               },
                               "required": [
@@ -2409,6 +1891,12 @@
                         "enum": [
                           "soft",
                           "hard"
+                        ]
+                      },
+                      "versioning": {
+                        "enum": [
+                          "pinned",
+                          "auto_upgrade"
                         ]
                       }
                     },
@@ -2682,57 +2170,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "path": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "minLength": 0,
-                          "maxLength": 256,
-                          "x-max-utf8-bytes": 256
-                        },
-                        "minItems": 0,
-                        "maxItems": 16
-                      },
-                      "equals": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "not_equals": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "in": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "not_in": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "gt": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "gte": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "lt": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "lte": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "exists": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "contains": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "starts_with": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      }
-                    },
-                    "required": [
-                      "path"
-                    ],
-                    "additionalProperties": false
+                    "$ref": "#/components/schemas/Condition"
                   },
                   "minItems": 1,
                   "maxItems": 8
@@ -6982,57 +6420,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "type": "object",
-                    "properties": {
-                      "path": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "minLength": 0,
-                          "maxLength": 256,
-                          "x-max-utf8-bytes": 256
-                        },
-                        "minItems": 0,
-                        "maxItems": 16
-                      },
-                      "equals": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "not_equals": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "in": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "not_in": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "gt": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "gte": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "lt": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "lte": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "exists": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "contains": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      },
-                      "starts_with": {
-                        "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
-                      }
-                    },
-                    "required": [
-                      "path"
-                    ],
-                    "additionalProperties": false
+                    "$ref": "#/components/schemas/Condition"
                   },
                   "minItems": 1,
                   "maxItems": 8
@@ -23524,6 +22912,1523 @@
             "additionalProperties": true
           }
         }
+      },
+      "WorkflowDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "admission_policy": {
+            "enum": [
+              "fail",
+              "suspend"
+            ]
+          },
+          "cancel_on": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "event_type": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string",
+                  "x-max-utf8-bytes": 256
+                },
+                "filter": {
+                  "items": {
+                    "$ref": "#/components/schemas/Condition"
+                  },
+                  "maxItems": 8,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "match": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "event": {
+                        "items": {
+                          "maxLength": 256,
+                          "type": "string",
+                          "x-max-utf8-bytes": 256
+                        },
+                        "maxItems": 16,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "input": {
+                        "items": {
+                          "maxLength": 256,
+                          "type": "string",
+                          "x-max-utf8-bytes": 256
+                        },
+                        "maxItems": 16,
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "event",
+                      "input"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 8,
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "event_type"
+              ],
+              "type": "object"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
+          },
+          "definition_version": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string",
+            "x-max-utf8-bytes": 256
+          },
+          "flow": {
+            "additionalProperties": false,
+            "properties": {
+              "debounce": {
+                "additionalProperties": false,
+                "properties": {
+                  "max_wait_ms": {
+                    "maximum": 604800000,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "wait_ms": {
+                    "maximum": 86400000,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "wait_ms"
+                ],
+                "type": "object"
+              },
+              "key": {
+                "items": {
+                  "maxLength": 256,
+                  "type": "string",
+                  "x-max-utf8-bytes": 256
+                },
+                "maxItems": 16,
+                "minItems": 0,
+                "type": "array"
+              },
+              "max_queued": {
+                "maximum": 1000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "max_running": {
+                "maximum": 1000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "rate": {
+                "additionalProperties": false,
+                "properties": {
+                  "limit": {
+                    "maximum": 1000,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "period_ms": {
+                    "maximum": 86400000,
+                    "minimum": 100,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "limit",
+                  "period_ms"
+                ],
+                "type": "object"
+              },
+              "strategy": {
+                "enum": [
+                  "queue",
+                  "cancel_newest",
+                  "cancel_in_progress"
+                ]
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
+          "limits": {
+            "additionalProperties": false,
+            "properties": {
+              "max_attempts": {
+                "maximum": 100,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "max_cost_microunits": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "max_duration_ms": {
+                "maximum": 604800000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "max_output_bytes": {
+                "maximum": 1048576,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "max_steps": {
+                "maximum": 1024,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "max_tokens": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "max_attempts",
+              "max_cost_microunits",
+              "max_duration_ms",
+              "max_output_bytes",
+              "max_steps"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string",
+            "x-max-utf8-bytes": 256
+          },
+          "on_failure": {
+            "$ref": "#/components/schemas/WorkflowDefinition"
+          },
+          "policy_version": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string",
+            "x-max-utf8-bytes": 256
+          },
+          "schema_version": {
+            "const": 1
+          },
+          "steps": {
+            "items": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "dependencies": {
+                      "items": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      },
+                      "maxItems": 256,
+                      "minItems": 0,
+                      "type": "array"
+                    },
+                    "id": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-max-utf8-bytes": 256
+                    },
+                    "input": {
+                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                    },
+                    "kind": {
+                      "enum": [
+                        "operation"
+                      ]
+                    },
+                    "operation": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-max-utf8-bytes": 256
+                    },
+                    "operation_version": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-max-utf8-bytes": 256
+                    },
+                    "placement": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "prefer": {
+                          "additionalProperties": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "type": "string",
+                            "x-max-utf8-bytes": 128
+                          },
+                          "maxProperties": 16,
+                          "propertyNames": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "x-max-utf8-bytes": 128
+                          },
+                          "type": "object"
+                        },
+                        "require": {
+                          "additionalProperties": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "type": "string",
+                            "x-max-utf8-bytes": 128
+                          },
+                          "maxProperties": 16,
+                          "propertyNames": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "x-max-utf8-bytes": 128
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": [],
+                      "type": "object"
+                    },
+                    "repair": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "evidence_step": {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string",
+                          "x-max-utf8-bytes": 256
+                        },
+                        "group_id": {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string",
+                          "x-max-utf8-bytes": 256
+                        },
+                        "max_no_progress": {
+                          "maximum": 32,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "max_repairs": {
+                          "maximum": 32,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "evidence_step",
+                        "group_id",
+                        "max_no_progress",
+                        "max_repairs"
+                      ],
+                      "type": "object"
+                    },
+                    "retry": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "backoff_factor": {
+                          "maximum": 10,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "initial_delay_ms": {
+                          "maximum": 86400000,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "max_attempts": {
+                          "maximum": 100,
+                          "minimum": 2,
+                          "type": "integer"
+                        },
+                        "max_delay_ms": {
+                          "maximum": 86400000,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "max_attempts"
+                      ],
+                      "type": "object"
+                    },
+                    "run_if": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "contains": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "equals": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "exists": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "gt": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "gte": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "in": {
+                              "items": {
+                                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                              },
+                              "maxItems": 32,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "lt": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "lte": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "not_equals": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "not_in": {
+                              "items": {
+                                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                              },
+                              "maxItems": 32,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "path": {
+                              "items": {
+                                "maxLength": 256,
+                                "type": "string",
+                                "x-max-utf8-bytes": 256
+                              },
+                              "maxItems": 16,
+                              "minItems": 0,
+                              "type": "array"
+                            },
+                            "starts_with": {
+                              "maxLength": 1024,
+                              "type": "string",
+                              "x-max-utf8-bytes": 1024
+                            },
+                            "step": {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "step"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "all_of": {
+                              "items": {
+                                "$ref": "#/components/schemas/Condition"
+                              },
+                              "maxItems": 8,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "any_of": {
+                              "items": {
+                                "$ref": "#/components/schemas/Condition"
+                              },
+                              "maxItems": 8,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "step": {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            }
+                          },
+                          "required": [
+                            "step"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "spawn": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "definitions": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "definition": {
+                                "$ref": "#/components/schemas/WorkflowDefinition"
+                              },
+                              "name": {
+                                "maxLength": 256,
+                                "minLength": 1,
+                                "type": "string",
+                                "x-max-utf8-bytes": 256
+                              }
+                            },
+                            "required": [
+                              "definition",
+                              "name"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 16,
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "max_children": {
+                          "maximum": 64,
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "definitions",
+                        "max_children"
+                      ],
+                      "type": "object"
+                    },
+                    "timeout_ms": {
+                      "maximum": 86400000,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "dependencies",
+                    "id",
+                    "input",
+                    "kind",
+                    "operation",
+                    "operation_version"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "dependencies": {
+                      "items": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      },
+                      "maxItems": 256,
+                      "minItems": 0,
+                      "type": "array"
+                    },
+                    "id": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-max-utf8-bytes": 256
+                    },
+                    "kind": {
+                      "enum": [
+                        "gate"
+                      ]
+                    },
+                    "policy": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-max-utf8-bytes": 256
+                    },
+                    "run_if": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "contains": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "equals": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "exists": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "gt": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "gte": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "in": {
+                              "items": {
+                                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                              },
+                              "maxItems": 32,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "lt": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "lte": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "not_equals": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "not_in": {
+                              "items": {
+                                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                              },
+                              "maxItems": 32,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "path": {
+                              "items": {
+                                "maxLength": 256,
+                                "type": "string",
+                                "x-max-utf8-bytes": 256
+                              },
+                              "maxItems": 16,
+                              "minItems": 0,
+                              "type": "array"
+                            },
+                            "starts_with": {
+                              "maxLength": 1024,
+                              "type": "string",
+                              "x-max-utf8-bytes": 1024
+                            },
+                            "step": {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "step"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "all_of": {
+                              "items": {
+                                "$ref": "#/components/schemas/Condition"
+                              },
+                              "maxItems": 8,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "any_of": {
+                              "items": {
+                                "$ref": "#/components/schemas/Condition"
+                              },
+                              "maxItems": 8,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "step": {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            }
+                          },
+                          "required": [
+                            "step"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "dependencies",
+                    "id",
+                    "kind",
+                    "policy"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "dependencies": {
+                      "items": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      },
+                      "maxItems": 256,
+                      "minItems": 0,
+                      "type": "array"
+                    },
+                    "generate": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "input": {
+                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                        },
+                        "operation": {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string",
+                          "x-max-utf8-bytes": 256
+                        },
+                        "operation_version": {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string",
+                          "x-max-utf8-bytes": 256
+                        }
+                      },
+                      "required": [
+                        "input",
+                        "operation",
+                        "operation_version"
+                      ],
+                      "type": "object"
+                    },
+                    "id": {
+                      "maxLength": 128,
+                      "type": "string",
+                      "x-max-utf8-bytes": 128
+                    },
+                    "kind": {
+                      "enum": [
+                        "loop"
+                      ]
+                    },
+                    "max_iterations": {
+                      "maximum": 32,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "max_no_progress": {
+                      "maximum": 32,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "verify": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "input": {
+                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                        },
+                        "operation": {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string",
+                          "x-max-utf8-bytes": 256
+                        },
+                        "operation_version": {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string",
+                          "x-max-utf8-bytes": 256
+                        }
+                      },
+                      "required": [
+                        "input",
+                        "operation",
+                        "operation_version"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "dependencies",
+                    "generate",
+                    "id",
+                    "kind",
+                    "max_iterations",
+                    "max_no_progress",
+                    "verify"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "dependencies": {
+                      "items": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      },
+                      "maxItems": 256,
+                      "minItems": 0,
+                      "type": "array"
+                    },
+                    "id": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-max-utf8-bytes": 256
+                    },
+                    "kind": {
+                      "enum": [
+                        "wait"
+                      ]
+                    },
+                    "on_timeout": {
+                      "enum": [
+                        "fail",
+                        "continue"
+                      ]
+                    },
+                    "run_if": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "contains": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "equals": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "exists": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "gt": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "gte": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "in": {
+                              "items": {
+                                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                              },
+                              "maxItems": 32,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "lt": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "lte": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "not_equals": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "not_in": {
+                              "items": {
+                                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                              },
+                              "maxItems": 32,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "path": {
+                              "items": {
+                                "maxLength": 256,
+                                "type": "string",
+                                "x-max-utf8-bytes": 256
+                              },
+                              "maxItems": 16,
+                              "minItems": 0,
+                              "type": "array"
+                            },
+                            "starts_with": {
+                              "maxLength": 1024,
+                              "type": "string",
+                              "x-max-utf8-bytes": 1024
+                            },
+                            "step": {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "step"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "all_of": {
+                              "items": {
+                                "$ref": "#/components/schemas/Condition"
+                              },
+                              "maxItems": 8,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "any_of": {
+                              "items": {
+                                "$ref": "#/components/schemas/Condition"
+                              },
+                              "maxItems": 8,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "step": {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            }
+                          },
+                          "required": [
+                            "step"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "signal_name": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-max-utf8-bytes": 256
+                    },
+                    "timeout_ms": {
+                      "maximum": 604800000,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "dependencies",
+                    "id",
+                    "kind",
+                    "signal_name",
+                    "timeout_ms"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "dependencies": {
+                      "items": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      },
+                      "maxItems": 256,
+                      "minItems": 0,
+                      "type": "array"
+                    },
+                    "duration_ms": {
+                      "maximum": 604800000,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "id": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-max-utf8-bytes": 256
+                    },
+                    "kind": {
+                      "enum": [
+                        "sleep"
+                      ]
+                    },
+                    "run_if": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "contains": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "equals": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "exists": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "gt": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "gte": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "in": {
+                              "items": {
+                                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                              },
+                              "maxItems": 32,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "lt": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "lte": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "not_equals": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "not_in": {
+                              "items": {
+                                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                              },
+                              "maxItems": 32,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "path": {
+                              "items": {
+                                "maxLength": 256,
+                                "type": "string",
+                                "x-max-utf8-bytes": 256
+                              },
+                              "maxItems": 16,
+                              "minItems": 0,
+                              "type": "array"
+                            },
+                            "starts_with": {
+                              "maxLength": 1024,
+                              "type": "string",
+                              "x-max-utf8-bytes": 1024
+                            },
+                            "step": {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "step"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "all_of": {
+                              "items": {
+                                "$ref": "#/components/schemas/Condition"
+                              },
+                              "maxItems": 8,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "any_of": {
+                              "items": {
+                                "$ref": "#/components/schemas/Condition"
+                              },
+                              "maxItems": 8,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "step": {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            }
+                          },
+                          "required": [
+                            "step"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "dependencies",
+                    "duration_ms",
+                    "id",
+                    "kind"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "definition": {
+                      "$ref": "#/components/schemas/WorkflowDefinition"
+                    },
+                    "dependencies": {
+                      "items": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      },
+                      "maxItems": 256,
+                      "minItems": 0,
+                      "type": "array"
+                    },
+                    "id": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-max-utf8-bytes": 256
+                    },
+                    "input": {
+                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                    },
+                    "kind": {
+                      "enum": [
+                        "child"
+                      ]
+                    },
+                    "run_if": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "contains": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "equals": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "exists": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "gt": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "gte": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "in": {
+                              "items": {
+                                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                              },
+                              "maxItems": 32,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "lt": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "lte": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "not_equals": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "not_in": {
+                              "items": {
+                                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                              },
+                              "maxItems": 32,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "path": {
+                              "items": {
+                                "maxLength": 256,
+                                "type": "string",
+                                "x-max-utf8-bytes": 256
+                              },
+                              "maxItems": 16,
+                              "minItems": 0,
+                              "type": "array"
+                            },
+                            "starts_with": {
+                              "maxLength": 1024,
+                              "type": "string",
+                              "x-max-utf8-bytes": 1024
+                            },
+                            "step": {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "step"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "all_of": {
+                              "items": {
+                                "$ref": "#/components/schemas/Condition"
+                              },
+                              "maxItems": 8,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "any_of": {
+                              "items": {
+                                "$ref": "#/components/schemas/Condition"
+                              },
+                              "maxItems": 8,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "step": {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            }
+                          },
+                          "required": [
+                            "step"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "definition",
+                    "dependencies",
+                    "id",
+                    "input",
+                    "kind"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "definition": {
+                      "$ref": "#/components/schemas/WorkflowDefinition"
+                    },
+                    "dependencies": {
+                      "items": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      },
+                      "maxItems": 256,
+                      "minItems": 0,
+                      "type": "array"
+                    },
+                    "id": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-max-utf8-bytes": 256
+                    },
+                    "input": {
+                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                    },
+                    "kind": {
+                      "enum": [
+                        "map"
+                      ]
+                    },
+                    "max_items": {
+                      "maximum": 64,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "on_item_failure": {
+                      "enum": [
+                        "fail",
+                        "continue"
+                      ]
+                    },
+                    "over": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "path": {
+                          "items": {
+                            "maxLength": 256,
+                            "type": "string",
+                            "x-max-utf8-bytes": 256
+                          },
+                          "maxItems": 16,
+                          "minItems": 0,
+                          "type": "array"
+                        },
+                        "step": {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string",
+                          "x-max-utf8-bytes": 256
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "step"
+                      ],
+                      "type": "object"
+                    },
+                    "run_if": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "contains": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "equals": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "exists": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "gt": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "gte": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "in": {
+                              "items": {
+                                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                              },
+                              "maxItems": 32,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "lt": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "lte": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "not_equals": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "not_in": {
+                              "items": {
+                                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                              },
+                              "maxItems": 32,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "path": {
+                              "items": {
+                                "maxLength": 256,
+                                "type": "string",
+                                "x-max-utf8-bytes": 256
+                              },
+                              "maxItems": 16,
+                              "minItems": 0,
+                              "type": "array"
+                            },
+                            "starts_with": {
+                              "maxLength": 1024,
+                              "type": "string",
+                              "x-max-utf8-bytes": 1024
+                            },
+                            "step": {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "step"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "all_of": {
+                              "items": {
+                                "$ref": "#/components/schemas/Condition"
+                              },
+                              "maxItems": 8,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "any_of": {
+                              "items": {
+                                "$ref": "#/components/schemas/Condition"
+                              },
+                              "maxItems": 8,
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "step": {
+                              "maxLength": 256,
+                              "minLength": 1,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            }
+                          },
+                          "required": [
+                            "step"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "definition",
+                    "dependencies",
+                    "id",
+                    "kind",
+                    "max_items",
+                    "over"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "maxItems": 256,
+            "minItems": 1,
+            "type": "array"
+          },
+          "sticky": {
+            "enum": [
+              "soft",
+              "hard"
+            ]
+          },
+          "versioning": {
+            "enum": [
+              "pinned",
+              "auto_upgrade"
+            ]
+          }
+        },
+        "required": [
+          "definition_version",
+          "limits",
+          "name",
+          "policy_version",
+          "schema_version",
+          "steps"
+        ],
+        "type": "object"
+      },
+      "Condition": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "contains": {
+                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+              },
+              "equals": {
+                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+              },
+              "exists": {
+                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+              },
+              "gt": {
+                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+              },
+              "gte": {
+                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+              },
+              "in": {
+                "items": {
+                  "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                },
+                "maxItems": 32,
+                "minItems": 1,
+                "type": "array"
+              },
+              "lt": {
+                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+              },
+              "lte": {
+                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+              },
+              "not_equals": {
+                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+              },
+              "not_in": {
+                "items": {
+                  "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                },
+                "maxItems": 32,
+                "minItems": 1,
+                "type": "array"
+              },
+              "path": {
+                "items": {
+                  "maxLength": 256,
+                  "type": "string",
+                  "x-max-utf8-bytes": 256
+                },
+                "maxItems": 16,
+                "minItems": 0,
+                "type": "array"
+              },
+              "starts_with": {
+                "maxLength": 1024,
+                "type": "string",
+                "x-max-utf8-bytes": 1024
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "maxProperties": 1,
+            "minProperties": 1,
+            "properties": {
+              "all_of": {
+                "items": {
+                  "$ref": "#/components/schemas/Condition"
+                },
+                "maxItems": 8,
+                "minItems": 1,
+                "type": "array"
+              },
+              "any_of": {
+                "items": {
+                  "$ref": "#/components/schemas/Condition"
+                },
+                "maxItems": 8,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [],
+            "type": "object"
+          }
+        ]
       },
       "AuthoringSchema": {
         "type": "object",

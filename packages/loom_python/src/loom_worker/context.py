@@ -296,7 +296,8 @@ class Context:
         ``match`` is up to 8 conditions on the payload, each a ``"path"`` and one
         operator: ``equals``, ``not_equals``, ``in``, ``not_in`` (lists), ``gt``, ``gte``,
         ``lt``, ``lte`` (numbers or strings), ``exists`` (bool), ``contains`` or
-        ``starts_with``, such as ``{"path": ["amount"], "gte": 100}``. Returns ``(True, {"id", "type", "payload"})`` or
+        ``starts_with``, such as ``{"path": ["amount"], "gte": 100}``, or an
+        ``{"any_of": [...]}`` / ``{"all_of": [...]}`` group of conditions. Returns ``(True, {"id", "type", "payload"})`` or
         ``(False, None)`` on timeout. Only events published after the wait count.
         """
         reply = self._pause({"key": key, "kind": "event", "event_type": event_type,

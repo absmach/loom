@@ -175,6 +175,71 @@ defmodule LoomSleepAndBranchTest do
              Loom.submit(i, @context, Loom.Workflow.submission(both, "both", "both", %{}))
   end
 
+  test "grouped conditions route on several fields of a dependency's output", %{i: i} do
+    f = &Loom.EventTrigger.filter/3
+    any = &Loom.EventTrigger.any_of/1
+    all = &Loom.EventTrigger.all_of/1
+
+    # classify outputs %{"ran" => "classify"}.
+    wf =
+      base("route")
+      |> op("classify", [])
+      |> op("refund", ["classify"],
+        run_if:
+          Loom.Workflow.run_if(
+            "classify",
+            any.([f.(["ran"], "nope", []), f.(["ran"], "class", op: :starts_with)])
+          )
+      )
+      |> op("escalate", ["classify"],
+        run_if:
+          Loom.Workflow.run_if(
+            "classify",
+            any.([
+              f.(["ran"], "x", []),
+              all.([f.(["ran"], "class", op: :starts_with), f.(["ran"], "zzz", [])])
+            ])
+          )
+      )
+      |> op("nested", ["classify"],
+        run_if:
+          Loom.Workflow.run_if(
+            "classify",
+            all.([
+              any.([f.(["ran"], ["a", "classify"], op: :in)]),
+              f.(["ran"], true, op: :exists)
+            ])
+          )
+      )
+
+    {:ok, snapshot} = Loom.Testing.await_status(i, @context, submit(i, wf, "route"), :completed)
+    assert step(snapshot, "refund").status == :completed
+    assert step(snapshot, "escalate").status == :skipped
+    assert step(snapshot, "nested").status == :completed
+  end
+
+  test "groups need 1..8 members, at most 4 levels and 32 conditions", %{i: i} do
+    leaf = %{path: ["ran"], equals: 1}
+
+    reason = fn run_if ->
+      wf = base("g") |> op("a", []) |> op("b", ["a"], run_if: Map.put(run_if, :step, "a"))
+
+      case Loom.submit(i, @context, Loom.Workflow.submission(wf, "g", "g", %{})) do
+        {:error, %{reason: reason}} -> reason
+        other -> other
+      end
+    end
+
+    deep = Enum.reduce(1..4, leaf, fn _, c -> %{any_of: [c]} end)
+    assert reason.(deep) == :group_too_deep
+    wide = %{any_of: List.duplicate(%{all_of: List.duplicate(leaf, 8)}, 5)}
+    assert reason.(wide) == :too_many_conditions
+    assert reason.(%{any_of: [leaf], path: ["x"]}) == :unknown_field
+    assert reason.(%{any_of: [leaf], all_of: [leaf]}) == :choose_one_comparison
+    assert reason.(%{any_of: [%{path: ["x"], equals: 1, gt: 0}]}) == :choose_one_comparison
+    refute reason.(%{any_of: []}) in [nil, :ok]
+  end
+
   defp await_step(i, run, id, status, tries \\ 300) do
     {:ok, snapshot} = Loom.get(i, @context, run)
 

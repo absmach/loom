@@ -385,7 +385,8 @@ completed and skipped steps.
 ## Conditions
 
 `run_if`, event-trigger `filter`s, waits for events in code (`waitForEvent`
-`match`) and `cancel_on` `filter`s share one condition language. A condition is a
+`match`), `cancel_on` `filter`s and [run search](#searching-runs-by-metadata-and-input)
+`where` share one condition language. A condition is a
 `path` of object keys and exactly one operator:
 
 | Operator | Matches when the value at `path` |
@@ -400,6 +401,25 @@ completed and skipped steps.
 A missing path matches only `not_equals`, `not_in` and `exists: false`. Lists of
 conditions (at most 8) must all match; use `in` where you would write "or" over
 one path.
+
+### Groups: or across fields
+
+Where a list of conditions is accepted, an element can also be a group:
+`{"any_of": [...]}` matches when any of its 1–8 members does, `{"all_of": [...]}`
+when all do. Members are conditions or groups, nesting up to 4 levels with at most
+32 conditions in all (`group_too_deep`, `too_many_conditions`), so a router can say
+"refund or chargeback, or anything the classifier is unsure about":
+
+```json
+"run_if": {"step": "classify", "any_of": [
+  {"path": ["intent"], "in": ["refund", "chargeback"]},
+  {"all_of": [{"path": ["confidence"], "lt": 0.6}, {"path": ["amount"], "gte": 100}]}]}
+```
+
+`run_if` takes a group beside its `step` in place of a path and operator. The SDKs
+build groups with `Loom.EventTrigger.any_of/1` and `all_of/1` (and
+`Loom.Workflow.run_if/2`), JavaScript `{ anyOf: [...] }` / `{ allOf: [...] }`, Go
+`loom.AnyOf(...)` / `loom.AllOf(...)`, and Python and HTTP the snake-case keys.
 
 ```elixir
 Loom.EventTrigger.filter(["total"], 500, op: :gte)

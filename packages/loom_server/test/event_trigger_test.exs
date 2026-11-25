@@ -141,6 +141,52 @@ defmodule Loom.Server.EventTriggerTest do
                  "filter" => [%{"path" => ["total"], "gte" => 1, "lt" => 2}]
              })
 
+    # A group: VIP orders, or large orders outside the US.
+    vip = %{
+      large
+      | "command_id" => "create-vip",
+        "trigger_id" => "vip",
+        "event_type" => "order.flagged",
+        "filter" => [
+          %{
+            "any_of" => [
+              %{"path" => ["vip"], "equals" => true},
+              %{
+                "all_of" => [
+                  %{"path" => ["total"], "gte" => 500},
+                  %{"path" => ["region"], "not_equals" => "us"}
+                ]
+              }
+            ]
+          }
+        ]
+    }
+
+    assert {:ok, _} = Loom.Client.create_event_trigger(c.app, vip)
+
+    flagged = fn id, payload ->
+      {:ok, %{"runs" => runs}} =
+        Loom.Client.publish_event(c.app, %{
+          "event_id" => id,
+          "type" => "order.flagged",
+          "payload" => payload
+        })
+
+      length(runs)
+    end
+
+    assert flagged.("fl-1", %{"vip" => true, "total" => 1, "region" => "us"}) == 1
+    assert flagged.("fl-2", %{"total" => 900, "region" => "eu"}) == 1
+    assert flagged.("fl-3", %{"total" => 900, "region" => "us"}) == 0
+
+    assert {:error, %{status: 422}} =
+             Loom.Client.create_event_trigger(c.app, %{
+               vip
+               | "command_id" => "bad-group",
+                 "trigger_id" => "bad-group",
+                 "filter" => [%{"any_of" => [], "path" => ["x"]}]
+             })
+
     comment = %{"event_id" => "cm-1", "type" => "comment.added", "payload" => %{}}
 
     assert {:ok, %{"runs" => [%{"status" => "batched", "batch_size" => 1}]}} =
@@ -163,7 +209,8 @@ defmodule Loom.Server.EventTriggerTest do
               "event_triggers" => [
                 %{"trigger_id" => "digest"},
                 %{"trigger_id" => "large"},
-                %{"trigger_id" => "paid", "enabled" => true}
+                %{"trigger_id" => "paid", "enabled" => true},
+                %{"trigger_id" => "vip"}
               ]
             }} =
              Loom.Client.event_triggers(c.app)

@@ -411,8 +411,8 @@ func (c *Context) Wait(key, signal string, timeout time.Duration) (json.RawMessa
 	return r.Result, true, nil
 }
 
-// Condition matches an event payload path with one operator; build it with
-// Equals, NotEquals or Where.
+// Condition matches an event payload path with one operator, or groups
+// conditions; build it with Equals, NotEquals, Where, AnyOf or AllOf.
 type Condition map[string]any
 
 // Where matches a payload whose value at path satisfies op: "equals",
@@ -424,6 +424,13 @@ func Where(path []string, op string, value any) Condition {
 
 // Equals matches a payload whose value at path equals value.
 func Equals(path []string, value any) Condition { return Condition{"path": path, "equals": value} }
+
+// AnyOf matches when any of 1..8 conditions or groups does, for an "or" across
+// different paths. Groups nest up to 4 levels with at most 32 conditions in all.
+func AnyOf(conditions ...Condition) Condition { return Condition{"any_of": conditions} }
+
+// AllOf matches when all of 1..8 conditions or groups do (inside an AnyOf).
+func AllOf(conditions ...Condition) Condition { return Condition{"all_of": conditions} }
 
 // NotEquals matches a payload whose value at path differs from value.
 func NotEquals(path []string, value any) Condition {

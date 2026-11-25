@@ -38,8 +38,16 @@ export class Failed extends Error {
 const OPERATORS = { equals: "equals", notEquals: "not_equals", in: "in", notIn: "not_in", gt: "gt", gte: "gte",
   lt: "lt", lte: "lte", exists: "exists", contains: "contains", startsWith: "starts_with" };
 
-// A payload condition in the wire form: the path and its one operator.
-function condition({ path, ...rest }) {
+// A payload condition in the wire form: the path and its one operator, or an
+// `anyOf` / `allOf` group of conditions (`any_of` / `all_of` on the wire).
+function condition(c) {
+  const groups = Object.keys(c).filter((k) => ["anyOf", "allOf", "any_of", "all_of"].includes(k));
+  if (groups.length === 1 && Object.keys(c).length === 1) {
+    const members = c[groups[0]];
+    if (!Array.isArray(members)) throw new TypeError(`${groups[0]} takes a list of conditions`);
+    return { [groups[0].startsWith("any") ? "any_of" : "all_of"]: members.map(condition) };
+  }
+  const { path, ...rest } = c;
   const ops = Object.keys(rest).filter((k) => k in OPERATORS || Object.values(OPERATORS).includes(k));
   if (ops.length !== 1) throw new TypeError(`a condition needs exactly one operator, got ${JSON.stringify(Object.keys(rest))}`);
   const op = OPERATORS[ops[0]] ?? ops[0];

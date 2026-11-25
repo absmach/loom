@@ -32,7 +32,10 @@ defmodule Loom.Authoring do
     |> Map.put("$schema", "https://json-schema.org/draft/2020-12/schema")
     |> Map.put("title", "Loom workflow v1")
     |> Map.put("x-max-bytes", @max_bytes)
-    |> Map.put("$defs", %{"definition" => Schema.project(:loom_protocol.definition_descriptor())})
+    |> Map.put("$defs", %{
+      "definition" => Schema.project(:loom_protocol.definition_descriptor()),
+      "condition" => Schema.condition_definition()
+    })
   end
 
   @doc "Decode bounded JSON text, or a JSON-keyed map, without interning atoms."

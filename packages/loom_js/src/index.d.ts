@@ -56,7 +56,8 @@ export interface FollowOptions {
 }
 
 /** A path and exactly one operator: equals, not_equals, in, not_in, gt, gte, lt, lte, exists, contains or starts_with. */
-export type SearchCondition = { path: string[] } & { [operator: string]: Json };
+export type SearchCondition = ({ path: string[] } & { [operator: string]: Json })
+  | { any_of: SearchCondition[] } | { all_of: SearchCondition[] };
 
 export class Client {
   constructor(options: ClientOptions);
@@ -110,12 +111,12 @@ export class Failed extends Error {
   retryable?: boolean;
   retryAfterMs?: number;
 }
-/** A payload condition: a key path and exactly one operator. */
-export type Condition = { path: string[] } & (
+/** A payload condition: a key path and exactly one operator, or a group (any or all of 1..8, nesting up to 4 levels). */
+export type Condition = ({ path: string[] } & (
   | { equals: Json } | { notEquals: Json } | { in: Json[] } | { notIn: Json[] }
   | { gt: number | string } | { gte: number | string } | { lt: number | string } | { lte: number | string }
   | { exists: boolean } | { contains: Json } | { startsWith: string }
-);
+)) | { anyOf: Condition[] } | { allOf: Condition[] };
 export class StepError extends Error {
   key: string;
   result: Json;

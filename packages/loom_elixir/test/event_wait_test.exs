@@ -38,7 +38,11 @@ defmodule LoomEventWaitTest do
       filter = [
         Loom.EventTrigger.filter(["order"], envelope.input["workflow"]["order"]),
         Loom.EventTrigger.filter(["amount"], 100, op: :gte),
-        Loom.EventTrigger.filter(["method"], ["card", "wire"], op: :in),
+        # "card or wire", as a group (the same as op: :in).
+        Loom.EventTrigger.any_of([
+          Loom.EventTrigger.filter(["method"], "card"),
+          Loom.EventTrigger.filter(["method"], "wire")
+        ]),
         Loom.EventTrigger.filter(["test"], false, op: :exists)
       ]
 

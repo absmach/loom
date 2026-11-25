@@ -85,6 +85,19 @@ defmodule LoomSearchTest do
              %{path: ["input", "amount"], lt: 50}
            ]) == ["r2"]
 
+    # A group gives "or" across metadata and input.
+    assert found(i, runs, [
+             Loom.EventTrigger.any_of([
+               %{path: ["metadata", "stage"], equals: "draft"},
+               %{path: ["input", "amount"], gte: 70}
+             ])
+           ]) == ["r2", "r3"]
+
+    assert {:error, %{reason: :invalid_search_path}} =
+             Loom.list(i, @context,
+               where: [Loom.EventTrigger.any_of([%{path: ["status"], equals: "x"}])]
+             )
+
     # Metadata changes are searchable at once.
     {:ok, _} =
       Loom.update_metadata(i, @context, %{
@@ -106,10 +119,10 @@ defmodule LoomSearchTest do
   end
 
   test "conditions must name metadata or input and one operator", %{i: i} do
-    assert {:error, %{path: [:where, 0, :path], reason: :invalid_search_path}} =
+    assert {:error, %{path: [:where, 0], reason: :invalid_search_path}} =
              Loom.list(i, @context, where: [%{path: ["status"], equals: "x"}])
 
-    assert {:error, %{path: [:where, 0, :path], reason: :invalid_search_path}} =
+    assert {:error, %{path: [:where, 0], reason: :invalid_search_path}} =
              Loom.list(i, @context, where: [%{path: ["metadata"], exists: true}])
 
     assert {:error, %{reason: :choose_one_comparison}} =

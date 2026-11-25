@@ -330,7 +330,8 @@ matches(Summary, Query) ->
 %% Metadata is read only when a condition needs it. Encrypted values cannot match.
 matches_where(_, [], _) -> true;
 matches_where(P, Where, Options) ->
-    Metadata = case lists:any(fun(#{path := [Root | _]}) -> Root =:= <<"metadata">> end, Where) of
+    Metadata = case lists:any(fun(#{path := [Root | _]}) -> Root =:= <<"metadata">> end,
+            lists:append([loom_condition:leaves(C) || C <- Where])) of
         true -> loom_run_metadata:get(Options, P#project.id);
         false -> #{}
     end,

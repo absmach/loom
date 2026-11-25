@@ -76,16 +76,7 @@ defmodule Loom.Server.Command do
       {:input, :json},
       :enabled,
       :reason,
-      {:filter,
-       {:optional,
-        {:objects,
-         [
-           {:path, :json}
-           | Enum.map(
-               ~w(equals not_equals in not_in gt gte lt lte exists contains starts_with)a,
-               &{&1, {:optional, :json}}
-             )
-         ], 0, 8}}},
+      {:filter, {:optional, {:conditions, 0, 8}}},
       {:batch, {:optional, {:object, [:max_size, :timeout_ms, {:key, {:optional, :json}}]}}}
     ],
     set_event_trigger: @revision ++ [:enabled, :reason],
@@ -151,6 +142,26 @@ defmodule Loom.Server.Command do
 
   def object(_, _), do: error(:invalid_request)
 
+  # A condition is a path and one operator, or an `any_of` / `all_of` group of
+  # conditions; the engine checks operands, nesting depth and the total count.
+  @condition_fields [
+    {:path, :json}
+    | Enum.map(
+        ~w(equals not_equals in not_in gt gte lt lte exists contains starts_with)a,
+        &{&1, {:optional, :json}}
+      )
+  ]
+  @group_fields [
+    any_of: {:optional, {:conditions, 1, 8}},
+    all_of: {:optional, {:conditions, 1, 8}}
+  ]
+
+  def conditions(values, min, max), do: field(values, {:conditions, min, max})
+
+  defp condition(%{"any_of" => _} = value), do: object(value, @group_fields)
+  defp condition(%{"all_of" => _} = value), do: object(value, @group_fields)
+  defp condition(value), do: object(value, @condition_fields)
+
   def input(value) do
     {:ok, json(value, 0)}
   catch
@@ -189,6 +200,22 @@ defmodule Loom.Server.Command do
   end
 
   defp field(_, {:objects, _, _, _}), do: error(:invalid_request)
+
+  defp field(values, {:conditions, min, max})
+       when is_list(values) and length(values) >= min and length(values) <= max do
+    Enum.reduce_while(values, {:ok, []}, fn value, {:ok, results} ->
+      case condition(value) do
+        {:ok, result} -> {:cont, {:ok, [result | results]}}
+        error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, results} -> {:ok, Enum.reverse(results)}
+      error -> error
+    end
+  end
+
+  defp field(_, {:conditions, _, _}), do: error(:invalid_request)
   defp field(value, _) when is_map(value) or is_list(value), do: error(:invalid_request)
   defp field(value, _), do: {:ok, value}
 

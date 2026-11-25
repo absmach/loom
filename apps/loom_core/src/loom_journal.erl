@@ -118,7 +118,7 @@ normalize(#{kind := event, event_type := Type, timeout_ms := T} = R)
     case {valid_key(Type), event_filter(maps:get(filter, R, []))} of
         {true, {ok, Filter}} ->
             %% Digest the normalized filter: embedded callers pass atom keys.
-            Json = [maps:from_list([{atom_to_binary(K), V} || {K, V} <- maps:to_list(C)]) || C <- Filter],
+            Json = [condition_json(C) || C <- Filter],
             {ok, wait, read_only, #{<<"event_type">> => Type, <<"filter">> => Json, <<"timeout_ms">> => T},
                 #{signal_name => loom_event_wait:signal_name(Type), timeout_ms => T,
                   event => #{type => Type, filter => Filter}}};
@@ -139,27 +139,44 @@ normalize(#{effect := Effect} = R) ->
     end;
 normalize(_) -> error.
 
-%% Up to 8 conditions, each a key path and exactly one operator (loom_condition).
+%% Up to 8 conditions, each a key path and exactly one operator, or an `any_of` /
+%% `all_of` group of conditions (loom_condition).
 event_filter(Filter) when is_list(Filter), length(Filter) =< 8 ->
     Converted = [condition(C) || C <- Filter],
     case lists:member(error, Converted) of true -> error; false -> {ok, Converted} end;
 event_filter(_) -> error.
+condition(C) ->
+    case native(C, 0) of
+        error -> error;
+        Native -> case loom_condition:valid(Native) of ok -> Native; _ -> error end
+    end.
 %% Embedded callers pass atom keys, remote workers binary keys.
-condition(C) when is_map(C) ->
-    Names = [path | loom_condition:operators()],
+native(C, Depth) when is_map(C), Depth < 8 ->
+    Names = [path | loom_condition:operators() ++ loom_condition:groups()],
     Keyed = [{key(K, Names), V} || {K, V} <- maps:to_list(C)],
     case lists:keymember(error, 1, Keyed) of
         true -> error;
         false ->
             Native = maps:from_list(Keyed),
-            Path = maps:get(path, Native, undefined),
-            case is_list(Path) andalso length(Path) =< 16 andalso lists:all(fun is_binary/1, Path)
-                    andalso loom_condition:valid(Native) =:= ok of
-                true -> Native;
-                false -> error
+            case [G || G <- loom_condition:groups(), maps:is_key(G, Native)] of
+                [G] ->
+                    Members = maps:get(G, Native),
+                    Converted = case is_list(Members) of true -> [native(M, Depth + 1) || M <- Members]; false -> [error] end,
+                    case lists:member(error, Converted) of true -> error; false -> Native#{G => Converted} end;
+                _ ->
+                    Path = maps:get(path, Native, undefined),
+                    case is_list(Path) andalso length(Path) =< 16 andalso lists:all(fun is_binary/1, Path) of
+                        true -> Native;
+                        false -> error
+                    end
             end
     end;
-condition(_) -> error.
+native(_, _) -> error.
+condition_json(C) ->
+    maps:from_list([{atom_to_binary(K), case lists:member(K, loom_condition:groups()) of
+        true -> [condition_json(M) || M <- V];
+        false -> V
+    end} || {K, V} <- maps:to_list(C)]).
 key(K, Names) when is_atom(K) -> case lists:member(K, Names) of true -> K; false -> error end;
 key(K, Names) when is_binary(K) -> case [N || N <- Names, atom_to_binary(N) =:= K] of [N] -> N; [] -> error end;
 key(_, _) -> error.

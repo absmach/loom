@@ -10,16 +10,32 @@
 %% | `contains` | is an array with that element, or a string with that substring |
 %% | `starts_with` | is a string with that prefix |
 %%
+%% Wherever a list of conditions is accepted (all must match), an element may also
+%% be a group: `#{any_of => [C, ...]}` matches when one of its 1..8 elements does,
+%% `#{all_of => [C, ...]}` when all do. Groups nest up to 4 levels with at most 32
+%% conditions in all, so "A and (B or (C and D))" is expressible. `run_if` takes a
+%% group beside its `step` in place of a path and operator.
+%%
 %% A missing path matches only `not_equals`, `not_in` and `exists: false`. For
 %% `run_if`, a dependency that was itself skipped has no output, so every path is
 %% missing.
 -module(loom_condition).
 -include_lib("loom_store/include/loom_store.hrl").
--export([evaluate/3, matches/2, lookup/2, valid/1, operators/0]).
+-export([evaluate/3, matches/2, lookup/2, valid/1, operators/0, groups/0, leaves/1]).
 
 -define(OPERATORS, [equals, not_equals, in, not_in, gt, gte, lt, lte, exists, contains, starts_with]).
+-define(GROUPS, [any_of, all_of]).
+-define(MAX_DEPTH, 4).
+-define(MAX_LEAVES, 32).
+-define(MAX_MEMBERS, 8).
 
 operators() -> ?OPERATORS.
+groups() -> ?GROUPS.
+
+%% Every path-and-operator condition inside a condition or group.
+leaves(#{any_of := Cs}) when is_list(Cs) -> lists:append([leaves(C) || C <- Cs]);
+leaves(#{all_of := Cs}) when is_list(Cs) -> lists:append([leaves(C) || C <- Cs]);
+leaves(C) -> [C].
 
 evaluate(P, Step, Options) ->
     case maps:find(run_if, Step) of
@@ -38,17 +54,36 @@ evaluate(P, Step, Options) ->
     end.
 
 %% `ok`, or the reason a condition is malformed: it needs exactly one operator,
-%% with an operand of the operator's type.
-valid(C) when is_map(C) ->
-    case [Op || Op <- ?OPERATORS, maps:is_key(Op, C)] of
-        [Op] ->
+%% with an operand of the operator's type; a group needs 1..8 valid members.
+valid(C) ->
+    case valid(C, 1) of
+        {ok, Leaves} when Leaves =< ?MAX_LEAVES -> ok;
+        {ok, _} -> {error, too_many_conditions};
+        Error -> Error
+    end.
+
+valid(C, Depth) when is_map(C) ->
+    Operators = [Op || Op <- ?OPERATORS, maps:is_key(Op, C)],
+    case {[G || G <- ?GROUPS, maps:is_key(G, C)], Operators} of
+        {[G], []} when not is_map_key(path, C) ->
+            Members = maps:get(G, C),
+            case is_list(Members) andalso length(Members) >= 1 andalso length(Members) =< ?MAX_MEMBERS of
+                false -> {error, invalid_group};
+                true when Depth >= ?MAX_DEPTH -> {error, group_too_deep};
+                true ->
+                    lists:foldl(fun
+                        (M, {ok, N}) -> case valid(M, Depth + 1) of {ok, K} -> {ok, N + K}; E -> E end;
+                        (_, Error) -> Error
+                    end, {ok, 0}, Members)
+            end;
+        {[], [Op]} ->
             case operand(Op, maps:get(Op, C)) of
-                true -> ok;
+                true -> {ok, 1};
                 false -> {error, invalid_comparison}
             end;
         _ -> {error, choose_one_comparison}
     end;
-valid(_) -> {error, choose_one_comparison}.
+valid(_, _) -> {error, choose_one_comparison}.
 
 operand(Op, L) when Op =:= in; Op =:= not_in -> is_list(L) andalso length(L) >= 1 andalso length(L) =< 32;
 operand(Op, V) when Op =:= gt; Op =:= gte; Op =:= lt; Op =:= lte -> is_number(V) orelse is_binary(V);
@@ -56,6 +91,8 @@ operand(exists, B) -> is_boolean(B);
 operand(starts_with, B) -> is_binary(B);
 operand(_, _) -> true.
 
+matches(#{any_of := Members}, Output) -> lists:any(fun(M) -> matches(M, Output) end, Members);
+matches(#{all_of := Members}, Output) -> lists:all(fun(M) -> matches(M, Output) end, Members);
 matches(#{path := Path} = Condition, Output) ->
     Value = lookup(Path, Output),
     [Op | _] = [K || K <- ?OPERATORS, maps:is_key(K, Condition)],

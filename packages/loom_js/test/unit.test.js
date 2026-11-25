@@ -408,3 +408,16 @@ test("waitForEvent sends every operator in wire form and needs exactly one per c
     match: [{ path: ["a"], gt: 1, lt: 2 }], timeoutMs: 1000,
   }), TypeError);
 });
+
+test("waitForEvent sends anyOf and allOf groups in wire form, mapping their members", async () => {
+  const client = new FakeClient([{ state: "yield" }]);
+  await assert.rejects(new Context(client, IDENTITY, {}).waitForEvent("g", "order.paid", {
+    match: [{ anyOf: [{ path: ["tier"], equals: "gold" }, { allOf: [{ path: ["total"], gte: 500 }, { path: ["sku"], startsWith: "PRO-" }] }] }],
+    timeoutMs: 1000,
+  }), isYield);
+  assert.deepEqual(client.calls[0][1].filter, [{ any_of: [{ path: ["tier"], equals: "gold" },
+    { all_of: [{ path: ["total"], gte: 500 }, { path: ["sku"], starts_with: "PRO-" }] }] }]);
+  await assert.rejects(new Context(new FakeClient([]), IDENTITY, {}).waitForEvent("x", "t", {
+    match: [{ anyOf: { path: ["a"], equals: 1 } }], timeoutMs: 1000,
+  }), TypeError);
+});

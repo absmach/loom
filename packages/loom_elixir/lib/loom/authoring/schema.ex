@@ -56,6 +56,28 @@ defmodule Loom.Authoring.Schema do
 
   def decode({:list, _, _, _}, _, path), do: invalid(path)
 
+  # A condition is a path and one operator, or an any_of / all_of group.
+  def decode(:condition, value, path) when is_map(value) do
+    if Map.has_key?(value, "any_of") or Map.has_key?(value, "all_of"),
+      do: decode(:loom_protocol.group_descriptor(), value, path),
+      else: decode(:loom_protocol.condition_descriptor(), value, path)
+  end
+
+  def decode(:condition, _, path), do: invalid(path)
+
+  def decode(:run_if, value, path) when is_map(value) do
+    {group, rest} = Map.split(value, ["any_of", "all_of"])
+    {step, rest} = Map.split(rest, ["step"])
+
+    with {:ok, decoded} <-
+           decode(:condition, if(group == %{}, do: rest, else: Map.merge(group, rest)), path),
+         {:ok, %{step: s}} <- decode({:object, [step: :id]}, step, path) do
+      {:ok, Map.put(decoded, :step, s)}
+    end
+  end
+
+  def decode(:run_if, _, path), do: invalid(path)
+
   def decode(:definition, value, path),
     do: decode(:loom_protocol.definition_descriptor(), value, path)
 
@@ -135,6 +157,22 @@ defmodule Loom.Authoring.Schema do
     }
 
   def project(:definition), do: %{"$ref" => "#/$defs/definition"}
+  def project(:condition), do: %{"$ref" => "#/$defs/condition"}
+
+  def project(:run_if) do
+    step = %{"step" => project(:id)}
+
+    with_step = fn %{"properties" => p, "required" => r} = s ->
+      %{s | "properties" => Map.merge(p, step), "required" => Enum.sort(["step" | r])}
+    end
+
+    %{
+      "oneOf" => [
+        with_step.(project(:loom_protocol.condition_descriptor())),
+        with_step.(project(:loom_protocol.group_descriptor()))
+      ]
+    }
+  end
 
   def project(:labels),
     do: %{
@@ -167,6 +205,17 @@ defmodule Loom.Authoring.Schema do
     do: %{
       "description" =>
         "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+    }
+
+  # The recursive condition shape, referenced as #/$defs/condition.
+  def condition_definition,
+    do: %{
+      "oneOf" => [
+        project(:loom_protocol.condition_descriptor()),
+        project(:loom_protocol.group_descriptor())
+        |> Map.put("minProperties", 1)
+        |> Map.put("maxProperties", 1)
+      ]
     }
 
   # Deliberately small documented JSON Schema subset for public operation inputs

@@ -1,5 +1,98 @@
 {
   "$defs": {
+    "condition": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "contains": {
+              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+            },
+            "equals": {
+              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+            },
+            "exists": {
+              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+            },
+            "gt": {
+              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+            },
+            "gte": {
+              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+            },
+            "in": {
+              "items": {
+                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "type": "array"
+            },
+            "lt": {
+              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+            },
+            "lte": {
+              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+            },
+            "not_equals": {
+              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+            },
+            "not_in": {
+              "items": {
+                "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "type": "array"
+            },
+            "path": {
+              "items": {
+                "maxLength": 256,
+                "type": "string",
+                "x-max-utf8-bytes": 256
+              },
+              "maxItems": 16,
+              "minItems": 0,
+              "type": "array"
+            },
+            "starts_with": {
+              "maxLength": 1024,
+              "type": "string",
+              "x-max-utf8-bytes": 1024
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "maxProperties": 1,
+          "minProperties": 1,
+          "properties": {
+            "all_of": {
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            },
+            "any_of": {
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [],
+          "type": "object"
+        }
+      ]
+    },
     "definition": {
       "additionalProperties": false,
       "properties": {
@@ -18,6 +111,14 @@
                 "minLength": 1,
                 "type": "string",
                 "x-max-utf8-bytes": 256
+              },
+              "filter": {
+                "items": {
+                  "$ref": "#/$defs/condition"
+                },
+                "maxItems": 8,
+                "minItems": 1,
+                "type": "array"
               },
               "match": {
                 "items": {
@@ -348,36 +449,110 @@
                     "type": "object"
                   },
                   "run_if": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "equals": {
-                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                      },
-                      "not_equals": {
-                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                      },
-                      "path": {
-                        "items": {
-                          "maxLength": 256,
-                          "type": "string",
-                          "x-max-utf8-bytes": 256
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "contains": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "equals": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "exists": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "gt": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "gte": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "in": {
+                            "items": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "lt": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "lte": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "not_equals": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "not_in": {
+                            "items": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "path": {
+                            "items": {
+                              "maxLength": 256,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            },
+                            "maxItems": 16,
+                            "minItems": 0,
+                            "type": "array"
+                          },
+                          "starts_with": {
+                            "maxLength": 1024,
+                            "type": "string",
+                            "x-max-utf8-bytes": 1024
+                          },
+                          "step": {
+                            "maxLength": 256,
+                            "minLength": 1,
+                            "type": "string",
+                            "x-max-utf8-bytes": 256
+                          }
                         },
-                        "maxItems": 16,
-                        "minItems": 0,
-                        "type": "array"
+                        "required": [
+                          "path",
+                          "step"
+                        ],
+                        "type": "object"
                       },
-                      "step": {
-                        "maxLength": 256,
-                        "minLength": 1,
-                        "type": "string",
-                        "x-max-utf8-bytes": 256
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "all_of": {
+                            "items": {
+                              "$ref": "#/$defs/condition"
+                            },
+                            "maxItems": 8,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "any_of": {
+                            "items": {
+                              "$ref": "#/$defs/condition"
+                            },
+                            "maxItems": 8,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "step": {
+                            "maxLength": 256,
+                            "minLength": 1,
+                            "type": "string",
+                            "x-max-utf8-bytes": 256
+                          }
+                        },
+                        "required": [
+                          "step"
+                        ],
+                        "type": "object"
                       }
-                    },
-                    "required": [
-                      "path",
-                      "step"
-                    ],
-                    "type": "object"
+                    ]
                   },
                   "spawn": {
                     "additionalProperties": false,
@@ -466,36 +641,110 @@
                     "x-max-utf8-bytes": 256
                   },
                   "run_if": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "equals": {
-                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                      },
-                      "not_equals": {
-                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                      },
-                      "path": {
-                        "items": {
-                          "maxLength": 256,
-                          "type": "string",
-                          "x-max-utf8-bytes": 256
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "contains": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "equals": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "exists": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "gt": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "gte": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "in": {
+                            "items": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "lt": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "lte": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "not_equals": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "not_in": {
+                            "items": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "path": {
+                            "items": {
+                              "maxLength": 256,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            },
+                            "maxItems": 16,
+                            "minItems": 0,
+                            "type": "array"
+                          },
+                          "starts_with": {
+                            "maxLength": 1024,
+                            "type": "string",
+                            "x-max-utf8-bytes": 1024
+                          },
+                          "step": {
+                            "maxLength": 256,
+                            "minLength": 1,
+                            "type": "string",
+                            "x-max-utf8-bytes": 256
+                          }
                         },
-                        "maxItems": 16,
-                        "minItems": 0,
-                        "type": "array"
+                        "required": [
+                          "path",
+                          "step"
+                        ],
+                        "type": "object"
                       },
-                      "step": {
-                        "maxLength": 256,
-                        "minLength": 1,
-                        "type": "string",
-                        "x-max-utf8-bytes": 256
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "all_of": {
+                            "items": {
+                              "$ref": "#/$defs/condition"
+                            },
+                            "maxItems": 8,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "any_of": {
+                            "items": {
+                              "$ref": "#/$defs/condition"
+                            },
+                            "maxItems": 8,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "step": {
+                            "maxLength": 256,
+                            "minLength": 1,
+                            "type": "string",
+                            "x-max-utf8-bytes": 256
+                          }
+                        },
+                        "required": [
+                          "step"
+                        ],
+                        "type": "object"
                       }
-                    },
-                    "required": [
-                      "path",
-                      "step"
-                    ],
-                    "type": "object"
+                    ]
                   }
                 },
                 "required": [
@@ -636,36 +885,110 @@
                     ]
                   },
                   "run_if": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "equals": {
-                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                      },
-                      "not_equals": {
-                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                      },
-                      "path": {
-                        "items": {
-                          "maxLength": 256,
-                          "type": "string",
-                          "x-max-utf8-bytes": 256
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "contains": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "equals": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "exists": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "gt": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "gte": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "in": {
+                            "items": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "lt": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "lte": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "not_equals": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "not_in": {
+                            "items": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "path": {
+                            "items": {
+                              "maxLength": 256,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            },
+                            "maxItems": 16,
+                            "minItems": 0,
+                            "type": "array"
+                          },
+                          "starts_with": {
+                            "maxLength": 1024,
+                            "type": "string",
+                            "x-max-utf8-bytes": 1024
+                          },
+                          "step": {
+                            "maxLength": 256,
+                            "minLength": 1,
+                            "type": "string",
+                            "x-max-utf8-bytes": 256
+                          }
                         },
-                        "maxItems": 16,
-                        "minItems": 0,
-                        "type": "array"
+                        "required": [
+                          "path",
+                          "step"
+                        ],
+                        "type": "object"
                       },
-                      "step": {
-                        "maxLength": 256,
-                        "minLength": 1,
-                        "type": "string",
-                        "x-max-utf8-bytes": 256
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "all_of": {
+                            "items": {
+                              "$ref": "#/$defs/condition"
+                            },
+                            "maxItems": 8,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "any_of": {
+                            "items": {
+                              "$ref": "#/$defs/condition"
+                            },
+                            "maxItems": 8,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "step": {
+                            "maxLength": 256,
+                            "minLength": 1,
+                            "type": "string",
+                            "x-max-utf8-bytes": 256
+                          }
+                        },
+                        "required": [
+                          "step"
+                        ],
+                        "type": "object"
                       }
-                    },
-                    "required": [
-                      "path",
-                      "step"
-                    ],
-                    "type": "object"
+                    ]
                   },
                   "signal_name": {
                     "maxLength": 256,
@@ -719,36 +1042,110 @@
                     ]
                   },
                   "run_if": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "equals": {
-                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                      },
-                      "not_equals": {
-                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                      },
-                      "path": {
-                        "items": {
-                          "maxLength": 256,
-                          "type": "string",
-                          "x-max-utf8-bytes": 256
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "contains": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "equals": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "exists": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "gt": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "gte": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "in": {
+                            "items": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "lt": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "lte": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "not_equals": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "not_in": {
+                            "items": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "path": {
+                            "items": {
+                              "maxLength": 256,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            },
+                            "maxItems": 16,
+                            "minItems": 0,
+                            "type": "array"
+                          },
+                          "starts_with": {
+                            "maxLength": 1024,
+                            "type": "string",
+                            "x-max-utf8-bytes": 1024
+                          },
+                          "step": {
+                            "maxLength": 256,
+                            "minLength": 1,
+                            "type": "string",
+                            "x-max-utf8-bytes": 256
+                          }
                         },
-                        "maxItems": 16,
-                        "minItems": 0,
-                        "type": "array"
+                        "required": [
+                          "path",
+                          "step"
+                        ],
+                        "type": "object"
                       },
-                      "step": {
-                        "maxLength": 256,
-                        "minLength": 1,
-                        "type": "string",
-                        "x-max-utf8-bytes": 256
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "all_of": {
+                            "items": {
+                              "$ref": "#/$defs/condition"
+                            },
+                            "maxItems": 8,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "any_of": {
+                            "items": {
+                              "$ref": "#/$defs/condition"
+                            },
+                            "maxItems": 8,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "step": {
+                            "maxLength": 256,
+                            "minLength": 1,
+                            "type": "string",
+                            "x-max-utf8-bytes": 256
+                          }
+                        },
+                        "required": [
+                          "step"
+                        ],
+                        "type": "object"
                       }
-                    },
-                    "required": [
-                      "path",
-                      "step"
-                    ],
-                    "type": "object"
+                    ]
                   }
                 },
                 "required": [
@@ -791,36 +1188,110 @@
                     ]
                   },
                   "run_if": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "equals": {
-                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                      },
-                      "not_equals": {
-                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                      },
-                      "path": {
-                        "items": {
-                          "maxLength": 256,
-                          "type": "string",
-                          "x-max-utf8-bytes": 256
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "contains": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "equals": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "exists": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "gt": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "gte": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "in": {
+                            "items": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "lt": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "lte": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "not_equals": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "not_in": {
+                            "items": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "path": {
+                            "items": {
+                              "maxLength": 256,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            },
+                            "maxItems": 16,
+                            "minItems": 0,
+                            "type": "array"
+                          },
+                          "starts_with": {
+                            "maxLength": 1024,
+                            "type": "string",
+                            "x-max-utf8-bytes": 1024
+                          },
+                          "step": {
+                            "maxLength": 256,
+                            "minLength": 1,
+                            "type": "string",
+                            "x-max-utf8-bytes": 256
+                          }
                         },
-                        "maxItems": 16,
-                        "minItems": 0,
-                        "type": "array"
+                        "required": [
+                          "path",
+                          "step"
+                        ],
+                        "type": "object"
                       },
-                      "step": {
-                        "maxLength": 256,
-                        "minLength": 1,
-                        "type": "string",
-                        "x-max-utf8-bytes": 256
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "all_of": {
+                            "items": {
+                              "$ref": "#/$defs/condition"
+                            },
+                            "maxItems": 8,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "any_of": {
+                            "items": {
+                              "$ref": "#/$defs/condition"
+                            },
+                            "maxItems": 8,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "step": {
+                            "maxLength": 256,
+                            "minLength": 1,
+                            "type": "string",
+                            "x-max-utf8-bytes": 256
+                          }
+                        },
+                        "required": [
+                          "step"
+                        ],
+                        "type": "object"
                       }
-                    },
-                    "required": [
-                      "path",
-                      "step"
-                    ],
-                    "type": "object"
+                    ]
                   }
                 },
                 "required": [
@@ -901,36 +1372,110 @@
                     "type": "object"
                   },
                   "run_if": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "equals": {
-                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                      },
-                      "not_equals": {
-                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                      },
-                      "path": {
-                        "items": {
-                          "maxLength": 256,
-                          "type": "string",
-                          "x-max-utf8-bytes": 256
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "contains": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "equals": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "exists": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "gt": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "gte": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "in": {
+                            "items": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "lt": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "lte": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "not_equals": {
+                            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                          },
+                          "not_in": {
+                            "items": {
+                              "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                            },
+                            "maxItems": 32,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "path": {
+                            "items": {
+                              "maxLength": 256,
+                              "type": "string",
+                              "x-max-utf8-bytes": 256
+                            },
+                            "maxItems": 16,
+                            "minItems": 0,
+                            "type": "array"
+                          },
+                          "starts_with": {
+                            "maxLength": 1024,
+                            "type": "string",
+                            "x-max-utf8-bytes": 1024
+                          },
+                          "step": {
+                            "maxLength": 256,
+                            "minLength": 1,
+                            "type": "string",
+                            "x-max-utf8-bytes": 256
+                          }
                         },
-                        "maxItems": 16,
-                        "minItems": 0,
-                        "type": "array"
+                        "required": [
+                          "path",
+                          "step"
+                        ],
+                        "type": "object"
                       },
-                      "step": {
-                        "maxLength": 256,
-                        "minLength": 1,
-                        "type": "string",
-                        "x-max-utf8-bytes": 256
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "all_of": {
+                            "items": {
+                              "$ref": "#/$defs/condition"
+                            },
+                            "maxItems": 8,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "any_of": {
+                            "items": {
+                              "$ref": "#/$defs/condition"
+                            },
+                            "maxItems": 8,
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "step": {
+                            "maxLength": 256,
+                            "minLength": 1,
+                            "type": "string",
+                            "x-max-utf8-bytes": 256
+                          }
+                        },
+                        "required": [
+                          "step"
+                        ],
+                        "type": "object"
                       }
-                    },
-                    "required": [
-                      "path",
-                      "step"
-                    ],
-                    "type": "object"
+                    ]
                   }
                 },
                 "required": [
@@ -953,6 +1498,12 @@
           "enum": [
             "soft",
             "hard"
+          ]
+        },
+        "versioning": {
+          "enum": [
+            "pinned",
+            "auto_upgrade"
           ]
         }
       },
@@ -986,6 +1537,14 @@
             "minLength": 1,
             "type": "string",
             "x-max-utf8-bytes": 256
+          },
+          "filter": {
+            "items": {
+              "$ref": "#/$defs/condition"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
           },
           "match": {
             "items": {
@@ -1316,36 +1875,110 @@
                 "type": "object"
               },
               "run_if": {
-                "additionalProperties": false,
-                "properties": {
-                  "equals": {
-                    "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                  },
-                  "not_equals": {
-                    "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                  },
-                  "path": {
-                    "items": {
-                      "maxLength": 256,
-                      "type": "string",
-                      "x-max-utf8-bytes": 256
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "contains": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "equals": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "exists": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "gt": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "gte": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "in": {
+                        "items": {
+                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                        },
+                        "maxItems": 32,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "lt": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "lte": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "not_equals": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "not_in": {
+                        "items": {
+                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                        },
+                        "maxItems": 32,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "path": {
+                        "items": {
+                          "maxLength": 256,
+                          "type": "string",
+                          "x-max-utf8-bytes": 256
+                        },
+                        "maxItems": 16,
+                        "minItems": 0,
+                        "type": "array"
+                      },
+                      "starts_with": {
+                        "maxLength": 1024,
+                        "type": "string",
+                        "x-max-utf8-bytes": 1024
+                      },
+                      "step": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      }
                     },
-                    "maxItems": 16,
-                    "minItems": 0,
-                    "type": "array"
+                    "required": [
+                      "path",
+                      "step"
+                    ],
+                    "type": "object"
                   },
-                  "step": {
-                    "maxLength": 256,
-                    "minLength": 1,
-                    "type": "string",
-                    "x-max-utf8-bytes": 256
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "all_of": {
+                        "items": {
+                          "$ref": "#/$defs/condition"
+                        },
+                        "maxItems": 8,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "any_of": {
+                        "items": {
+                          "$ref": "#/$defs/condition"
+                        },
+                        "maxItems": 8,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "step": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      }
+                    },
+                    "required": [
+                      "step"
+                    ],
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "path",
-                  "step"
-                ],
-                "type": "object"
+                ]
               },
               "spawn": {
                 "additionalProperties": false,
@@ -1434,36 +2067,110 @@
                 "x-max-utf8-bytes": 256
               },
               "run_if": {
-                "additionalProperties": false,
-                "properties": {
-                  "equals": {
-                    "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                  },
-                  "not_equals": {
-                    "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                  },
-                  "path": {
-                    "items": {
-                      "maxLength": 256,
-                      "type": "string",
-                      "x-max-utf8-bytes": 256
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "contains": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "equals": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "exists": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "gt": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "gte": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "in": {
+                        "items": {
+                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                        },
+                        "maxItems": 32,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "lt": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "lte": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "not_equals": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "not_in": {
+                        "items": {
+                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                        },
+                        "maxItems": 32,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "path": {
+                        "items": {
+                          "maxLength": 256,
+                          "type": "string",
+                          "x-max-utf8-bytes": 256
+                        },
+                        "maxItems": 16,
+                        "minItems": 0,
+                        "type": "array"
+                      },
+                      "starts_with": {
+                        "maxLength": 1024,
+                        "type": "string",
+                        "x-max-utf8-bytes": 1024
+                      },
+                      "step": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      }
                     },
-                    "maxItems": 16,
-                    "minItems": 0,
-                    "type": "array"
+                    "required": [
+                      "path",
+                      "step"
+                    ],
+                    "type": "object"
                   },
-                  "step": {
-                    "maxLength": 256,
-                    "minLength": 1,
-                    "type": "string",
-                    "x-max-utf8-bytes": 256
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "all_of": {
+                        "items": {
+                          "$ref": "#/$defs/condition"
+                        },
+                        "maxItems": 8,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "any_of": {
+                        "items": {
+                          "$ref": "#/$defs/condition"
+                        },
+                        "maxItems": 8,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "step": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      }
+                    },
+                    "required": [
+                      "step"
+                    ],
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "path",
-                  "step"
-                ],
-                "type": "object"
+                ]
               }
             },
             "required": [
@@ -1604,36 +2311,110 @@
                 ]
               },
               "run_if": {
-                "additionalProperties": false,
-                "properties": {
-                  "equals": {
-                    "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                  },
-                  "not_equals": {
-                    "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                  },
-                  "path": {
-                    "items": {
-                      "maxLength": 256,
-                      "type": "string",
-                      "x-max-utf8-bytes": 256
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "contains": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "equals": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "exists": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "gt": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "gte": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "in": {
+                        "items": {
+                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                        },
+                        "maxItems": 32,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "lt": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "lte": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "not_equals": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "not_in": {
+                        "items": {
+                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                        },
+                        "maxItems": 32,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "path": {
+                        "items": {
+                          "maxLength": 256,
+                          "type": "string",
+                          "x-max-utf8-bytes": 256
+                        },
+                        "maxItems": 16,
+                        "minItems": 0,
+                        "type": "array"
+                      },
+                      "starts_with": {
+                        "maxLength": 1024,
+                        "type": "string",
+                        "x-max-utf8-bytes": 1024
+                      },
+                      "step": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      }
                     },
-                    "maxItems": 16,
-                    "minItems": 0,
-                    "type": "array"
+                    "required": [
+                      "path",
+                      "step"
+                    ],
+                    "type": "object"
                   },
-                  "step": {
-                    "maxLength": 256,
-                    "minLength": 1,
-                    "type": "string",
-                    "x-max-utf8-bytes": 256
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "all_of": {
+                        "items": {
+                          "$ref": "#/$defs/condition"
+                        },
+                        "maxItems": 8,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "any_of": {
+                        "items": {
+                          "$ref": "#/$defs/condition"
+                        },
+                        "maxItems": 8,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "step": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      }
+                    },
+                    "required": [
+                      "step"
+                    ],
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "path",
-                  "step"
-                ],
-                "type": "object"
+                ]
               },
               "signal_name": {
                 "maxLength": 256,
@@ -1687,36 +2468,110 @@
                 ]
               },
               "run_if": {
-                "additionalProperties": false,
-                "properties": {
-                  "equals": {
-                    "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                  },
-                  "not_equals": {
-                    "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                  },
-                  "path": {
-                    "items": {
-                      "maxLength": 256,
-                      "type": "string",
-                      "x-max-utf8-bytes": 256
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "contains": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "equals": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "exists": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "gt": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "gte": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "in": {
+                        "items": {
+                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                        },
+                        "maxItems": 32,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "lt": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "lte": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "not_equals": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "not_in": {
+                        "items": {
+                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                        },
+                        "maxItems": 32,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "path": {
+                        "items": {
+                          "maxLength": 256,
+                          "type": "string",
+                          "x-max-utf8-bytes": 256
+                        },
+                        "maxItems": 16,
+                        "minItems": 0,
+                        "type": "array"
+                      },
+                      "starts_with": {
+                        "maxLength": 1024,
+                        "type": "string",
+                        "x-max-utf8-bytes": 1024
+                      },
+                      "step": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      }
                     },
-                    "maxItems": 16,
-                    "minItems": 0,
-                    "type": "array"
+                    "required": [
+                      "path",
+                      "step"
+                    ],
+                    "type": "object"
                   },
-                  "step": {
-                    "maxLength": 256,
-                    "minLength": 1,
-                    "type": "string",
-                    "x-max-utf8-bytes": 256
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "all_of": {
+                        "items": {
+                          "$ref": "#/$defs/condition"
+                        },
+                        "maxItems": 8,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "any_of": {
+                        "items": {
+                          "$ref": "#/$defs/condition"
+                        },
+                        "maxItems": 8,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "step": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      }
+                    },
+                    "required": [
+                      "step"
+                    ],
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "path",
-                  "step"
-                ],
-                "type": "object"
+                ]
               }
             },
             "required": [
@@ -1759,36 +2614,110 @@
                 ]
               },
               "run_if": {
-                "additionalProperties": false,
-                "properties": {
-                  "equals": {
-                    "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                  },
-                  "not_equals": {
-                    "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                  },
-                  "path": {
-                    "items": {
-                      "maxLength": 256,
-                      "type": "string",
-                      "x-max-utf8-bytes": 256
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "contains": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "equals": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "exists": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "gt": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "gte": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "in": {
+                        "items": {
+                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                        },
+                        "maxItems": 32,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "lt": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "lte": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "not_equals": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "not_in": {
+                        "items": {
+                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                        },
+                        "maxItems": 32,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "path": {
+                        "items": {
+                          "maxLength": 256,
+                          "type": "string",
+                          "x-max-utf8-bytes": 256
+                        },
+                        "maxItems": 16,
+                        "minItems": 0,
+                        "type": "array"
+                      },
+                      "starts_with": {
+                        "maxLength": 1024,
+                        "type": "string",
+                        "x-max-utf8-bytes": 1024
+                      },
+                      "step": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      }
                     },
-                    "maxItems": 16,
-                    "minItems": 0,
-                    "type": "array"
+                    "required": [
+                      "path",
+                      "step"
+                    ],
+                    "type": "object"
                   },
-                  "step": {
-                    "maxLength": 256,
-                    "minLength": 1,
-                    "type": "string",
-                    "x-max-utf8-bytes": 256
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "all_of": {
+                        "items": {
+                          "$ref": "#/$defs/condition"
+                        },
+                        "maxItems": 8,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "any_of": {
+                        "items": {
+                          "$ref": "#/$defs/condition"
+                        },
+                        "maxItems": 8,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "step": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      }
+                    },
+                    "required": [
+                      "step"
+                    ],
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "path",
-                  "step"
-                ],
-                "type": "object"
+                ]
               }
             },
             "required": [
@@ -1869,36 +2798,110 @@
                 "type": "object"
               },
               "run_if": {
-                "additionalProperties": false,
-                "properties": {
-                  "equals": {
-                    "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                  },
-                  "not_equals": {
-                    "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
-                  },
-                  "path": {
-                    "items": {
-                      "maxLength": 256,
-                      "type": "string",
-                      "x-max-utf8-bytes": 256
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "contains": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "equals": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "exists": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "gt": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "gte": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "in": {
+                        "items": {
+                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                        },
+                        "maxItems": 32,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "lt": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "lte": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "not_equals": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "not_in": {
+                        "items": {
+                          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                        },
+                        "maxItems": 32,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "path": {
+                        "items": {
+                          "maxLength": 256,
+                          "type": "string",
+                          "x-max-utf8-bytes": 256
+                        },
+                        "maxItems": 16,
+                        "minItems": 0,
+                        "type": "array"
+                      },
+                      "starts_with": {
+                        "maxLength": 1024,
+                        "type": "string",
+                        "x-max-utf8-bytes": 1024
+                      },
+                      "step": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      }
                     },
-                    "maxItems": 16,
-                    "minItems": 0,
-                    "type": "array"
+                    "required": [
+                      "path",
+                      "step"
+                    ],
+                    "type": "object"
                   },
-                  "step": {
-                    "maxLength": 256,
-                    "minLength": 1,
-                    "type": "string",
-                    "x-max-utf8-bytes": 256
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "all_of": {
+                        "items": {
+                          "$ref": "#/$defs/condition"
+                        },
+                        "maxItems": 8,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "any_of": {
+                        "items": {
+                          "$ref": "#/$defs/condition"
+                        },
+                        "maxItems": 8,
+                        "minItems": 1,
+                        "type": "array"
+                      },
+                      "step": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      }
+                    },
+                    "required": [
+                      "step"
+                    ],
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "path",
-                  "step"
-                ],
-                "type": "object"
+                ]
               }
             },
             "required": [
@@ -1921,6 +2924,12 @@
       "enum": [
         "soft",
         "hard"
+      ]
+    },
+    "versioning": {
+      "enum": [
+        "pinned",
+        "auto_upgrade"
       ]
     }
   },

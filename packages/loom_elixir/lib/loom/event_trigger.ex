@@ -51,6 +51,17 @@ defmodule Loom.EventTrigger do
   """
   def filter(path, value, options \\ []), do: Map.put(%{path: path}, operator(options), value)
 
+  @doc """
+  A group that matches when any of 1..8 conditions or groups does, for an "or"
+  across different paths: `any_of([filter(["tier"], "gold"), filter(["amount"], 1000, op: :gte)])`.
+  Accepted wherever a filter list is (triggers, `cancel_on`, waits for events,
+  run search); groups nest up to 4 levels with at most 32 conditions in all.
+  """
+  def any_of(conditions) when is_list(conditions), do: %{any_of: conditions}
+
+  @doc "A group that matches when all of 1..8 conditions or groups do (inside an `any_of/1`)."
+  def all_of(conditions) when is_list(conditions), do: %{all_of: conditions}
+
   @operators ~w(equals not_equals in not_in gt gte lt lte exists contains starts_with)a
 
   @doc false

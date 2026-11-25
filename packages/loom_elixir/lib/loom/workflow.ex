@@ -150,6 +150,19 @@ defmodule Loom.Workflow do
     do: Map.put(%{step: step, path: path}, Loom.EventTrigger.operator(options), value)
 
   @doc """
+  A `run_if` on one dependency's output with a group of conditions
+  (`Loom.EventTrigger.any_of/1` or `all_of/1`), for routing on several fields:
+
+      run_if: Loom.Workflow.run_if("classify",
+        Loom.EventTrigger.any_of([
+          Loom.EventTrigger.filter(["intent"], ["refund", "chargeback"], op: :in),
+          Loom.EventTrigger.filter(["confidence"], 0.6, op: :lt)
+        ]))
+  """
+  def run_if(step, %{} = group) when is_map_key(group, :any_of) or is_map_key(group, :all_of),
+    do: Map.put(group, :step, step)
+
+  @doc """
   Adds an operation step. Options include `dependencies`, `input`, `repair`,
   `run_if`, `spawn` (child definitions a journaled operation may start at runtime,
   see `Loom.Journal.spawn/4`) and an automatic `retry` policy:

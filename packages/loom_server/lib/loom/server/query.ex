@@ -164,27 +164,13 @@ defmodule Loom.Server.Query do
     end
   end
 
-  # Search conditions: a JSON array of up to 8 `{"path": [...], "<operator>": value}`.
-  # Field names come from the fixed list; the engine validates paths and operands.
-  @condition_fields [
-    {:path, :json}
-    | Enum.map(
-        ~w(equals not_equals in not_in gt gte lt lte exists contains starts_with)a,
-        &{&1, {:optional, :json}}
-      )
-  ]
+  # Search conditions: a JSON array of up to 8 `{"path": [...], "<operator>": value}`
+  # or `{"any_of" | "all_of": [...]}` groups. Field names come from fixed lists; the
+  # engine validates paths, operands and nesting.
   defp parse(raw, :conditions) do
-    with {:ok, values} when is_list(values) and length(values) in 1..8 <- Jason.decode(raw) do
-      Enum.reduce_while(values, {:ok, []}, fn value, {:ok, result} ->
-        case Loom.Server.Command.object(value, @condition_fields) do
-          {:ok, condition} -> {:cont, {:ok, [condition | result]}}
-          _ -> {:halt, :error}
-        end
-      end)
-      |> case do
-        {:ok, conditions} -> {:ok, Enum.reverse(conditions)}
-        _ -> :error
-      end
+    with {:ok, values} <- Jason.decode(raw),
+         {:ok, conditions} <- Loom.Server.Command.conditions(values, 1, 8) do
+      {:ok, conditions}
     else
       _ -> :error
     end

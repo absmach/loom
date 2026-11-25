@@ -56,9 +56,8 @@ SUBMIT = obj({"command_id": ID, "workflow": ID, "version": ID, "host_run_id": ID
              ["session", "expected_definition_digest", "priority", "tags", "ttl_ms"])
 STATUS = enum("running", "waiting_for_approval", "cancelling", "completed", "failed", "rejected", "cancelled", "suspended", "held")
 PAGE = {"limit": integer(1, 100), "cursor": string(1024)}
-CONDITION = obj({"path": array(string(), 0, 16), **{op: JSON_VALUE for op in (
-    "equals", "not_equals", "in", "not_in", "gt", "gte", "lt", "lte", "exists", "contains", "starts_with")}},
-    ["equals", "not_equals", "in", "not_in", "gt", "gte", "lt", "lte", "exists", "contains", "starts_with"])
+# A path and one operator, or an any_of / all_of group (components/schemas/Condition).
+CONDITION = {"$ref": "#/components/schemas/Condition"}
 LIST = {**PAGE, "where": array(CONDITION, 1, 8), "tag": string(64), "worker_build": ID, "after_id": string(), "order": enum("workflow_id", "created_desc"),
         "search": string(), "status": STATUS, "created_from_unix_ms": integer(),
         "created_before_unix_ms": integer(), "scan_limit": integer(1, 200000),
@@ -77,8 +76,21 @@ RESPONSES = {
 }
 
 
-AUTHORING_DEFINITION = json.loads((ROOT / "packages/loom_authoring/priv/definition.schema.json").read_text())
+def components_refs(value):
+    """Point the authoring schema's $defs references at OpenAPI components."""
+    if isinstance(value, dict):
+        return {k: ("#/components/schemas/" + {"definition": "WorkflowDefinition", "condition": "Condition"}[v.split("/")[-1]]
+                    if k == "$ref" and v.startswith("#/$defs/") else components_refs(v)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [components_refs(v) for v in value]
+    return value
+
+
+AUTHORING_SCHEMA = json.loads((ROOT / "packages/loom_authoring/priv/definition.schema.json").read_text())
+AUTHORING_DEFINITION = components_refs({k: v for k, v in AUTHORING_SCHEMA.items() if k not in ("$defs", "$id", "$schema")})
 RESPONSES.update({
+    "WorkflowDefinition": components_refs(AUTHORING_SCHEMA["$defs"]["definition"]),
+    "Condition": components_refs(AUTHORING_SCHEMA["$defs"]["condition"]),
     "AuthoringSchema": obj({"schema_version": {"const": 1}, "capabilities": {"type": "object"}, "definition": {"type": "object"}}),
     "AuthoringCatalogue": obj({"schema_version": {"const": 1}, "profile": {"const": "workflow-v1"},
         "entries": array({"oneOf": [

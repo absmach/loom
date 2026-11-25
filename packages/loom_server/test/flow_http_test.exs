@@ -175,6 +175,17 @@ defmodule Loom.Server.FlowHttpTest do
     assert ids.([%{"path" => ["input", "x"], "equals" => 1}]) == [a]
     assert ids.([%{"path" => ["metadata", "stage"], "in" => ["review", "done"]}]) == [b]
 
+    assert Enum.sort(
+             ids.([
+               %{
+                 "any_of" => [
+                   %{"path" => ["input", "x"], "equals" => 1},
+                   %{"path" => ["metadata", "stage"], "equals" => "review"}
+                 ]
+               }
+             ])
+           ) == Enum.sort([a, b])
+
     assert {:error, %{status: 422}} =
              Loom.Client.list(c.app, where: [%{"path" => ["name"], "equals" => "x"}])
 

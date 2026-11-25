@@ -3,6 +3,8 @@
 -module(loom_protocol).
 
 -export([labels/1]).
+%% Condition shapes for the authoring schema (loom_condition).
+-export([condition_descriptor/0, group_descriptor/0]).
 -export([validate/2, validate_definition/2, validate_result/2, digest/2, definition_descriptor/0, step_descriptor/1]).
 
 %% Shared structural source for the workflow authoring wire contract.
@@ -53,7 +55,8 @@ step_descriptor(loop) ->
 
 %% A step runs only when one direct dependency's output, at a key path, satisfies
 %% a condition (loom_condition). Otherwise it is skipped without any effect.
-run_if() -> object(maps:merge(#{step => id}, condition_fields())).
+%% A condition on one dependency's output: a path and operator, or a group.
+run_if() -> run_if.
 
 %% Run flow control: per-key concurrency, throttling and debounce (loom_flow).
 flow() -> object(#{key => {optional, {list, {text, 256}, 0, 16}},
@@ -64,7 +67,11 @@ flow() -> object(#{key => {optional, {list, {text, 256}, 0, 16}},
         max_wait_ms => {optional, {integer, 1, 604800000}}})},
     max_queued => {optional, {integer, 1, 1000}}}).
 
-event_filter() -> object(condition_fields()).
+%% A path and operator, or an `any_of` / `all_of` group of these (loom_condition).
+event_filter() -> condition.
+group_fields() -> #{any_of => {optional, {list, condition, 1, 8}}, all_of => {optional, {list, condition, 1, 8}}}.
+condition_descriptor() -> object(condition_fields()).
+group_descriptor() -> object(group_fields()).
 
 %% A key path and exactly one operator (see loom_condition for their meaning).
 condition_fields() -> #{path => {list, {text, 256}, 0, 16},
@@ -78,9 +85,10 @@ condition_fields() -> #{path => {list, {text, 256}, 0, 16},
 search_valid(Value) ->
     Where = maps:get(where, Value, []),
     conditions_valid(Where, [where]),
-    lists:foreach(fun({N, #{path := Path}}) ->
-        require(length(Path) >= 2 andalso lists:member(hd(Path), [<<"metadata">>, <<"input">>]),
-            [where, N - 1, path], invalid_search_path)
+    lists:foreach(fun({N, C}) ->
+        require(lists:all(fun(#{path := Path}) ->
+            length(Path) >= 2 andalso lists:member(hd(Path), [<<"metadata">>, <<"input">>])
+        end, loom_condition:leaves(C)), [where, N - 1], invalid_search_path)
     end, lists:enumerate(Where)).
 
 %% Each condition of a list names exactly one operator with a fitting operand.
@@ -548,6 +556,12 @@ check({object, Fields}, Value, Path) when is_map(Value) ->
             {{ok, Field}, Kind} -> check(Kind, Field, Path ++ [Key])
         end
     end, lists:sort(maps:to_list(Fields)));
+check(condition, Value, Path) when is_map(Value), (is_map_key(any_of, Value) orelse is_map_key(all_of, Value)) ->
+    check(object(group_fields()), Value, Path);
+check(condition, Value, Path) -> check(object(condition_fields()), Value, Path);
+check(run_if, Value, Path) when is_map(Value), (is_map_key(any_of, Value) orelse is_map_key(all_of, Value)) ->
+    check(object((group_fields())#{step => id}), Value, Path);
+check(run_if, Value, Path) -> check(object(maps:merge(#{step => id}, condition_fields())), Value, Path);
 check(traceparent, Value, Path) -> require(loom_trace:valid(Value), Path, invalid_traceparent);
 check(version, Value, Path) -> require(Value =:= 1, Path, unsupported_version);
 check(metric_name, Value, Path) ->
