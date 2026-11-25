@@ -95,7 +95,7 @@ again, so put anything with effects inside `ctx.step`.
 For a journaled operation, an unexpected exception or a dead worker process is treated
 as a lost worker. If every unfinished entry is `read_only`, `idempotent_mutation` or
 (by default) `billable`, Loom starts a new attempt (at once for an exception, after
-the 30-second lease for a killed process): completed calls are not repeated, and an
+the lease for a killed process: 30 s by default, configurable per operation with `lease_ms`): completed calls are not repeated, and an
 interrupted model call runs again within the next attempt's budget admission. An
 unfinished `uncertain_mutation` call is never run again on its own (see below), and a
 `billable` one suspends the run if the host registered `recovery: %{billable: :suspend}`.

@@ -131,7 +131,7 @@ the attempt still ends as yielded, and further journal calls in that attempt thr
 For a journaled operation, an unexpected error or a dead worker process is treated as a
 lost worker. If every unfinished entry is `read_only`, `idempotent_mutation` or (by
 default) `billable`, Loom starts a new attempt (at once for an error, after the
-30-second lease for a killed process): completed calls are not repeated, and an
+lease for a killed process: 30 s by default, configurable per operation with `lease_ms`): completed calls are not repeated, and an
 interrupted model call runs again within the next attempt's budget admission. An
 unfinished `uncertain_mutation` call is never run again on its own: the next
 attempt calls the step's `reconcile` check, and if nothing can tell whether it took

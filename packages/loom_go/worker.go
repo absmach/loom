@@ -72,7 +72,7 @@ type Worker struct {
 	Labels      map[string]string
 	BuildID     string
 	Concurrency int           // attempts at once (default 1)
-	Heartbeat   time.Duration // lease renewal interval (default 10 s)
+	Heartbeat   time.Duration // longest lease renewal interval (default 10 s); at most a third of the granted lease
 	Hooks       Hooks
 	Logger      *slog.Logger
 	// Codec encrypts step values, outputs, child inputs and stream data sent to
@@ -218,6 +218,7 @@ func (w *Worker) Handle(ctx context.Context, a Attempt) (bool, error) {
 	}
 	var claim struct {
 		Envelope rawJSON `json:"envelope"`
+		LeaseMs  int64   `json:"lease_ms"`
 	}
 	if err := w.Client.Post(ctx, "/v1/worker/claim", claimBody, &claim); err != nil {
 		if ErrorCode(err) != "" {
@@ -245,7 +246,8 @@ func (w *Worker) Handle(ctx context.Context, a Attempt) (bool, error) {
 	}
 	stop := make(chan struct{})
 	done := make(chan struct{})
-	go func() { defer close(done); w.heartbeat(c, identity, stop) }()
+	every := renewEvery(w.Heartbeat, claim.LeaseMs)
+	go func() { defer close(done); w.heartbeat(c, identity, stop, every) }()
 	completion := RunHandler(handler, c, w.Hooks, w.Logger)
 	close(stop)
 	<-done
@@ -259,12 +261,28 @@ func (w *Worker) Handle(ctx context.Context, a Attempt) (bool, error) {
 	return true, w.Client.Post(ctx, "/v1/worker/complete", body, nil)
 }
 
-func (w *Worker) heartbeat(c *Context, identity map[string]string, stop chan struct{}) {
+// renewEvery is the configured interval, but at least three renewals per granted
+// lease.
+func renewEvery(heartbeat time.Duration, leaseMs int64) time.Duration {
+	if leaseMs <= 0 {
+		return heartbeat
+	}
+	every := time.Duration(leaseMs) * time.Millisecond / 3
+	if every > heartbeat {
+		every = heartbeat
+	}
+	if every < 250*time.Millisecond {
+		every = 250 * time.Millisecond
+	}
+	return every
+}
+
+func (w *Worker) heartbeat(c *Context, identity map[string]string, stop chan struct{}, every time.Duration) {
 	for sequence := 1; ; sequence++ {
 		select {
 		case <-stop:
 			return
-		case <-time.After(w.Heartbeat):
+		case <-time.After(every):
 		}
 		body := map[string]any{"sequence": sequence}
 		for k, v := range identity {

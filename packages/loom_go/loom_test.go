@@ -285,3 +285,14 @@ func TestMetadataUpdatesKeepNullAndOmitDeleteValues(t *testing.T) {
 		t.Fatalf("sent %s", raw)
 	}
 }
+
+func TestTheWorkerRenewsAtLeastThreeTimesPerLease(t *testing.T) {
+	for _, c := range []struct {
+		lease int64
+		want  time.Duration
+	}{{30000, 10 * time.Second}, {3000, time.Second}, {0, 10 * time.Second}, {300, 250 * time.Millisecond}} {
+		if got := renewEvery(10*time.Second, c.lease); got != c.want {
+			t.Fatalf("lease %d: %v, want %v", c.lease, got, c.want)
+		}
+	}
+}

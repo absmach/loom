@@ -100,6 +100,11 @@ class ContextTest(unittest.TestCase):
         self.assertEqual((completion["outcome"], completion["retryable"], completion["output"]),
                          ("failed", False, {**recorded, "key": "send"}))
 
+    def test_the_worker_renews_at_least_three_times_per_granted_lease(self):
+        from loom_worker.worker import renew_every
+        self.assertEqual([renew_every(10.0, 30000), renew_every(10.0, 3000), renew_every(10.0, None)],
+                         [10.0, 1.0, 10.0])
+
     def test_wait_for_event_records_the_filter_and_returns_the_event(self):
         client = FakeClient([{"state": "yield"}])
         with self.assertRaises(Yield):

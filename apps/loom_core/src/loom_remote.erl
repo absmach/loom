@@ -85,8 +85,9 @@ update(A, O, C, Cmd, P, E) ->
             false -> case live(P, E, R) of true -> err(placement_mismatch); false -> err(lease_expired) end;
             true -> case loom_pool:claim(O,E) of
                 ok ->
-                Expiry = expiry(E),
-                Reply = #{schema_version => 1, claim_id => Claim, lease_until_unix_ms => Expiry, envelope => maps:get(intent, E#execution.result)},
+                Expiry = expiry(O, E),
+                Reply = #{schema_version => 1, claim_id => Claim, lease_until_unix_ms => Expiry,
+                    lease_ms => lease_ms(O, E), envelope => maps:get(intent, E#execution.result)},
                 save(O, E, R#{pool_granted => loom_pool:name(E) =/= null, state => claimed, worker_id => Actor,
                     worker_instance => instance(Cmd, Actor), worker_build => maps:get(build_id, Cmd, null), claim_id => Claim, lease_until => Expiry, sequence => 0, claim_reply => Reply}), {ok, Reply};
                 Wait -> Wait end
@@ -169,8 +170,9 @@ heartbeat(O, Cmd, P, E, R) ->
             Cancel = maps:get(cancel_requested, R) orelse P#project.status =/= active,
             case now_ms() < maps:get(lease_until, R) andalso maps:get(state, R) =:= started of
                 true ->
-                    Expiry = case Cancel of true -> maps:get(lease_until, R); false -> expiry(E) end,
-                    Reply = #{schema_version => 1, sequence => Seq, lease_until_unix_ms => Expiry, server_time_unix_ms => now_ms(), cancel_requested => Cancel},
+                    Expiry = case Cancel of true -> maps:get(lease_until, R); false -> expiry(O, E) end,
+                    Reply = #{schema_version => 1, sequence => Seq, lease_until_unix_ms => Expiry, lease_ms => lease_ms(O, E),
+                        server_time_unix_ms => now_ms(), cancel_requested => Cancel},
                     save(O, E, R#{sequence => Seq, lease_until => Expiry, heartbeat_reply => Reply}), {ok, Reply};
                 false -> err(lease_expired)
             end
@@ -214,7 +216,13 @@ save(O, E, R) -> loom_store:put(loom_services:store(O), executions,
     E#execution{heartbeat_at = now_ms(), result = (E#execution.result)#{remote_worker => R}}).
 live(P, E, R) -> P#project.status =:= active andalso E#execution.status =:= running andalso
     not maps:get(cancel_requested, R) andalso now_ms() < maps:get(lease_until, R, maps:get(deadline_unix_ms, maps:get(intent, E#execution.result))).
-expiry(E) -> min(now_ms() + 30000, maps:get(deadline_unix_ms, maps:get(intent, E#execution.result))).
+expiry(O, E) -> min(now_ms() + lease_ms(O, E), maps:get(deadline_unix_ms, maps:get(intent, E#execution.result))).
+%% How long a claim or heartbeat holds an attempt: the operation's `lease_ms`, else
+%% the instance's `remote.lease_ms`, else 30 s. A worker that stops renewing for this
+%% long is lost, and its step recovers. Workers renew at a third of it at most.
+lease_ms(O, #execution{result = #{intent := #{operation := Name, operation_version := Version}}}) ->
+    Default = maps:get(lease_ms, maps:get(remote, O, #{}), 30000),
+    maps:get(lease_ms, maps:get({Name, Version}, maps:get(operations, O, #{}), #{}), Default).
 now_ms() -> erlang:system_time(millisecond).
 await(O, I) ->
     Store = loom_services:store(O),

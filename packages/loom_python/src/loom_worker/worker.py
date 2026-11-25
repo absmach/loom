@@ -22,6 +22,13 @@ class Result:
         self.receipt_ref = receipt_ref
 
 
+def renew_every(heartbeat_s: float, lease_ms: Any) -> float:
+    """Renew at the configured interval, but at least three times per granted lease."""
+    if isinstance(lease_ms, (int, float)) and lease_ms > 0:
+        return max(0.25, min(heartbeat_s, lease_ms / 3000.0))
+    return heartbeat_s
+
+
 class Worker:
     """Runs handlers for ``{(operation, version): handler}`` against one Loom service.
 
@@ -107,22 +114,23 @@ class Worker:
             return False
         ctx = Context(self.client, identity, envelope, self.codec)
         stop = threading.Event()
-        beat = threading.Thread(target=self._heartbeat, args=(identity, ctx, stop), daemon=True)
+        every = renew_every(self.heartbeat_s, claim.get("lease_ms"))
+        beat = threading.Thread(target=self._heartbeat, args=(identity, ctx, stop, every), daemon=True)
         beat.start()
         try:
             completion = self._run(handler, ctx)
         finally:
             stop.set()
-            beat.join(timeout=self.heartbeat_s + 1)
+            beat.join(timeout=every + 1)
         self.client.post("/v1/worker/complete", {**identity, **completion})
         return True
 
     def _run(self, handler: Handler, ctx: Context) -> Dict[str, Any]:
         return run_handler(handler, ctx, hooks=self.hooks)
 
-    def _heartbeat(self, identity: Dict[str, str], ctx: Context, stop: threading.Event) -> None:
+    def _heartbeat(self, identity: Dict[str, str], ctx: Context, stop: threading.Event, every: float) -> None:
         sequence = 0
-        while not stop.wait(self.heartbeat_s):
+        while not stop.wait(every):
             sequence += 1
             try:
                 reply = self.client.post("/v1/worker/heartbeat", {**identity, "sequence": sequence})

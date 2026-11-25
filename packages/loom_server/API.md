@@ -619,6 +619,14 @@ independent of local execution slots. Held uncertain attempts count toward it;
 existing overall outstanding and budget limits still apply. Saturation follows
 normal admission denial/hold behavior, without a fairness guarantee.
 
+`lease_ms` (3,000–600,000, default 30,000) is how long a claim or heartbeat holds an
+attempt. A worker that stops renewing for that long is lost, and its step
+recovers. An operation registration can set its own `lease_ms` (remote operations
+only). Use a few seconds for interactive agents, so a dead worker is replaced
+quickly, and longer for workers that pause, such as under heavy garbage collection
+or on flaky networks. Claim and heartbeat replies carry the granted `lease_ms`; the
+SDKs and push dispatchers renew at least three times per lease.
+
 Recovery defaults to `:explicit`. Opt-in `:reattach` must be recorded at workflow
 submission and still enabled at restart. Only compatible remote-only workflows
 (with optional gates), current native `reattach` authority, an unexpired workflow,

@@ -31,7 +31,8 @@ export class Result {
  *   buildId      This deployment's build (worker versioning): runs pinned to a build
  *                are claimed only by workers reporting it.
  *   concurrency  Attempts run at once (default 1).
- *   heartbeatMs  Lease renewal interval (default 10000).
+ *   heartbeatMs  Longest lease renewal interval (default 10000). The worker renews at
+ *                least every third of the lease Loom grants (`lease_ms`).
  *   logger       { info, warn, error } (default console).
  *   codec        Payload encryption (aesGcmCodec): step inputs and results, outputs,
  *                child inputs and stream data go to Loom encrypted; the attempt's
@@ -137,7 +138,7 @@ export class Worker {
     if (!handler) return false;
     const ctx = await contextFor(this.client, identity, envelope, this.codec);
     const stop = new AbortController();
-    const beat = this.#heartbeat(identity, ctx, stop.signal);
+    const beat = this.#heartbeat(identity, ctx, stop.signal, renewEvery(this.heartbeatMs, claim.lease_ms));
     let completion;
     try {
       completion = await runHandler(handler, ctx, this.logger, this.hooks);
@@ -149,10 +150,10 @@ export class Worker {
     return true;
   }
 
-  async #heartbeat(identity, ctx, stop) {
+  async #heartbeat(identity, ctx, stop, every) {
     let sequence = 0;
     for (;;) {
-      await sleep(this.heartbeatMs, stop);
+      await sleep(every, stop);
       if (stop.aborted) return;
       sequence += 1;
       try {
@@ -213,6 +214,11 @@ async function after(hooks, ctx, completion, logger) {
   } catch (error) {
     logger.warn?.(`lifecycle hook failed for ${ctx.attemptId}: ${error?.message ?? error}`);
   }
+}
+
+/** Renew at the configured interval, but at least three times per granted lease. */
+export function renewEvery(heartbeatMs, leaseMs) {
+  return Number.isFinite(leaseMs) && leaseMs > 0 ? Math.max(250, Math.min(heartbeatMs, Math.floor(leaseMs / 3))) : heartbeatMs;
 }
 
 async function settle(run, ctx, logger) {

@@ -21,7 +21,7 @@ defmodule Loom.Server.Push.Dispatcher do
     [supervisor | _] = Process.get(:"$ancestors")
     send(self(), :poll)
     send(self(), :presence)
-    Process.send_after(self(), :heartbeat, @heartbeat_ms)
+    Process.send_after(self(), :heartbeat, @poll_ms)
 
     {:ok,
      Map.merge(args, %{
@@ -46,15 +46,23 @@ defmodule Loom.Server.Push.Dispatcher do
     {:noreply, s}
   end
 
+  # Each attempt renews at most every 10 s and at least three times per lease Loom
+  # granted it (`lease_ms`), so short operation leases are honoured.
   def handle_info(:heartbeat, s) do
+    now = System.monotonic_time(:millisecond)
+
     inflight =
-      Map.new(s.inflight, fn {id, a} ->
-        sequence = a.sequence + 1
-        _ = worker(s, "heartbeat", Map.put(a.identity, "sequence", sequence))
-        {id, %{a | sequence: sequence}}
+      Map.new(s.inflight, fn
+        {id, %{next_beat: due} = a} when due <= now ->
+          sequence = a.sequence + 1
+          _ = worker(s, "heartbeat", Map.put(a.identity, "sequence", sequence))
+          {id, %{a | sequence: sequence, next_beat: now + a.beat_every}}
+
+        entry ->
+          entry
       end)
 
-    Process.send_after(self(), :heartbeat, @heartbeat_ms)
+    Process.send_after(self(), :heartbeat, @poll_ms)
     {:noreply, %{s | inflight: inflight}}
   end
 
@@ -149,6 +157,11 @@ defmodule Loom.Server.Push.Dispatcher do
     end
   end
 
+  defp renew_every(lease_ms) when is_integer(lease_ms) and lease_ms > 0,
+    do: max(500, min(@heartbeat_ms, div(lease_ms, 3)))
+
+  defp renew_every(_), do: @heartbeat_ms
+
   # A versioned endpoint reports its build (worker versioning).
   defp with_build(body, %{endpoint: %{build_id: build}}) when is_binary(build),
     do: Map.put(body, "build_id", build)
@@ -165,10 +178,14 @@ defmodule Loom.Server.Push.Dispatcher do
     placement =
       with_build(%{"labels" => s.endpoint.labels, "worker_instance" => s.instance_name}, s)
 
-    with {:ok, %{envelope: envelope, lease_until_unix_ms: lease}} <-
+    with {:ok, %{envelope: envelope, lease_until_unix_ms: lease} = claimed} <-
            worker(s, "claim", Map.merge(identity, placement)),
          {:ok, _} <- worker(s, "start", identity) do
+      beat_every = renew_every(Map.get(claimed, :lease_ms))
+
       attempt = %{
+        beat_every: beat_every,
+        next_beat: System.monotonic_time(:millisecond) + beat_every,
         identity: identity,
         envelope:
           envelope |> Loom.Server.Router.json_value() |> Jason.encode!() |> Jason.decode!(),

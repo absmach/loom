@@ -386,3 +386,11 @@ test("an encrypting codec keeps payloads from Loom and replays them decrypted", 
   const other = aesGcmCodec({ keys: { k2: new Uint8Array(32) }, current: "k2" });
   await assert.rejects(other.decode(secret), /no key for kid k1/);
 });
+
+test("the worker renews at least three times per granted lease", async () => {
+  const { renewEvery } = await import("../src/worker.js");
+  assert.equal(renewEvery(10000, 30000), 10000);
+  assert.equal(renewEvery(10000, 3000), 1000);
+  assert.equal(renewEvery(10000, undefined), 10000);
+  assert.equal(renewEvery(5000, 600000), 5000);
+});

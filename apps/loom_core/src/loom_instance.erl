@@ -194,7 +194,10 @@ valid_operations(Registry) when is_map(Registry), map_size(Registry) =< 256 ->
             %% How a journaled step recovers from a lost worker (autonomous recovery).
             (not maps:is_key(recovery, Entry) orelse
                 (maps:get(journaled, Entry, false) =:= true andalso valid_recovery(maps:get(recovery, Entry)))) andalso
-            lists:all(fun(K) -> lists:member(K, [module, options, effect, dispatch, reserve_microunits, pool, automatic_retry, journaled, recovery]) end, maps:keys(Entry)) andalso
+            %% A remote operation's own lease (loom_remote:lease_ms/2).
+            (not maps:is_key(lease_ms, Entry) orelse
+                (maps:get(dispatch, Entry, execute) =:= remote andalso valid_lease(maps:get(lease_ms, Entry)))) andalso
+            lists:all(fun(K) -> lists:member(K, [module, options, effect, dispatch, reserve_microunits, pool, automatic_retry, journaled, recovery, lease_ms]) end, maps:keys(Entry)) andalso
             lists:member(maps:get(dispatch, Entry, execute), [execute, submit, remote]) andalso
             lists:member(Effect, [read_only, billable, idempotent_mutation, uncertain_mutation]);
         (_) -> false
@@ -221,9 +224,13 @@ valid_inventory(#{module := Module, options := Options} = C) ->
         andalso lists:all(fun(K) -> lists:member(K, [module, options, stale_after_ms]) end, maps:keys(C));
 valid_inventory(_) -> false.
 
+%% Leases of 3 s to 10 min: short enough to notice a lost worker in seconds,
+%% long enough for a renewal round trip at a third of it.
+valid_lease(L) -> is_integer(L) andalso L >= 3000 andalso L =< 600000.
 valid_remote(R) when is_map(R) ->
     Max=maps:get(max_outstanding,R,64), Grace=maps:get(cancel_grace_ms,R,0),
-    lists:all(fun(K)->lists:member(K,[max_outstanding,recovery,cancel_grace_ms]) end,maps:keys(R)) andalso
+    lists:all(fun(K)->lists:member(K,[max_outstanding,recovery,cancel_grace_ms,lease_ms]) end,maps:keys(R)) andalso
+    valid_lease(maps:get(lease_ms,R,30000)) andalso
     is_integer(Max) andalso Max>=1 andalso Max=<1024 andalso
     is_integer(Grace) andalso Grace>=0 andalso Grace=<30000 andalso
     lists:member(maps:get(recovery,R,explicit),[explicit,reattach]);
