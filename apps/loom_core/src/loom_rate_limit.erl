@@ -20,10 +20,16 @@
 %% so concurrent acquisitions never exceed a limit. A bucket that has refilled is
 %% the same as no bucket and is dropped, so idle keys cost nothing; at most
 %% `max_keys` buckets per limiter can be below full at once.
+%%
+%% Operators change limiters at runtime with set/3 (`manage_rate_limits`): one
+%% limiter is added, changed or removed per command, under an instance-wide
+%% revision. Once a change is stored, the stored set replaces the startup
+%% `rate_limits`. A changed limit keeps each bucket's available units (capped at
+%% the new limit); a removed limiter's buckets are dropped.
 -module(loom_rate_limit).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([valid/1, check_definition/2, admit/4, acquire/4, settle/5, list/2,
-    step_requests/3]).
+    step_requests/3, set/3, result/3, waiting/2]).
 
 -define(MAX_LIMITERS, 64).
 -define(MAX_LIMIT, 1000000000).
@@ -45,7 +51,18 @@ valid_limiter(#{limit := L, period_ms := P} = C) ->
         andalso (fun(K) -> is_integer(K) andalso K >= 1 andalso K =< ?MAX_KEYS end)(maps:get(max_keys, C, ?DEFAULT_KEYS));
 valid_limiter(_) -> false.
 
-limiters(Options) -> maps:get(rate_limits, Options, #{}).
+%% The effective limiters: the operator's stored set, else the startup option.
+limiters(Options) ->
+    case setting(loom_services:store(Options)) of
+        #{revision := 0} -> maps:get(rate_limits, Options, #{});
+        #{limiters := Stored} -> Stored
+    end.
+
+setting(Store) ->
+    case loom_store:get(Store, capacity_controls, rate_limit_config) of
+        {ok, #capacity_control{data = #{version := 1} = S}} -> S;
+        _ -> #{version => 1, revision => 0, reason => null, actor_id => null, changed_at_unix_ms => null}
+    end.
 
 %% Submission-time check: every step's limiter is configured and its units fit.
 %% Walks child, map, spawn and failure-handler definitions too.
@@ -145,7 +162,7 @@ take(Store, Limiters, Requests, Now) ->
         [] ->
             %% Several requests may share a limiter row: apply them in order.
             {Rows, Waits} = lists:foldl(fun({Name, Config, Bucket, Units}, {Acc, W}) ->
-                Row = maps:get(Name, Acc, read(Store, Name)),
+                Row = maps:get(Name, Acc, read(Store, Name, Config)),
                 case draw(Row, Config, Bucket, Units, Now) of
                     {ok, Next} -> {Acc#{Name => Next}, W};
                     {wait, Ms} -> {Acc#{Name => Row}, [{Ms, Name} | W]}
@@ -201,7 +218,7 @@ ceil_div(A, B) -> (A + B - 1) div B.
 
 remaining(Store, Limiters, Name, Scope, Key, Now) ->
     Config = maps:get(Name, Limiters),
-    level(read(Store, Name), Config, bucket(Config, Scope, Key), Now) div maps:get(period_ms, Config).
+    level(read(Store, Name, Config), Config, bucket(Config, Scope, Key), Now) div maps:get(period_ms, Config).
 
 %% Correct an acquisition by the units actually used: Delta = Used - Acquired.
 %% A negative delta refunds, a positive one charges (down to one period's debt).
@@ -210,18 +227,30 @@ settle(Options, Store, Scope, {Name, Key}, Delta) ->
         error -> {error, {unknown_rate_limiter, Name}};
         {ok, #{limit := L, period_ms := P} = Config} ->
             Now = loom_clock:now_ms(),
-            Row = read(Store, Name),
+            Row = read(Store, Name, Config),
             Bucket = bucket(Config, Scope, Key),
             Level = max(-L * P, min(L * P, level(Row, Config, Bucket, Now) - Delta * P)),
             write(Store, Name, Row#{buckets => (prune(Row, Config, Now))#{Bucket => {Level, Now}}}),
             ok
     end.
 
-read(Store, Name) ->
-    case loom_store:get(Store, capacity_controls, {rate_limit, Name}) of
-        {ok, #capacity_control{data = Row}} -> Row;
+%% A limiter's buckets in its current terms: a row written under another limit
+%% or period keeps each bucket's units, capped at the new limit.
+read(Store, Name, #{limit := L, period_ms := P}) ->
+    Row = case loom_store:get(Store, capacity_controls, {rate_limit, Name}) of
+        {ok, #capacity_control{data = R}} -> R;
         _ -> #{buckets => #{}}
+    end,
+    case maps:get(config, Row, {L, P}) of
+        {L, P} -> Row#{config => {L, P}};
+        {_, P0} ->
+            Row#{config => {L, P}, buckets => maps:map(fun(_, {S, At}) ->
+                {max(-L * P, min(L * P, floor_div(S, P0) * P)), At}
+            end, maps:get(buckets, Row))}
     end.
+
+floor_div(A, B) when A >= 0 -> A div B;
+floor_div(A, B) -> -((-A + B - 1) div B).
 
 write(Store, Name, Row) ->
     ok = loom_store:put(Store, capacity_controls, #capacity_control{id = {rate_limit, Name}, data = Row}).
@@ -239,11 +268,14 @@ list(Instance, Context) ->
         ok ->
             Store = loom_services:store(Options), Now = loom_clock:now_ms(),
             Scope = maps:get(scope, Context),
-            Rows = loom_store:read_transaction(Store, fun() ->
-                maps:map(fun(Name, _) -> read(Store, Name) end, limiters(Options))
+            {Revision, Limiters, Rows} = loom_store:read_transaction(Store, fun() ->
+                Current = limiters(Options),
+                {maps:get(revision, setting(Store)), Current,
+                    maps:map(fun(Name, Config) -> read(Store, Name, Config) end, Current)}
             end),
-            {ok, #{schema_version => 1, limiters => [projection(Name, Config, maps:get(Name, Rows), Scope, Now)
-                || {Name, Config} <- lists:sort(maps:to_list(limiters(Options)))]}};
+            {ok, #{schema_version => 1, revision => Revision,
+                limiters => [projection(Name, Config, maps:get(Name, Rows), Scope, Now)
+                    || {Name, Config} <- lists:sort(maps:to_list(Limiters))]}};
         Error -> Error
     end.
 
@@ -259,3 +291,116 @@ projection(Name, #{limit := L, period_ms := P} = Config, Row, Scope, Now) ->
 
 id(B) -> is_binary(B) andalso byte_size(B) > 0 andalso byte_size(B) =< 128
     andalso unicode:characters_to_binary(B, utf8, utf8) =:= B.
+
+%% Add, change or remove one limiter (`remove: true`), bound to the current
+%% instance-wide revision; an exact replay returns its receipt. Steps waiting at
+%% dispatch are then asked again, since their wait may now be shorter.
+set(Instance, Context, Command) ->
+    case loom_workflow:boundary(set_rate_limit, Context, Command) of
+        ok ->
+            loom_api:command(fun() ->
+                Options = loom_instance:options(Instance),
+                case loom_authorization:check(Options, manage_rate_limits, Context,
+                        #{instance_id => maps:get(instance_id, Options), command => Command}) of
+                    ok ->
+                        Reply = change(Options, Context, Command),
+                        wake(maps:get(instance_id, Options)),
+                        Reply;
+                    Error -> Error
+                end
+            end);
+        Error -> Error
+    end.
+
+%% A run's scheduler is in the instance's rate-wait group while any of its steps
+%% waits for rate limits (`waiting(InstanceId, true | false)`); a limiter change
+%% sends the members `rate_limits_changed`. Uses loom_remote_wake's pg scope, so
+%% it reaches connected nodes; without it, waits end on their timers as before.
+waiting(InstanceId, Join) ->
+    case whereis(loom_remote_wake) of
+        undefined -> ok;
+        _ when Join -> pg:join(loom_remote_wake, {rate_wait, InstanceId}, self());
+        _ -> pg:leave(loom_remote_wake, {rate_wait, InstanceId}, self()), ok
+    end.
+
+wake(InstanceId) ->
+    case whereis(loom_remote_wake) of
+        undefined -> ok;
+        _ -> [Pid ! rate_limits_changed || Pid <- pg:get_members(loom_remote_wake, {rate_wait, InstanceId})], ok
+    end.
+
+%% The creating actor's receipt for one change; never reapplies it.
+result(Instance, Context, Query) ->
+    case loom_workflow:boundary(rate_limit_result, Context, Query) of
+        ok ->
+            loom_api:call(fun() ->
+                Options = loom_instance:options(Instance),
+                case loom_authorization:check(Options, observe_rate_limits, Context, #{}) of
+                    ok ->
+                        Actor = actor(Context),
+                        case loom_store:get(loom_services:store(Options), capacity_controls,
+                                command_key(Context, maps:get(command_id, Query))) of
+                            {ok, #capacity_control{data = #{actor_id := Actor, receipt := Receipt}}} -> {ok, Receipt};
+                            _ -> loom_workflow:error_result(not_found)
+                        end;
+                    Error -> Error
+                end
+            end);
+        Error -> Error
+    end.
+
+change(Options, Context, Command) ->
+    Store = loom_services:store(Options),
+    Key = command_key(Context, maps:get(command_id, Command)),
+    {ok, Digest} = loom_protocol:digest(set_rate_limit, Command),
+    Actor = actor(Context),
+    loom_store:transaction(Store, fun() ->
+        case loom_store:get(Store, capacity_controls, Key) of
+            {ok, #capacity_control{data = #{actor_id := Actor, digest := Digest, receipt := Receipt}}} -> {ok, Receipt};
+            {ok, #capacity_control{data = #{actor_id := Other}}} when Other =/= Actor -> loom_workflow:error_result(forbidden);
+            {ok, _} -> loom_workflow:error_result(idempotency_conflict);
+            {error, not_found} -> commit(Store, Options, Context, Command, Key, Digest)
+        end
+    end).
+
+commit(Store, Options, Context, Command, Key, Digest) ->
+    #{revision := Revision} = Current = setting(Store),
+    Limiters = limiters(Options),
+    Name = maps:get(limiter, Command),
+    Previous = maps:get(Name, Limiters, null),
+    Next = case maps:get(remove, Command, false) of
+        true when Previous =:= null -> {error, rate_limiter_not_configured};
+        true -> {removed, maps:remove(Name, Limiters)};
+        false ->
+            Wanted = maps:with([limit, period_ms, partition, max_keys], Command),
+            case valid_limiter(Wanted) andalso valid(Limiters#{Name => Wanted}) of
+                true -> {set, Wanted, Limiters#{Name => Wanted}};
+                false -> {error, invalid_rate_limiter}
+            end
+    end,
+    case {maps:get(expected_revision, Command) =:= Revision, Next} of
+        {false, _} -> loom_workflow:error_result(stale_revision);
+        {true, {error, Reason}} -> loom_workflow:error_result(Reason);
+        {true, _} ->
+            Now = loom_clock:now_ms(),
+            {Stored, Limiter} = case Next of
+                {removed, Rest} ->
+                    ok = loom_store:delete(Store, capacity_controls, {rate_limit, Name}),
+                    {Rest, null};
+                {set, L, All} -> {All, L}
+            end,
+            Receipt = #{schema_version => 1, command_id => maps:get(command_id, Command),
+                instance_id => maps:get(instance_id, Options), actor_id => actor(Context),
+                expected_revision => Revision, revision => Revision + 1, limiter => Name,
+                previous => Previous, current => Limiter, reason => maps:get(reason, Command),
+                accepted_at_unix_ms => Now},
+            ok = loom_store:put(Store, capacity_controls, #capacity_control{id = rate_limit_config,
+                data = Current#{revision => Revision + 1, limiters => Stored, reason => maps:get(reason, Command),
+                    actor_id => actor(Context), changed_at_unix_ms => Now}}),
+            ok = loom_store:put(Store, capacity_controls, #capacity_control{id = Key,
+                data = #{version => 1, actor_id => actor(Context), digest => Digest, receipt => Receipt}}),
+            {ok, Receipt}
+    end.
+
+command_key(Context, CommandId) -> {rate_limit_command, maps:get(scope, Context), CommandId}.
+actor(Context) -> maps:get(id, maps:get(actor, Context)).

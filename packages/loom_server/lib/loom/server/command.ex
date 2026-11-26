@@ -93,6 +93,17 @@ defmodule Loom.Server.Command do
           {:release_per_second, :optional}
         ],
     set_worker_build: @revision ++ [{:current, :json}, :reason],
+    set_rate_limit:
+      @revision ++
+        [
+          :limiter,
+          :reason,
+          {:limit, :optional},
+          {:period_ms, :optional},
+          {:partition, {:optional, {:enum, [:instance, :tenant]}}},
+          {:max_keys, :optional},
+          {:remove, :optional}
+        ],
     trigger_schedule: @revision ++ [:reason]
   }
 

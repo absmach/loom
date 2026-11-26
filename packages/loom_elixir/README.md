@@ -1292,7 +1292,8 @@ operation, take units before each call and settle what it really used:
 A short wait (up to `wait_ms:`, default 10 s) happens in the process; a longer one
 ends the attempt like `Loom.Journal.sleep/3`. Grants are journaled, so a replay
 never takes units twice. `Loom.rate_limits(instance, context)` reads every limiter
-and its busiest buckets. See [shared rate limits](../../docs/execution-primitives.md#shared-rate-limits).
+and its busiest buckets, and `Loom.set_rate_limit/3` changes, adds or removes one
+at runtime. See [shared rate limits](../../docs/execution-primitives.md#shared-rate-limits).
 
 ## Runtime outstanding-operation admission
 

@@ -53,6 +53,13 @@ defmodule Loom.Client do
   @doc "Shared rate limiters and their busiest buckets (see `Loom.rate_limits/2`)."
   def rate_limits(client), do: request(client, :get, "/v1/rate-limits")
 
+  @doc "Add, change or remove one shared rate limiter (see `Loom.set_rate_limit/3`)."
+  def set_rate_limit(client, command), do: request(client, :post, "/v1/rate-limits", command)
+
+  @doc "The creating actor's receipt for one `set_rate_limit/2` command."
+  def rate_limit_result(client, command_id),
+    do: request(client, :get, "/v1/rate-limits/commands/#{URI.encode_www_form(command_id)}")
+
   def set_worker_build(client, command),
     do: request(client, :post, "/v1/admin/worker-build", command)
 

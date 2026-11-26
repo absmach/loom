@@ -61,7 +61,12 @@ defmodule Loom.Server.RemoteJournalTest do
                   actor: %{id: token, authority_ref: token}
                 },
                 workflows: [{"retrying", "1"}],
-                roles: if(token == "app", do: [:application], else: [:worker])
+                roles:
+                  case token do
+                    "app" -> [:application]
+                    "ops" -> [:operator]
+                    _ -> [:worker]
+                  end
               }}
            end
          ]}
@@ -235,6 +240,27 @@ defmodule Loom.Server.RemoteJournalTest do
              Loom.Client.rate_limits(c.app)
 
     assert {:error, %{status: 403}} = Loom.Client.rate_limits(c.worker)
+
+    # Operators change limiters at runtime; applications cannot.
+    ops = %{c.app | token: "ops"}
+
+    change = %{
+      "command_id" => "raise",
+      "expected_revision" => 0,
+      "limiter" => "tpm",
+      "limit" => 20,
+      "period_ms" => 60_000,
+      "partition" => "tenant",
+      "reason" => "tier upgrade"
+    }
+
+    assert {:error, %{status: 403}} = Loom.Client.set_rate_limit(c.app, change)
+
+    assert {:ok, %{"revision" => 1, "current" => %{"limit" => 20, "partition" => "tenant"}}} =
+             Loom.Client.set_rate_limit(ops, change)
+
+    assert {:ok, %{"command_id" => "raise"}} = Loom.Client.rate_limit_result(ops, "raise")
+    assert {:ok, %{"revision" => 1, "limiters" => [%{"limit" => 20}]}} = Loom.Client.rate_limits(c.app)
 
     assert {:error, %{status: 422, response: %{"error" => %{"code" => "rate_limiter_not_configured"}}}} =
              W.journal_begin(c.worker, %{take | "key" => "other", "limiter" => "nope"})

@@ -878,6 +878,28 @@ defmodule Loom.Server.Router do
     end)
   end
 
+  defp dispatch(%{method: "POST", path_info: ["v1", "rate-limits"]} = conn, config, p, body) do
+    case Access.check(p, :set_rate_limit) do
+      :ok ->
+        command(conn, body, :set_rate_limit, %{}, &Loom.set_rate_limit(config.instance, p.context, &1))
+
+      error ->
+        result(conn, error)
+    end
+  end
+
+  defp dispatch(
+         %{method: "GET", path_info: ["v1", "rate-limits", "commands", id]} = conn,
+         config,
+         p,
+         _
+       ) do
+    query(conn, :none, fn _ ->
+      with :ok <- Access.check(p, :rate_limit_result),
+           do: Loom.rate_limit_result(config.instance, p.context, id)
+    end)
+  end
+
   defp dispatch(
          %{method: "POST", path_info: ["v1", "definitions", name, "pause"]} = conn,
          config,

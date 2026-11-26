@@ -207,6 +207,12 @@ def generate():
         add(name, "get", "/v1/" + name, role="operator" if name == "telemetry" else None)
     # Shared rate limiters and their busiest buckets (native observe_rate_limits).
     add("rate_limits", "get", "/v1/rate-limits")
+    add("set_rate_limit", "post", "/v1/rate-limits",
+        body=obj({**REV, "limiter": string(128, 1), "reason": string(4096), "limit": integer(1, 1000000000),
+                  "period_ms": integer(1000, 86400000), "partition": enum("instance", "tenant"),
+                  "max_keys": integer(1, 4096), "remove": BOOL},
+                 ["limit", "period_ms", "partition", "max_keys", "remove"]), role="operator")
+    add("rate_limit_result", "get", "/v1/rate-limits/commands/{command}", role="operator")
     add("measurements", "get", run + "/measurements", {"metrics": array(METRIC, 1, 16), "attempt_scan_limit": integer(1, 10000), "include_contributors": BOOL, "contributor_cursor": string(1024), "contributor_limit": integer(1, 100)}, ["metrics"])
     report = obj({**REV, "reason": string(512), "measurements": MEASUREMENTS, "attribution": ATTRIBUTION}, ["measurements", "attribution"])
     report["anyOf"] = [{"required": ["measurements"]}, {"required": ["attribution"]}]

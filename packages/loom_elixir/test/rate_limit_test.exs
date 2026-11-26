@@ -183,6 +183,55 @@ defmodule LoomRateLimitTest do
     assert tokens.granted and tokens.units == 60 and tokens.settled_units == 10
   end
 
+  defp change(i, id, revision, limiter, fields) do
+    Loom.set_rate_limit(
+      i,
+      @context,
+      Map.merge(
+        %{command_id: id, expected_revision: revision, limiter: limiter, reason: "tier change"},
+        fields
+      )
+    )
+  end
+
+  test "operators change, add and remove limiters at runtime", %{i: i} do
+    assert {:ok, %{revision: 0}} = Loom.rate_limits(i, @context)
+
+    lower = %{limit: 1, period_ms: @minute}
+    assert {:ok, receipt} = change(i, "c1", 0, "api", lower)
+    assert %{revision: 1, previous: %{limit: 2}, current: %{limit: 1}, limiter: "api"} = receipt
+    assert {:ok, ^receipt} = change(i, "c1", 0, "api", lower)
+    assert {:ok, ^receipt} = Loom.rate_limit_result(i, @context, "c1")
+    assert {:error, %{code: :idempotency_conflict}} = change(i, "c1", 0, "api", %{lower | limit: 3})
+    assert {:error, %{code: :stale_revision}} = change(i, "c2", 0, "api", lower)
+
+    # One per minute now: the second run waits.
+    d = definition([%{limiter: "api"}])
+    first = submit(i, d, "r1")
+    assert_receive {:ran, ^first}, 2_000
+    second = submit(i, d, "r2")
+    refute_receive {:ran, _}, 300
+
+    # Raising it keeps the empty bucket empty, but it refills four times faster.
+    assert {:ok, %{revision: 2}} = change(i, "c2", 1, "api", %{limit: 4, period_ms: @minute})
+    {:ok, _} = Loom.Clock.advance(15_000)
+    assert_receive {:ran, ^second}, 2_000
+
+    assert {:ok, %{revision: 3}} = change(i, "c3", 2, "new", %{limit: 5, period_ms: 10_000, partition: :tenant})
+    assert {:ok, %{revision: 4, current: :null}} = change(i, "c4", 3, "tpm", %{remove: true})
+    assert {:error, %{code: :rate_limiter_not_configured}} = change(i, "c5", 4, "tpm", %{remove: true})
+    assert {:error, %{code: :invalid_rate_limiter}} = change(i, "c5", 4, "bad", %{limit: 5})
+
+    assert {:ok, %{revision: 4, limiters: limiters}} = Loom.rate_limits(i, @context)
+    assert Enum.map(limiters, & &1.name) == ["api", "new"]
+
+    assert {:error, %{reason: {:unknown_rate_limiter, "tpm"}}} =
+             Loom.submit(i, @context, Loom.Workflow.submission(definition([%{limiter: "tpm"}]), "t", "t", %{}))
+
+    assert {:ok, _} =
+             Loom.submit(i, @context, Loom.Workflow.submission(definition([%{limiter: "new"}]), "n", "n", %{}))
+  end
+
   test "submission rejects unknown limiters and oversized units", %{i: i} do
     for {limits, reason} <- [
           {[%{limiter: "missing"}], {:unknown_rate_limiter, "missing"}},

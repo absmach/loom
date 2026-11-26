@@ -124,7 +124,7 @@ validate(Type, Value) ->
                 Ids = [maps:get(workflow_id, T) || T <- Targets],
                 require(length(Ids) =:= length(lists:usort(Ids)), [targets], duplicate_workflow),
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
-            Capacity when Capacity =:= set_capacity; Capacity =:= set_outstanding_capacity; Capacity =:= set_budget; Capacity =:= set_definition_pause; Capacity =:= set_worker_build -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
+            Capacity when Capacity =:= set_capacity; Capacity =:= set_outstanding_capacity; Capacity =:= set_budget; Capacity =:= set_definition_pause; Capacity =:= set_worker_build; Capacity =:= set_rate_limit -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             create_event_trigger ->
                 topology(maps:get(definition, Value)),
                 conditions_valid(maps:get(filter, Value, []), [filter]),
@@ -367,6 +367,13 @@ schema(definition_pause_query) -> object(#{schema_version => version, name => id
 schema(set_worker_build) -> object(#{schema_version => version, command_id => id,
     expected_revision => revision, current => build_id, reason => {text, 4096}});
 schema(worker_build_query) -> object(#{schema_version => version});
+%% Add, change or remove one shared rate limiter (loom_rate_limit).
+schema(set_rate_limit) -> object(#{schema_version => version, command_id => id,
+    expected_revision => revision, limiter => id, reason => {text, 4096},
+    limit => {optional, {integer, 1, 1000000000}}, period_ms => {optional, {integer, 1000, 86400000}},
+    partition => {optional, {enum, [instance, tenant]}}, max_keys => {optional, {integer, 1, 4096}},
+    remove => {optional, {enum, [true, false]}}});
+schema(rate_limit_result) -> object(#{schema_version => version, command_id => id});
 %% A query answered by the code of a running step (loom_run_query).
 schema(run_query) -> object(#{schema_version => version, workflow_id => id, name => id,
     args => {optional, json}, timeout_ms => {optional, {integer, 100, 30000}}});

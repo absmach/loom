@@ -23,7 +23,11 @@ handle_info(bootstrap, S) ->
     maps:foreach(fun(Id, ready) -> self() ! {task_status, Id, ready}; (_, _) -> ok end, Statuses),
     {noreply, attach(S#state{coordinator = Owner})};
 handle_info({task_status, Id, ready}, S) -> {noreply, request(Id, S)};
-handle_info({rate_retry, Id}, S) -> {noreply, request(Id, S#state{throttled = maps:remove(Id, S#state.throttled)})};
+handle_info({rate_retry, Id}, S) -> {noreply, request(Id, throttled(maps:remove(Id, S#state.throttled), S))};
+%% Limiters changed: every waiting step asks again now.
+handle_info(rate_limits_changed, S) ->
+    maps:foreach(fun(_, Timer) -> loom_clock:cancel(Timer) end, S#state.throttled),
+    {noreply, lists:foldl(fun request/2, throttled(#{}, S), maps:keys(S#state.throttled))};
 handle_info({capacity_granted, Ref, Id}, S) ->
     case maps:get(Id, S#state.pending, undefined) of
         #{ref := Ref} = Entry -> {noreply, dispatch(Id, Entry, S)};
@@ -63,7 +67,7 @@ request(Id, S) ->
                         {limit, Reason} -> gen_statem:call(Pid, {operation_limit_reached, Reason}), S;
                         %% Its rate limits have no room yet: ask again once they refill.
                         {rate_limited, At} ->
-                            S#state{throttled = (S#state.throttled)#{Id => loom_clock:send_at(At, self(), {rate_retry, Id})}};
+                            throttled((S#state.throttled)#{Id => loom_clock:send_at(At, self(), {rate_retry, Id})}, S);
                         {denied, EId} ->
                             settle(#{execution_id => EId, task_pid => Pid}, denied, #{}, operation_denied, S), S;
                         inactive -> S
@@ -144,6 +148,15 @@ rate_wait(P, T, At, Names, S) ->
                 #{<<"task_id">> => T#task.id, <<"limiters">> => Names})
     end,
     {rate_limited, At}.
+%% Replace the throttled steps, joining or leaving the rate-wait group as the
+%% scheduler starts or stops having any.
+throttled(Next, S = #state{throttled = Before, options = O}) ->
+    case {map_size(Before), map_size(Next)} of
+        {0, N} when N > 0 -> loom_rate_limit:waiting(maps:get(instance_id, O), true);
+        {B, 0} when B > 0 -> loom_rate_limit:waiting(maps:get(instance_id, O), false);
+        _ -> ok
+    end,
+    S#state{throttled = Next}.
 rate_admitted(P, T) ->
     W = loom_workflow:metadata(P),
     case maps:get(rate_waits, W, #{}) of

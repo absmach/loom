@@ -760,7 +760,9 @@ the response as `input`; returns `state` `new`, `completed` or `failed` (with `r
 | POST `/v1/worker/stream_emit` | Claimed, started identity, `channel` (1–64 bytes), optional JSON `data` (≤16 KiB); returns the entry's `sequence` | `worker_stream` |
 | GET `/v1/runs/{id}/stream` | Entries after `after` (default 0), `limit` 1–500, optional `wait_ms` 0–25000 long poll; returns `entries`, `next_after`, `workflow_status`, `complete`. With `Accept: text/event-stream`, one SSE page: each entry's `id` is its sequence and `event` its channel, then an `event: loom_stream_page` frame | `read` |
 | GET `/v1/workers` | Exact-scope ephemeral inventory | `observe_workers`, per-row `observe_worker` |
-| GET `/v1/rate-limits` | Shared rate limiters: `name`, `limit`, `period_ms`, `partition`, `max_keys`, `active_keys` and up to 100 busiest `buckets` (`key`, `available`, `full_in_ms`; tenant-partitioned ones for the caller's scope only). Application and operator credentials | `observe_rate_limits` |
+| POST `/v1/rate-limits` | Operator credentials: add or change one limiter (`command_id`, `expected_revision`, `limiter`, `reason`, `limit`, `period_ms`, optional `partition`, `max_keys`) or remove it (`remove: true`); returns a receipt with `previous`, `current` and `revision` | `manage_rate_limits` |
+| GET `/v1/rate-limits/commands/:id` | Operator credentials: the creating actor's receipt | `observe_rate_limits` |
+| GET `/v1/rate-limits` | Shared rate limiters (with the instance-wide `revision`): `name`, `limit`, `period_ms`, `partition`, `max_keys`, `active_keys` and up to 100 busiest `buckets` (`key`, `available`, `full_in_ms`; tenant-partitioned ones for the caller's scope only). Application and operator credentials | `observe_rate_limits` |
 | POST `/v1/worker/reserve_usage` | Stable-call cost/token reservation | `reserve_usage` and execution permissions |
 | POST `/v1/worker/capture_usage` | Immutable provider receipt capture | `capture_usage` |
 | POST `/v1/worker/usage_status` | Original attempt's call receipt | `usage_status` |

@@ -100,7 +100,7 @@ command contracts. Common options are:
 | `activity` | Host redactor and bounded activity configuration. |
 | `telemetry` | Enable bounded local API telemetry; reads need separate authority. |
 | `notification` | Durable workflow notifications: `types`, host `adapter` (a `Loom.Notifier`), `adapter_options`, and optional `max_attempts`, `retry_delay_ms`, `timeout_ms`, `poll_ms`. Nothing is recorded unless `types` is set. |
-| `rate_limits` | Shared rate limiters by name: `limit`, `period_ms`, optional `partition` (`:instance` or `:tenant`) and `max_keys`. Steps and journaled code draw from them; see [shared rate limits](execution-primitives.md#shared-rate-limits). |
+| `rate_limits` | Shared rate limiters by name: `limit`, `period_ms`, optional `partition` (`:instance` or `:tenant`) and `max_keys`. Steps and journaled code draw from them; operator changes (`Loom.set_rate_limit/3`) replace them once stored. See [shared rate limits](execution-primitives.md#shared-rate-limits). |
 
 Keep operation versions and receipt verification compatible with retained attempts.
 Startup capacity defaults do not overwrite already persisted operator changes.

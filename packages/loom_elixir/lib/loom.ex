@@ -568,6 +568,29 @@ defmodule Loom do
   def rate_limits(instance, context),
     do: call(fn -> :loom_rate_limit.list(instance, context) end)
 
+  @doc """
+  Add, change or remove one shared rate limiter at runtime with
+  `:manage_rate_limits` authority. The command has `command_id`,
+  `expected_revision` (the `revision` from `rate_limits/2`, instance-wide),
+  `limiter`, a nonblank `reason`, and either `limit` and `period_ms` (optional
+  `partition`, `max_keys`) or `remove: true`. Once a change is stored, the stored
+  set replaces the `rate_limits:` startup option. A changed limiter keeps each
+  bucket's available units, capped at the new limit; a removed one drops its
+  buckets, and steps that still name it fail at dispatch. An exact replay returns
+  the original receipt (`limiter`, `previous`, `current`, `revision`).
+  """
+  @spec set_rate_limit(instance(), context(), map()) :: result()
+  def set_rate_limit(instance, context, command),
+    do: call(fn -> :loom_rate_limit.set(instance, context, Map.put_new(command, :schema_version, 1)) end)
+
+  @doc "The creating actor's receipt for one `set_rate_limit/3` command (`:observe_rate_limits`)."
+  @spec rate_limit_result(instance(), context(), binary()) :: result()
+  def rate_limit_result(instance, context, command_id),
+    do:
+      call(fn ->
+        :loom_rate_limit.result(instance, context, %{schema_version: 1, command_id: command_id})
+      end)
+
   @doc "Correct a verified usage total with host-authorized evidence, retaining the original receipt."
   @spec correct_usage(instance(), context(), map()) :: result()
   def correct_usage(instance, context, command),

@@ -365,6 +365,27 @@ or `yield`. Settling is `kind: "rate_limit_settle"` with `acquired_key` and the 
 busiest buckets (`key`, `available` units, `full_in_ms`); tenant-partitioned
 buckets are listed for the caller's scope only. It requires `:observe_rate_limits`.
 
+**Changing limits at runtime.** When a provider raises your tier, change the
+limiter without a restart (`:manage_rate_limits`; HTTP `POST /v1/rate-limits` with
+an operator credential):
+
+```elixir
+{:ok, %{revision: rev}} = Loom.rate_limits(instance, context)
+{:ok, receipt} = Loom.set_rate_limit(instance, context, %{command_id: "tier-3",
+  expected_revision: rev, limiter: "openai-tpm", limit: 2_000_000, period_ms: 60_000,
+  reason: "Usage tier 3"})
+```
+
+One command adds or changes a limiter (`limit`, `period_ms`, optional `partition`,
+`max_keys`) or removes it (`remove: true`), under an instance-wide `revision`; an
+exact replay returns its receipt (`Loom.rate_limit_result/3`, `GET
+/v1/rate-limits/commands/:id`) with `previous` and `current`. Once a change is
+stored, the stored limiters replace the `rate_limits:` startup option. A changed
+limiter keeps each bucket's available units, capped at the new limit, and steps
+waiting at dispatch ask again at once. A removed limiter's buckets are dropped;
+new submissions naming it are rejected and waiting steps fail
+(`rate_limiter_not_configured`).
+
 Buckets are one storage row per limiter, written under the store's writer lock, so
 concurrent acquisitions never exceed a limit, across nodes sharing a PostgreSQL
 store too. A provider can still reject a call (another client may share the
