@@ -1262,6 +1262,38 @@ local step capacity and remote work: `discover` lists higher-priority attempts f
 within a page, and pools pick them first within the account whose turn it is, so
 tenant fair shares still apply.
 
+## Shared rate limits
+
+Flow control limits runs of one definition. A shared rate limiter limits a
+resource that every run uses, such as a model provider's requests or tokens per
+minute:
+
+```elixir
+{Loom, id: "agents", rate_limits: %{
+  "llm-rpm" => %{limit: 500, period_ms: 60_000},
+  "llm-tpm" => %{limit: 200_000, period_ms: 60_000, partition: :tenant}
+}, ...}
+
+# Each attempt of this step takes 1 unit from the user's bucket first.
+Loom.Workflow.operation(d, "draft", "llm.draft", "1",
+  rate_limits: [%{limiter: "llm-rpm"}, %{limiter: "llm-tpm", key: ["user_id"], units: 2_000}])
+```
+
+A step whose buckets are short stays `:ready` (its projection shows
+`rate_limited`) and is admitted when they will have refilled. Inside a journaled
+operation, take units before each call and settle what it really used:
+
+```elixir
+{:ok, _} = Loom.Journal.rate_limit(options, "tpm-1", "llm-tpm", units: estimate, key: user)
+{:ok, reply} = Loom.Journal.step(options, "model-1", :billable, fn -> {:ok, MyLLM.call(prompt)} end)
+{:ok, _} = Loom.Journal.settle_rate_limit(options, "tpm-1-used", "tpm-1", reply["total_tokens"])
+```
+
+A short wait (up to `wait_ms:`, default 10 s) happens in the process; a longer one
+ends the attempt like `Loom.Journal.sleep/3`. Grants are journaled, so a replay
+never takes units twice. `Loom.rate_limits(instance, context)` reads every limiter
+and its busiest buckets. See [shared rate limits](../../docs/execution-primitives.md#shared-rate-limits).
+
 ## Runtime outstanding-operation admission
 
 ```elixir

@@ -25,6 +25,7 @@ defmodule Loom.Server.RemoteJournalTest do
        name: __MODULE__.Instance,
        storage: Loom.ServerTestStorage.storage(),
        authorization: %{module: Policy, options: %{}},
+       rate_limits: %{"tpm" => %{limit: 10, period_ms: 60_000}},
        operations: %{{"fixture.draft", "1"} => entry}}
     )
 
@@ -201,6 +202,43 @@ defmodule Loom.Server.RemoteJournalTest do
         "output" => nil,
         "receipt_ref" => "loom:yield:" <> key
       })
+
+  test "a remote worker takes rate-limit units, is told to retry and settles usage", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+    take = Map.merge(first, %{"key" => "tokens", "kind" => "rate_limit", "limiter" => "tpm", "units" => 6})
+
+    assert {:ok, %{"state" => "completed", "result" => %{"units" => 6, "remaining" => 4}}} =
+             W.journal_begin(c.worker, take)
+
+    # The grant is recorded: asking again takes nothing more.
+    assert {:ok, %{"state" => "completed", "result" => %{"remaining" => 4}}} =
+             W.journal_begin(c.worker, take)
+
+    # Two units short at 10 per minute: about 12 s, within the 60 s the worker waits.
+    more = %{take | "key" => "more"} |> Map.put("wait_ms", 60_000)
+    assert {:ok, %{"state" => "retry", "retry_after_ms" => ms}} = W.journal_begin(c.worker, more)
+    assert ms in 11_000..12_000
+
+    settle =
+      Map.merge(first, %{
+        "key" => "tokens:settle",
+        "kind" => "rate_limit_settle",
+        "acquired_key" => "tokens",
+        "units" => 2
+      })
+
+    assert {:ok, %{"state" => "completed", "result" => %{"delta" => -4}}} =
+             W.journal_begin(c.worker, settle)
+
+    assert {:ok, %{"limiters" => [%{"name" => "tpm", "buckets" => [%{"key" => nil, "available" => 8}]}]}} =
+             Loom.Client.rate_limits(c.app)
+
+    assert {:error, %{status: 403}} = Loom.Client.rate_limits(c.worker)
+
+    assert {:error, %{status: 422, response: %{"error" => %{"code" => "rate_limiter_not_configured"}}}} =
+             W.journal_begin(c.worker, %{take | "key" => "other", "limiter" => "nope"})
+  end
 
   test "a remote worker spawns a child and joins it after yielding", c do
     first = claim(c, 1)

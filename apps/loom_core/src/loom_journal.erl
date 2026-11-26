@@ -62,6 +62,44 @@ begin_record(Options, Envelope, #{key := Key, kind := respond} = Request) ->
         {_, {error, _} = Error} -> Error;
         _ -> err(invalid_request)
     end;
+%% Take `units` from a shared rate limiter (loom_rate_limit) before a call. When
+%% the bucket is short, the reply is `retry` with `retry_after_ms` if that is
+%% within the caller's `wait_ms` (it waits and asks again; nothing is recorded),
+%% else the step yields like a sleep and asks again when it resumes. A granted
+%% entry is reused by later attempts, so units are taken once per entry.
+begin_record(Options, Envelope, #{key := Key, kind := rate_limit, limiter := Name} = Request) ->
+    Units = maps:get(units, Request, 1), LimitKey = maps:get(limit_key, Request, null),
+    Wait = maps:get(wait_ms, Request, 0),
+    case valid_key(Key) andalso valid_key(Name) andalso (LimitKey =:= null orelse valid_key(LimitKey))
+            andalso is_integer(Units) andalso Units >= 1 andalso Units =< 1000000000
+            andalso is_integer(Wait) andalso Wait >= 0 andalso Wait =< 60000 of
+        false -> err(invalid_request);
+        true ->
+            {ok, Digest} = digest(#{<<"limiter">> => Name, <<"key">> => LimitKey, <<"units">> => Units}),
+            Store = loom_services:store(Options),
+            loom_store:transaction(Store, fun() ->
+                case current(Store, Options, Envelope) of
+                    {ok, E} -> rate_current(Options, Store, Envelope, E, Key, Digest, {Name, LimitKey, Units}, Wait);
+                    Error -> Error
+                end
+            end)
+    end;
+%% Correct the acquisition recorded under `acquired_key` by the units actually
+%% used: the difference is refunded or charged, once.
+begin_record(Options, Envelope, #{key := Key, kind := rate_limit_settle, acquired_key := Of, units := Used}) ->
+    case valid_key(Key) andalso valid_key(Of) andalso Key =/= Of
+            andalso is_integer(Used) andalso Used >= 0 andalso Used =< 1000000000 of
+        false -> err(invalid_request);
+        true ->
+            {ok, Digest} = digest(#{<<"acquired_key">> => Of, <<"units">> => Used}),
+            Store = loom_services:store(Options),
+            loom_store:transaction(Store, fun() ->
+                case current(Store, Options, Envelope) of
+                    {ok, E} -> settle_current(Options, Store, Envelope, E, Key, Digest, Of, Used);
+                    Error -> Error
+                end
+            end)
+    end;
 begin_record(Options, Envelope, #{key := Key} = Request) ->
     case {valid_key(Key), normalize(Request)} of
         {true, {ok, Kind, Effect, Input, Pause}} ->
@@ -258,6 +296,84 @@ rewound(Found, _, _, _) -> Found.
 completed_entry(Store, Id, Base, Result) ->
     put(Store, Id, Base#{status => completed, result => Result, finished_at_unix_ms => loom_clock:now_ms()}),
     {ok, #{state => completed, result => Result}}.
+
+rate_current(Options, Store, Envelope, E, Key, Digest, {Name, LimitKey, Units} = Request, Wait) ->
+    Id = id(Envelope, Key), Attempt = E#execution.id,
+    Now = loom_clock:now_ms(),
+    Fresh = fun() ->
+        #{version => 1, key => Key, kind => rate_limit, effect => read_only, input_digest => Digest,
+            attempt_id => Attempt, generation => E#execution.attempt, began_at_unix_ms => Now,
+            finished_at_unix_ms => null, result => null, receipt_ref => null, reused_count => 0,
+            limiter => Name, limit_key => LimitKey, units => Units, granted => false}
+    end,
+    case loom_store:get(Store, journal_entries, Id) of
+        {error, not_found} ->
+            case length(entries(Store, Envelope)) < ?MAX_ENTRIES of
+                true -> acquire_entry(Options, Store, Envelope, Id, Fresh(), Request, Wait, Now);
+                false -> err(journal_limit_reached)
+            end;
+        %% A rewound run takes its own units: the copy is replaced.
+        {ok, #journal_entry{data = #{rewound := true}}} ->
+            acquire_entry(Options, Store, Envelope, Id, Fresh(), Request, Wait, Now);
+        {ok, #journal_entry{data = #{kind := rate_limit, input_digest := Digest, granted := true} = D}} ->
+            resolve(Store, Id, D, Attempt, E#execution.attempt, #{});
+        {ok, #journal_entry{data = #{kind := rate_limit, input_digest := Digest, status := waiting}}} ->
+            {ok, #{state => yield}};
+        %% Woken after a yield: ask again for the same units.
+        {ok, #journal_entry{data = #{kind := rate_limit, input_digest := Digest} = D}} ->
+            acquire_entry(Options, Store, Envelope, Id,
+                D#{attempt_id => Attempt, generation => E#execution.attempt, status => open}, Request, Wait, Now);
+        {ok, _} -> err(journal_divergence)
+    end.
+
+acquire_entry(Options, Store, Envelope, Id, Entry, {_, _, Units} = Request, Wait, Now) ->
+    case loom_rate_limit:acquire(Options, Store, maps:get(scope, Envelope), Request) of
+        {ok, Remaining} ->
+            Result = #{<<"units">> => Units, <<"remaining">> => Remaining},
+            put(Store, Id, Entry#{status => completed, granted => true, result => Result, finished_at_unix_ms => Now}),
+            {ok, #{state => completed, result => Result}};
+        {wait, Ms} when Ms =< Wait -> {ok, #{state => retry, retry_after_ms => Ms}};
+        {wait, Ms} ->
+            case yields(Store, Envelope) < ?MAX_YIELDS of
+                true -> wait_entry(Store, Envelope, Id, Entry, #{duration_ms => Ms}, Now);
+                false -> err(journal_yield_limit)
+            end;
+        {error, {unknown_rate_limiter, _}} -> err(rate_limiter_not_configured);
+        {error, units_exceed_limit} -> err(rate_limit_units_exceed_limit)
+    end.
+
+settle_current(Options, Store, Envelope, E, Key, Digest, Of, Used) ->
+    Id = id(Envelope, Key), Attempt = E#execution.id,
+    case loom_store:get(Store, journal_entries, Id) of
+        {error, not_found} ->
+            AcquiredId = id(Envelope, Of),
+            case loom_store:get(Store, journal_entries, AcquiredId) of
+                {ok, #journal_entry{data = #{kind := rate_limit, granted := true, settled_units := _}}} ->
+                    err(rate_limit_already_settled);
+                {ok, #journal_entry{data = A = #{kind := rate_limit, granted := true, limiter := Name,
+                        limit_key := LimitKey, units := Units}}} ->
+                    case length(entries(Store, Envelope)) < ?MAX_ENTRIES of
+                        false -> err(journal_limit_reached);
+                        true ->
+                            Delta = Used - Units,
+                            case loom_rate_limit:settle(Options, Store, maps:get(scope, Envelope), {Name, LimitKey}, Delta) of
+                                ok ->
+                                    put(Store, AcquiredId, A#{settled_units => Used}),
+                                    Now = loom_clock:now_ms(),
+                                    completed_entry(Store, Id, #{version => 1, key => Key, kind => rate_limit_settle,
+                                        effect => read_only, input_digest => Digest, attempt_id => Attempt,
+                                        generation => E#execution.attempt, began_at_unix_ms => Now,
+                                        finished_at_unix_ms => null, result => null, receipt_ref => null,
+                                        reused_count => 0}, #{<<"delta">> => Delta});
+                                {error, _} -> err(rate_limiter_not_configured)
+                            end
+                    end;
+                _ -> err(rate_limit_not_acquired)
+            end;
+        {ok, #journal_entry{data = #{kind := rate_limit_settle, input_digest := Digest} = D}} ->
+            resolve(Store, Id, D, Attempt, E#execution.attempt, #{});
+        {ok, _} -> err(journal_divergence)
+    end.
 
 wait_entry(Store, Envelope, Id, Base, Pause, Now) ->
     Deadline = min(Now + maps:get(duration_ms, Pause, maps:get(timeout_ms, Pause, 0)), workflow_deadline(Store, Envelope)),
@@ -536,7 +652,7 @@ list(_, _, _) -> err(invalid_request).
 projection(#journal_entry{data = D}) ->
     maps:with([key, kind, effect, status, attempt_id, generation, began_at_unix_ms,
         finished_at_unix_ms, result, receipt_ref, reused_count, deadline_unix_ms, signal_name, wait_outcome,
-        response, responded_at_unix_ms, rewound_from], D).
+        response, responded_at_unix_ms, rewound_from, limiter, limit_key, units, granted, settled_units], D).
 
 %% The attempt must be the step's live running attempt under an active run.
 current(Store, Options, #{workflow_id := W, task_id := T, attempt_id := A, generation := G} = Envelope) ->

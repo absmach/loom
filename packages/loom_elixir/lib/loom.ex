@@ -556,6 +556,18 @@ defmodule Loom do
         :loom_query.bulk_result(instance, context, %{schema_version: 1, command_id: command_id})
       end)
 
+  @doc """
+  Read the instance's shared rate limiters (`rate_limits:` instance option) and
+  their busiest buckets: for each limiter `name`, `limit`, `period_ms`,
+  `partition`, `max_keys`, `active_keys` (buckets below full) and up to 100
+  `buckets` with `key`, `available` units and `full_in_ms`. Buckets of a
+  `:tenant`-partitioned limiter are listed only for the caller's own scope.
+  Requires `:observe_rate_limits`.
+  """
+  @spec rate_limits(instance(), context()) :: result()
+  def rate_limits(instance, context),
+    do: call(fn -> :loom_rate_limit.list(instance, context) end)
+
   @doc "Correct a verified usage total with host-authorized evidence, retaining the original receipt."
   @spec correct_usage(instance(), context(), map()) :: result()
   def correct_usage(instance, context, command),

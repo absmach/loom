@@ -93,6 +93,8 @@ await worker.run({ signal: stop.signal });   // idle discovery waits for new wor
 | `ctx.step(key, effect, fn, { input })` | Runs `fn` (sync or async) once and records its JSON result; later attempts get the recorded result. `effect` is `read_only`, `billable`, `idempotent_mutation` or `uncertain_mutation`. Throw `new StepFailure(result)` inside `fn` to record a failure (rejects with `StepError`). |
 | `ctx.sleep(key, durationMs)` | Pauses the step without holding the worker. |
 | `ctx.sleepUntil(key, date)` | Pauses until a `Date` or Unix milliseconds; the time is recorded, so replays match. |
+| `ctx.rateLimit(key, limiter, { units, limitKey, waitMs })` | Takes units from a [shared rate limiter](../../docs/execution-primitives.md#shared-rate-limits) before a call, such as a model request counted in tokens; waits in the worker up to `waitMs` (default 10 s), then pauses the step until they refill. Resolves `{ units, remaining }`; replays reuse the grant. |
+| `ctx.settleRateLimit(acquiredKey, usedUnits)` | Refunds or charges the difference between acquired and used units, once. |
 | `ctx.log(level, message, fields)` | Appends a structured log line to the run's output stream (channel `log`). |
 | `ctx.wait(key, signalName, timeoutMs)` | Pauses until a signal for this step arrives; resolves `{ signalled, value }`. |
 | `ctx.continueAsNew(input)` | Starts a run of the same definition with `input` (fresh deadline and journal) and ends the handler; the step completes with `{ continued_as }`. For sessions that would outgrow one run. |

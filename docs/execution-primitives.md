@@ -284,6 +284,87 @@ see it and their leases never outlive it.
 
 A replacement attempt counts toward `limits.max_steps` and `max_attempts` like any other.
 
+## Shared rate limits
+
+Model providers and APIs limit requests and tokens per minute for a whole account,
+not per workflow. A shared rate limiter is a named token bucket that every step
+and every journaled call of the instance draws from, so all runs together stay
+under the provider's limit.
+
+```elixir
+{Loom,
+ id: "agents",
+ rate_limits: %{
+   "openai-rpm" => %{limit: 500, period_ms: 60_000},
+   "openai-tpm" => %{limit: 200_000, period_ms: 60_000},
+   "per-user" => %{limit: 20, period_ms: 60_000, partition: :tenant}
+ },
+ ...}
+```
+
+A limiter allows `limit` units (1–1,000,000,000) per `period_ms` (1 s–24 h; their
+product at most 2^53), refilled continuously, with bursts of at most `limit`. Units are whatever the host
+counts: requests, tokens, cents. Each key has its own bucket; with
+`partition: :tenant`, so does each application and tenant, so one tenant cannot
+use up another's share. At most `max_keys` buckets (default 1,024, at most 4,096)
+can be below full at once per limiter; a full bucket is dropped, so idle keys cost
+nothing. At most 64 limiters can be configured.
+
+**At dispatch.** An operation step lists up to 8 limits; each attempt takes all of
+them together, or none:
+
+```elixir
+Loom.Workflow.operation(d, "summarize", "llm.summarize", "1",
+  rate_limits: [%{limiter: "openai-rpm"}, %{limiter: "per-user", key: ["user_id"], units: 1}])
+```
+
+`key` is a path into the run input (a run without it uses the shared `null`
+bucket) and `units` defaults to 1. Until the buckets have the units, the step stays
+`ready` with no attempt and is admitted when they will have refilled. Its
+projection then shows `rate_limited: %{since_unix_ms, limiters}`, and the run
+records one `operation_rate_limited` event. Automatic retries take units again;
+an attempt that resumes a step after an in-code sleep or wait does not.
+Submission rejects a limiter the instance does not configure
+(`unknown_rate_limiter`) and `units` above its `limit` (`units_exceed_limit`). A
+limiter removed after submission fails the step (`rate_limiter_not_configured`).
+
+**In journaled code.** Agent steps make many model calls inside one step. Acquire
+units just before each one, and settle the real amount afterwards:
+
+```js
+const estimate = countTokens(messages) + maxOutputTokens;
+await ctx.rateLimit(`tpm-${turn}`, "openai-tpm", { units: estimate, limitKey: account });
+const reply = await ctx.step(`model-${turn}`, "billable", () => callModel(messages));
+await ctx.settleRateLimit(`tpm-${turn}`, reply.usage.total_tokens);
+```
+
+`rateLimit` (`rate_limit` in Python, `RateLimit` in Go, `Loom.Journal.rate_limit/4`
+in Elixir) is a journal entry. If the bucket is short, the worker waits up to
+`waitMs` (default 10 s, at most 60 s) and asks again; for a longer wait the step
+pauses like a sleep without holding the worker, and resumes and asks again once
+the units will have refilled. A granted entry is reused by later attempts, so a
+replayed step never takes units twice. `settleRateLimit` refunds or charges the
+difference between the acquired and the used units, once per acquisition. A
+bucket charged beyond its units goes negative (at most one period's worth) and
+refills from there. The journal shows each entry's `limiter`, `units`, `granted`
+and `settled_units`.
+
+The wire form is `journal_begin` with `kind: "rate_limit"`, `limiter`, optional
+`limit_key`, `units` and `wait_ms`. The reply is `completed` with `{units,
+remaining}`, `retry` with `retry_after_ms` (within `wait_ms`; nothing is recorded),
+or `yield`. Settling is `kind: "rate_limit_settle"` with `acquired_key` and the used
+`units`, and replies `{delta}`.
+
+**Reading limiters.** `Loom.rate_limits/2` (`GET /v1/rate-limits`,
+`client.rateLimits()`) lists every limiter with its `active_keys` and its 100
+busiest buckets (`key`, `available` units, `full_in_ms`); tenant-partitioned
+buckets are listed for the caller's scope only. It requires `:observe_rate_limits`.
+
+Buckets are one storage row per limiter, written under the store's writer lock, so
+concurrent acquisitions never exceed a limit, across nodes sharing a PostgreSQL
+store too. A provider can still reject a call (another client may share the
+account): treat its 429 as a definite failure with `retry_after_ms`.
+
 ## Failure handlers
 
 A definition's `on_failure` is a definition whose run Loom starts when a run of it

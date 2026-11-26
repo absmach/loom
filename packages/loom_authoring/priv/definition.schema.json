@@ -385,6 +385,41 @@
                     "required": [],
                     "type": "object"
                   },
+                  "rate_limits": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "key": {
+                          "items": {
+                            "maxLength": 256,
+                            "type": "string",
+                            "x-max-utf8-bytes": 256
+                          },
+                          "maxItems": 16,
+                          "minItems": 0,
+                          "type": "array"
+                        },
+                        "limiter": {
+                          "maxLength": 256,
+                          "minLength": 1,
+                          "type": "string",
+                          "x-max-utf8-bytes": 256
+                        },
+                        "units": {
+                          "maximum": 1000000000,
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "limiter"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 8,
+                    "minItems": 1,
+                    "type": "array"
+                  },
                   "repair": {
                     "additionalProperties": false,
                     "properties": {
@@ -1810,6 +1845,41 @@
                 },
                 "required": [],
                 "type": "object"
+              },
+              "rate_limits": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": {
+                      "items": {
+                        "maxLength": 256,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      },
+                      "maxItems": 16,
+                      "minItems": 0,
+                      "type": "array"
+                    },
+                    "limiter": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string",
+                      "x-max-utf8-bytes": 256
+                    },
+                    "units": {
+                      "maximum": 1000000000,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "limiter"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 8,
+                "minItems": 1,
+                "type": "array"
               },
               "repair": {
                 "additionalProperties": false,

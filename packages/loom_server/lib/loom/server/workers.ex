@@ -69,6 +69,10 @@ defmodule Loom.Server.Workers do
     "attempts" => :attempts,
     "wait_ms" => :wait_ms,
     "query_id" => :query_id,
+    "limiter" => :limiter,
+    "limit_key" => :limit_key,
+    "units" => :units,
+    "acquired_key" => :acquired_key,
     "error" => :error
   }
   @outcomes %{
@@ -219,7 +223,9 @@ defmodule Loom.Server.Workers do
                 "event" => :event,
                 "continue" => :continue,
                 "token" => :token,
-                "receive" => :receive
+                "receive" => :receive,
+                "rate_limit" => :rate_limit,
+                "rate_limit_settle" => :rate_limit_settle
               },
               kind,
               :invalid

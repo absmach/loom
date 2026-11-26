@@ -50,7 +50,7 @@ trigger_schedule_call(Instance, Context, Command) -> loom_schedule:call(trigger_
 %% current submit authority and operation registry validation remain mandatory.
 submit_scheduled(Registry, Options, Context, Command) ->
     case loom_workflow:boundary(submission, Context, Command) of
-        ok -> case loom_protocol:validate_definition(maps:get(definition, Command), maps:get(operations, Options)) of
+        ok -> case validate_definition(maps:get(definition, Command), Options) of
             {ok, _} -> case authorize_unpaused(Options, Context, Command) of
                 Decision when Decision =:= ok; Decision =:= hold ->
                     start_with(Options, Context, Command, held(Decision, Options, Context, Command,
@@ -119,8 +119,7 @@ submit_call(Instance, Context, Command) ->
 
 admit(Instance, Options, Context, Command) ->
     Definition = maps:get(definition, Command),
-    Registry = maps:get(operations, Options, #{}),
-    case loom_protocol:validate_definition(Definition, Registry) of
+    case validate_definition(Definition, Options) of
         {ok, _} ->
             case authorize_unpaused(Options, Context, Command) of
                 Decision when Decision =:= ok; Decision =:= hold ->
@@ -399,4 +398,15 @@ held(hold, Options, Context, Command, Start) ->
             run -> Start(Project);
             Other -> Other
         end
+    end.
+
+%% The trusted registry, then the instance's rate limiters for declared steps.
+validate_definition(Definition, Options) ->
+    case loom_protocol:validate_definition(Definition, maps:get(operations, Options, #{})) of
+        {ok, _} = Ok ->
+            case loom_rate_limit:check_definition(Definition, Options) of
+                ok -> Ok;
+                Error -> Error
+            end;
+        Error -> Error
     end.

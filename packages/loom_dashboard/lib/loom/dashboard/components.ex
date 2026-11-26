@@ -3095,6 +3095,10 @@ defmodule Loom.Dashboard.Components do
   def event_description(%{type: "operation_usage_checked"}),
     do: "Usage evidence checked without rerunning work"
 
+  def event_description(%{type: "operation_rate_limited", data: %{"limiters" => limiters}})
+      when is_list(limiters),
+      do: "Waiting for shared rate limits to refill: #{Enum.join(limiters, ", ")}"
+
   def event_description(%{type: "operation_capacity_denied"}),
     do: "Operation admission denied: outstanding capacity limit reached"
 

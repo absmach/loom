@@ -229,6 +229,82 @@ defmodule Loom.Journal do
     end
   end
 
+  @doc """
+  Take `units` from the instance's shared rate limiter `limiter` before a call
+  (see "Shared rate limits" in the README). Options: `units:` (default 1), `key:`
+  (a string selecting the limiter's bucket, such as a user or API key; default the
+  shared bucket) and `wait_ms:` (0–60,000, default 10,000): how long to wait in this
+  process for the units. A longer wait ends the attempt like `sleep/3`, and the
+  step resumes and asks again once the units will have refilled.
+
+  Returns `{:ok, %{"units" => units, "remaining" => available}}`. A later attempt
+  of the step gets the recorded grant back without taking units again, so put the
+  call it guards in a journaled `step/5` after it. In-process waits use real time.
+  """
+  def rate_limit(options, key, limiter, opts \\ []) do
+    request = %{
+      action: :begin_entry,
+      key: key,
+      kind: :rate_limit,
+      limiter: limiter,
+      units: Keyword.get(opts, :units, 1),
+      limit_key: Keyword.get(opts, :key, :null),
+      wait_ms: Keyword.get(opts, :wait_ms, 10_000)
+    }
+
+    request = if request.limit_key in [nil, :null], do: Map.delete(request, :limit_key), else: request
+    acquire(options, request, System.monotonic_time(:millisecond) + request.wait_ms)
+  end
+
+  defp acquire(options, request, until) do
+    case Map.get(options, :loom_journal) do
+      journal when is_function(journal, 1) ->
+        case journal.(request) do
+          {:ok, %{state: :completed, result: result}} ->
+            {:ok, result}
+
+          {:ok, %{state: :retry, retry_after_ms: ms}} ->
+            left = until - System.monotonic_time(:millisecond)
+            Process.sleep(min(ms, max(left, 0)))
+            acquire(options, %{request | wait_ms: max(left - ms, 0)}, until)
+
+          {:ok, %{state: :yield}} ->
+            throw({:loom_journal_yield, request.key})
+
+          error ->
+            error
+        end
+
+      _ ->
+        {:error, %{schema_version: 1, code: :journal_not_enabled}}
+    end
+  end
+
+  @doc """
+  Correct the rate-limit acquisition recorded under `acquired_key` by the units
+  actually used (for example a model call's total tokens after estimating them
+  first): the difference is refunded to its bucket or charged, once. Recorded under
+  `key`, so a later attempt does not settle again. Returns `{:ok, %{"delta" => d}}`.
+  """
+  def settle_rate_limit(options, key, acquired_key, used_units) do
+    case Map.get(options, :loom_journal) do
+      journal when is_function(journal, 1) ->
+        case journal.(%{
+               action: :begin_entry,
+               key: key,
+               kind: :rate_limit_settle,
+               acquired_key: acquired_key,
+               units: used_units
+             }) do
+          {:ok, %{state: :completed, result: result}} -> {:ok, result}
+          error -> error
+        end
+
+      _ ->
+        {:error, %{schema_version: 1, code: :journal_not_enabled}}
+    end
+  end
+
   defp pause(options, request, completed) do
     case Map.get(options, :loom_journal) do
       journal when is_function(journal, 1) ->

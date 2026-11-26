@@ -76,6 +76,7 @@ export class Client {
   sendMessage(runId: string, body: { message_id: string; value: Json }): Promise<{ workflow_id: string; message_id: string; sequence: number }>;
   /** Ask the running step's code (ctx.onQuery) for live state; nothing is recorded. */
   query(runId: string, name: string, args?: Json, options?: { timeoutMs?: number }): Promise<Json>;
+  rateLimits(): Promise<{ limiters: RateLimiter[] }>;
   /** Message the key's active run, or start it with this submission (no command_id). */
   messageWithStart(body: {
     key: string; workflow: string; version: string; host_run_id: string; input: Json;
@@ -177,6 +178,14 @@ export class Context {
   emit(channel: string, data: Json): Promise<number>;
   sleep(key: string, durationMs: number): Promise<void>;
   sleepUntil(key: string, until: Date | number): Promise<void>;
+  /** Take units from a shared rate limiter; waits in the worker up to waitMs, then pauses the step. */
+  rateLimit(
+    key: string,
+    limiter: string,
+    options?: { units?: number; limitKey?: string; waitMs?: number },
+  ): Promise<{ units: number; remaining: number }>;
+  /** Refund or charge the difference between acquired and actually used units, once. */
+  settleRateLimit(acquiredKey: string, usedUnits: number, options?: { key?: string }): Promise<{ delta: number }>;
   log(level: "debug" | "info" | "warn" | "error", message: string, fields?: Record<string, Json>): Promise<number>;
   updateMetadata(updates: MetadataUpdate[]): Promise<Record<string, Json>>;
   setMetadata(key: string, value: Json): Promise<Record<string, Json>>;
@@ -193,6 +202,16 @@ export class Context {
   ): Promise<{ received: boolean; event: { id: string; type: string; payload: Json } | null }>;
   spawn(key: string, name: string, input?: Json): Promise<string>;
   join(key: string, spawnKeys: string[]): Promise<Record<string, { status: string; workflow_id: string; output: Json }>>;
+}
+
+export interface RateLimiter {
+  name: string;
+  limit: number;
+  period_ms: number;
+  partition: "instance" | "tenant";
+  max_keys: number;
+  active_keys: number;
+  buckets: { key: string | null; available: number; full_in_ms: number }[];
 }
 
 export class Result {

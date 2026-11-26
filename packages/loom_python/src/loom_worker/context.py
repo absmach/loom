@@ -266,6 +266,44 @@ class Context:
         return self.emit("log", {"level": level, "message": str(message), "fields": fields,
                                  "at_unix_ms": int(time.time() * 1000)})
 
+    def rate_limit(self, key: str, limiter: str, units: int = 1, limit_key: Optional[str] = None,
+                   wait_ms: int = 10_000) -> Dict[str, Any]:
+        """Take ``units`` from the instance's shared rate limiter ``limiter`` before a call.
+
+        ``limit_key`` selects the limiter's bucket (a user, an API key); omitted, the
+        shared one. If the units are not there, this waits in the worker up to
+        ``wait_ms`` (at most 60,000) for them; a longer wait pauses the step without
+        holding this worker (like ``sleep``), and it resumes and asks again once they
+        will have refilled. Returns ``{"units", "remaining"}``. Later attempts get the
+        recorded grant back without taking units again, so journal the guarded call
+        after it.
+        """
+        until = time.monotonic() + wait_ms / 1000
+        while True:
+            wait = max(0, min(60_000, int((until - time.monotonic()) * 1000)))
+            fields: Dict[str, Any] = {"key": key, "kind": "rate_limit", "limiter": limiter,
+                                      "units": units, "wait_ms": wait}
+            if limit_key is not None:
+                fields["limit_key"] = str(limit_key)
+            reply = self._pause(fields)
+            if reply["state"] != "retry":
+                return reply.get("result")
+            if self.cancelled.wait(reply["retry_after_ms"] / 1000):
+                raise LoomError(0, "cancelled")
+
+    def settle_rate_limit(self, acquired_key: str, used_units: int,
+                          key: Optional[str] = None) -> Dict[str, Any]:
+        """Correct the ``rate_limit`` recorded under ``acquired_key`` by the units used.
+
+        The difference is refunded to its bucket or charged, once (for example a model
+        response's total tokens after an estimate). Recorded under ``key`` (default
+        ``"<acquired_key>:settle"``), so a later attempt does not settle again.
+        Returns ``{"delta"}``.
+        """
+        reply = self._begin({"key": key or f"{acquired_key}:settle", "kind": "rate_limit_settle",
+                             "acquired_key": acquired_key, "units": used_units})
+        return reply.get("result")
+
     def sleep(self, key: str, duration_ms: int) -> None:
         """Pause the step for ``duration_ms`` without holding this worker."""
         self._pause({"key": key, "kind": "sleep", "duration_ms": duration_ms})

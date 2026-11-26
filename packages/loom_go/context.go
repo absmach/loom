@@ -221,6 +221,7 @@ type reply struct {
 	IdempotencyKey string          `json:"idempotency_key"`
 	WaitOutcome    string          `json:"wait_outcome"`
 	OnUnresolved   string          `json:"on_unresolved"`
+	RetryAfterMs   int64           `json:"retry_after_ms"`
 }
 
 func (c *Context) begin(fields map[string]any) (*reply, error) {
@@ -385,6 +386,76 @@ func roundTrip[T any](value any) (T, error) {
 		return zero, err
 	}
 	return decode[T](raw)
+}
+
+// RateLimitOptions tune RateLimit. Units defaults to 1 and Wait to 10 seconds
+// (at most a minute); LimitKey selects the limiter's bucket (a user, an API key),
+// and empty means the shared one.
+type RateLimitOptions struct {
+	Units    int
+	LimitKey string
+	Wait     *time.Duration
+}
+
+// RateLimitGrant is what a RateLimit took and what its bucket has left.
+type RateLimitGrant struct {
+	Units     int64 `json:"units"`
+	Remaining int64 `json:"remaining"`
+}
+
+// RateLimit takes units from the instance's shared rate limiter before a call,
+// such as a model request counted in tokens. If the units are not there it waits
+// in the worker up to opts.Wait; a longer wait pauses the step without holding
+// this worker (like Sleep, returning a *Yield), and the step resumes and asks
+// again once they will have refilled. Later attempts get the recorded grant back
+// without taking units again, so journal the guarded call after it.
+func (c *Context) RateLimit(key, limiter string, opts RateLimitOptions) (RateLimitGrant, error) {
+	units := opts.Units
+	if units == 0 {
+		units = 1
+	}
+	wait := 10 * time.Second
+	if opts.Wait != nil {
+		wait = *opts.Wait
+	}
+	until := time.Now().Add(wait)
+	for {
+		left := min(time.Until(until), time.Minute)
+		fields := map[string]any{"key": key, "kind": "rate_limit", "limiter": limiter, "units": units,
+			"wait_ms": max(int64(0), left.Milliseconds())}
+		if opts.LimitKey != "" {
+			fields["limit_key"] = opts.LimitKey
+		}
+		r, err := c.pause(fields)
+		if err != nil {
+			return RateLimitGrant{}, err
+		}
+		if r.State != "retry" {
+			return decode[RateLimitGrant](r.Result)
+		}
+		select {
+		case <-time.After(time.Duration(r.RetryAfterMs) * time.Millisecond):
+		case <-c.ctx.Done():
+			return RateLimitGrant{}, c.ctx.Err()
+		}
+	}
+}
+
+// SettleRateLimit corrects the RateLimit recorded under acquiredKey by the units
+// actually used (for example a response's total tokens after an estimate): the
+// difference is refunded to its bucket or charged, once. It is recorded under
+// acquiredKey + ":settle", so a later attempt does not settle again. It returns
+// the difference.
+func (c *Context) SettleRateLimit(acquiredKey string, usedUnits int) (int64, error) {
+	r, err := c.begin(map[string]any{"key": acquiredKey + ":settle", "kind": "rate_limit_settle",
+		"acquired_key": acquiredKey, "units": usedUnits})
+	if err != nil {
+		return 0, err
+	}
+	out, err := decode[struct {
+		Delta int64 `json:"delta"`
+	}](r.Result)
+	return out.Delta, err
 }
 
 // Sleep pauses the step for d without holding this worker.

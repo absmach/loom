@@ -60,6 +60,7 @@ init_store(Options) ->
                 service_resources => maps:get(service_resources, Options, undefined),
                 telemetry => loom_telemetry:new(maps:get(telemetry, Options, false)),
                 tracing => maps:get(tracing, Options, false),
+                rate_limits => maps:get(rate_limits, Options, #{}),
                 archive => maps:get(archive, Options, undefined),
                 authorization => maps:get(authorization, Options, undefined)})),
             Children = [
@@ -118,7 +119,7 @@ options(Instance) ->
     Options.
 
 validate(Options) when is_map(Options) ->
-    Allowed = [archive, recovery, tracing, remote, id, storage, capacity, notification, project_options, profile, operations, authorization, activity, executor_inventory, service_resources, telemetry, budget_microunits, event_history_limit],
+    Allowed = [archive, recovery, tracing, remote, id, storage, capacity, notification, project_options, profile, operations, authorization, activity, executor_inventory, service_resources, telemetry, budget_microunits, event_history_limit, rate_limits],
     Id = maps:get(id, Options, undefined),
     ValidId = is_binary(Id) andalso byte_size(Id) > 0 andalso byte_size(Id) =< 256
         andalso unicode:characters_to_binary(Id, utf8, utf8) =:= Id,
@@ -130,6 +131,7 @@ validate(Options) when is_map(Options) ->
         andalso (not maps:is_key(event_history_limit, Options) orelse valid_history_limit(maps:get(event_history_limit, Options)))
         andalso is_boolean(maps:get(telemetry, Options, false))
         andalso is_boolean(maps:get(tracing, Options, false))
+        andalso loom_rate_limit:valid(maps:get(rate_limits, Options, #{}))
         andalso valid_authorization(maps:get(archive, Options, undefined))
         andalso valid_authorization(maps:get(recovery, Options, undefined))
         andalso (not maps:is_key(recovery, Options) orelse is_tuple(maps:get(storage,Options)))

@@ -23,6 +23,10 @@ step_descriptor(operation) -> object(#{id => id, kind => {enum, [operation]},
     timeout_ms => {optional, {integer, 1, 86400000}},
     %% Remote worker placement: labels a worker must have, and labels it should.
     placement => {optional, object(#{require => {optional, labels}, prefer => {optional, labels}})},
+    %% Shared rate limits (loom_rate_limit): each attempt takes `units` (default 1)
+    %% from the instance limiter's bucket for `key` (a path into the run input).
+    rate_limits => {optional, {list, object(#{limiter => id, key => {optional, {list, {text, 256}, 0, 16}},
+        units => {optional, {integer, 1, 1000000000}}}), 1, 8}},
     %% Child definitions a journaled operation may start at runtime by name.
     spawn => {optional, object(#{max_children => {integer, 1, 64},
         definitions => {list, object(#{name => id, definition => definition}), 1, 16}})}});

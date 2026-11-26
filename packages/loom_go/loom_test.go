@@ -303,3 +303,28 @@ func TestWhereBuildsAnyOperator(t *testing.T) {
 		t.Fatalf("condition %v", c)
 	}
 }
+
+func TestRateLimitGrantsYieldsAndSettles(t *testing.T) {
+	f, client := setup(t)
+	f.pauses["tokens"] = map[string]any{"state": "completed", "result": map[string]any{"units": 3, "remaining": 7}}
+	f.pauses["more"] = map[string]any{"state": "yield"}
+	f.pauses["tokens:settle"] = map[string]any{"state": "completed", "result": map[string]any{"delta": -2}}
+
+	c := attempt(t, client, "a1")
+	grant, err := c.RateLimit("tokens", "tpm", RateLimitOptions{Units: 3, LimitKey: "u1"})
+	if err != nil || grant != (RateLimitGrant{Units: 3, Remaining: 7}) {
+		t.Fatalf("got %+v, %v", grant, err)
+	}
+	body := f.bodies["journal_begin"]
+	if body["kind"] != "rate_limit" || body["limiter"] != "tpm" || body["limit_key"] != "u1" || body["units"] != float64(3) {
+		t.Fatalf("sent %v", body)
+	}
+	delta, err := c.SettleRateLimit("tokens", 1)
+	if err != nil || delta != -2 || f.bodies["journal_begin"]["acquired_key"] != "tokens" {
+		t.Fatalf("got %v, %v (%v)", delta, err, f.bodies["journal_begin"])
+	}
+	var y *Yield
+	if _, err := c.RateLimit("more", "tpm", RateLimitOptions{}); !errors.As(err, &y) || c.Yielded() != "more" {
+		t.Fatalf("got %v", err)
+	}
+}

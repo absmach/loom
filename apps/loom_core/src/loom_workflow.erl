@@ -280,7 +280,12 @@ snapshot(Project, Options) ->
                 end;
             _ -> Conditioned0
         end,
-        Projected = maps:merge(maps:merge(Conditioned, loom_progress_guard:step_projection(Project, S, Attempts, Store)), project_value(output, Out, OutputBudget)),
+        %% A step whose attempt waits for its shared rate limits says since when.
+        Limited = case maps:find(Id, maps:get(rate_waits, W, #{})) of
+            {ok, RateWait} -> Conditioned#{rate_limited => RateWait};
+            error -> Conditioned
+        end,
+        Projected = maps:merge(maps:merge(Limited, loom_progress_guard:step_projection(Project, S, Attempts, Store)), project_value(output, Out, OutputBudget)),
         case Status of
             waiting_gate ->
                 G = gate(Project, Id, Options),

@@ -126,6 +126,12 @@ class Client:
         return self.post(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/messages",
                          {"message_id": message_id, "value": value})
 
+    def rate_limits(self) -> dict:
+        """The instance's shared rate limiters and their busiest buckets: ``{"limiters":
+        [{"name", "limit", "period_ms", "partition", "max_keys", "active_keys",
+        "buckets": [{"key", "available", "full_in_ms"}]}]}``."""
+        return self.get("/v1/rate-limits")
+
     def query(self, run_id: str, name: str, args: Any = None, timeout_ms: Optional[int] = None) -> Any:
         """Ask the code of the run's running step (``ctx.on_query(name)``); returns the
         answer. Raises ``LoomError`` with ``query_unavailable``, ``unknown_query``,

@@ -429,9 +429,14 @@ defmodule Loom.Server.Router do
   end
 
   defp dispatch(%{method: "GET", path_info: ["v1", resource]} = conn, config, p, _)
-       when resource in ["executors", "resources", "telemetry"] do
+       when resource in ["executors", "resources", "telemetry", "rate-limits"] do
     function =
-      %{"executors" => :executors, "resources" => :resources, "telemetry" => :telemetry}[resource]
+      %{
+        "executors" => :executors,
+        "resources" => :resources,
+        "telemetry" => :telemetry,
+        "rate-limits" => :rate_limits
+      }[resource]
 
     query(conn, :none, fn _ ->
       with :ok <- Access.check(p, function),

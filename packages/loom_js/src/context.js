@@ -278,6 +278,43 @@ export class Context {
     return this.emit("log", { level, message: String(message), fields, at_unix_ms: Date.now() });
   }
 
+  /**
+   * Take `units` (default 1) from the instance's shared rate limiter `limiter`
+   * before a call, such as a model request counted in tokens. `limitKey` selects
+   * the limiter's bucket (a user, an API key); omitted, the shared one. If the
+   * units are not there, this waits in the worker up to `waitMs` (default 10,000,
+   * at most 60,000) for them; a longer wait pauses the step without holding this
+   * worker (like sleep), and it resumes and asks again once they will have
+   * refilled. Resolves { units, remaining }. Later attempts get the recorded grant
+   * back without taking units again, so journal the guarded call after it.
+   */
+  async rateLimit(key, limiter, { units = 1, limitKey, waitMs = 10_000 } = {}) {
+    const until = Date.now() + waitMs;
+    for (;;) {
+      const wait = Math.max(0, Math.min(60_000, until - Date.now()));
+      const fields = { key, kind: "rate_limit", limiter, units, wait_ms: wait };
+      if (limitKey !== undefined && limitKey !== null) fields.limit_key = String(limitKey);
+      const reply = await this.#pause(fields);
+      if (reply.state !== "retry") return reply.result;
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, reply.retry_after_ms);
+        this.signal.addEventListener("abort", () => { clearTimeout(timer); reject(this.signal.reason); }, { once: true });
+      });
+    }
+  }
+
+  /**
+   * Correct the rateLimit recorded under `acquiredKey` by the units actually used
+   * (for example a model response's total tokens after an estimate): the
+   * difference is refunded to its bucket or charged, once. Recorded under `key`
+   * (default `${acquiredKey}:settle`), so a later attempt does not settle again.
+   * Resolves { delta }.
+   */
+  async settleRateLimit(acquiredKey, usedUnits, { key = `${acquiredKey}:settle` } = {}) {
+    const reply = await this.#begin({ key, kind: "rate_limit_settle", acquired_key: acquiredKey, units: usedUnits });
+    return reply.result;
+  }
+
   /** Pause the step for `durationMs` without holding this worker. */
   async sleep(key, durationMs) {
     await this.#pause({ key, kind: "sleep", duration_ms: durationMs });

@@ -50,6 +50,9 @@ defmodule Loom.Client do
 
   def worker_build(client), do: request(client, :get, "/v1/admin/worker-build")
 
+  @doc "Shared rate limiters and their busiest buckets (see `Loom.rate_limits/2`)."
+  def rate_limits(client), do: request(client, :get, "/v1/rate-limits")
+
   def set_worker_build(client, command),
     do: request(client, :post, "/v1/admin/worker-build", command)
 

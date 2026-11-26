@@ -42,17 +42,21 @@ handle_info(_, S) -> {noreply, S}.
 idle(Instance) ->
     try
         Store = loom_services:store(loom_instance:options(Instance)),
-        Active = [P#project.id || P <- loom_store:list_by(Store, projects, fun(P) -> P#project.status =:= active end)],
+        Active = loom_store:list_by(Store, projects, fun(P) -> P#project.status =:= active end),
         Active =/= []
             andalso loom_store:list_by(Store, executions, fun(E) -> lists:member(E#execution.status, [queued, running]) end) =:= []
-            andalso lists:all(fun(Id) -> timed(loom_store:workflow_records(Store, tasks, Id)) end, Active)
+            andalso lists:all(fun(P) -> timed(P, loom_store:workflow_records(Store, tasks, P#project.id)) end, Active)
     catch _:_ -> false
     end.
 
-%% A run waiting on time alone: some step sleeps or backs off, and none is ready,
-%% running or waiting on anything else.
-timed(Tasks) ->
-    Statuses = [T#task.status || T <- Tasks],
-    lists:any(fun(S) -> S =:= sleeping orelse S =:= retry_waiting end, Statuses)
+%% A run waiting on time alone: some step sleeps, backs off or waits for its rate
+%% limits to refill, and none is ready, running or waiting on anything else.
+timed(P, Tasks) ->
+    Throttled = maps:get(rate_waits, loom_workflow:metadata(P), #{}),
+    Statuses = [case T#task.status =:= ready andalso maps:is_key(T#task.id, Throttled) of
+        true -> rate_waiting;
+        false -> T#task.status
+    end || T <- Tasks],
+    lists:any(fun(S) -> lists:member(S, [sleeping, retry_waiting, rate_waiting]) end, Statuses)
         andalso not lists:any(fun(S) -> lists:member(S, [ready, running, waiting_signal, waiting_gate,
             waiting_children, waiting_child, queued]) end, Statuses).

@@ -205,6 +205,8 @@ def generate():
                  ["mode", "max_held", "max_hold_ms", "release_per_second"]), role="operator")
     for name in ["executors", "resources", "telemetry"]:
         add(name, "get", "/v1/" + name, role="operator" if name == "telemetry" else None)
+    # Shared rate limiters and their busiest buckets (native observe_rate_limits).
+    add("rate_limits", "get", "/v1/rate-limits")
     add("measurements", "get", run + "/measurements", {"metrics": array(METRIC, 1, 16), "attempt_scan_limit": integer(1, 10000), "include_contributors": BOOL, "contributor_cursor": string(1024), "contributor_limit": integer(1, 100)}, ["metrics"])
     report = obj({**REV, "reason": string(512), "measurements": MEASUREMENTS, "attribution": ATTRIBUTION}, ["measurements", "attribution"])
     report["anyOf"] = [{"required": ["measurements"]}, {"required": ["attribution"]}]
@@ -360,10 +362,17 @@ def generate():
         paths["/v1/worker/" + action]["post"]["x-client-module"] = "Loom.Client.Worker"
     effects = enum("read_only", "billable", "idempotent_mutation", "uncertain_mutation")
     add("worker_journal_begin", "post", "/v1/worker/journal_begin",
-        body=obj({**worker_identity, "key": ID, "kind": enum("call", "sleep", "wait", "spawn", "join", "respond"), "effect": effects,
-                  "input": JSON_VALUE, "duration_ms": integer(1, 604800000), "signal_name": ID,
-                  "timeout_ms": integer(1, 604800000), "child": ID, "keys": array(ID, 1, 64)},
-                 ["kind", "effect", "input", "duration_ms", "signal_name", "timeout_ms", "child", "keys"]), role="worker")
+        body=obj({**worker_identity, "key": ID,
+                  "kind": enum("call", "sleep", "wait", "spawn", "join", "respond", "event", "continue", "token",
+                               "receive", "rate_limit", "rate_limit_settle"), "effect": effects,
+                  "input": JSON_VALUE, "duration_ms": integer(1, 604800000), "until_unix_ms": integer(),
+                  "signal_name": ID, "timeout_ms": integer(0, 604800000), "child": ID, "keys": array(ID, 1, 64),
+                  "event_type": string(200, 1), "filter": {"type": "array", "maxItems": 8},
+                  # rate_limit: units from a shared limiter; rate_limit_settle: correct by actual units.
+                  "limiter": string(128, 1), "limit_key": ID, "units": integer(0, 1000000000),
+                  "wait_ms": integer(0, 60000), "acquired_key": ID},
+                 ["kind", "effect", "input", "duration_ms", "until_unix_ms", "signal_name", "timeout_ms", "child",
+                  "keys", "event_type", "filter", "limiter", "limit_key", "units", "wait_ms", "acquired_key"]), role="worker")
     paths["/v1/worker/journal_begin"]["post"]["x-client-module"] = "Loom.Client.Worker"
     add("worker_journal_commit", "post", "/v1/worker/journal_commit",
         body=obj({**worker_identity, "key": ID, "outcome": enum("completed", "failed", "uncertain"), "result": JSON_VALUE,

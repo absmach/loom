@@ -137,6 +137,23 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(Context(logs, IDENTITY, {}).log("info", "planned", steps=3), 7)
         self.assertEqual((logs.calls[0][1]["channel"], logs.calls[0][1]["data"]["fields"]), ("log", {"steps": 3}))
 
+    def test_rate_limit_retries_in_the_worker_then_yields_and_settles(self):
+        client = FakeClient([{"state": "retry", "retry_after_ms": 5},
+                             {"state": "completed", "result": {"units": 3, "remaining": 7}},
+                             {"state": "yield"}])
+        ctx = Context(client, IDENTITY, {})
+        self.assertEqual(ctx.rate_limit("tokens", "tpm", units=3, limit_key="u1", wait_ms=1000),
+                         {"units": 3, "remaining": 7})
+        first = client.calls[0][1]
+        self.assertEqual({**first, "wait_ms": 0}, {**IDENTITY, "key": "tokens", "kind": "rate_limit",
+                                                   "limiter": "tpm", "units": 3, "limit_key": "u1", "wait_ms": 0})
+        with self.assertRaises(Yield):
+            ctx.rate_limit("more", "tpm", wait_ms=0)
+        settle = FakeClient([{"state": "completed", "result": {"delta": -2}}])
+        self.assertEqual(Context(settle, IDENTITY, {}).settle_rate_limit("tokens", 1), {"delta": -2})
+        self.assertEqual(settle.calls[0][1], {**IDENTITY, "key": "tokens:settle", "kind": "rate_limit_settle",
+                                              "acquired_key": "tokens", "units": 1})
+
     def test_receive_returns_a_message_or_none(self):
         message = {"message_id": "a", "sequence": 1, "value": "hi", "sent_at_unix_ms": 5}
         client = FakeClient([{"state": "completed", "result": message}, {"state": "completed", "result": None}])

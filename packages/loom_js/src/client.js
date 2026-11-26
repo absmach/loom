@@ -158,6 +158,15 @@ export class Client {
   }
 
   /**
+   * The instance's shared rate limiters and their busiest buckets: { limiters:
+   * [{ name, limit, period_ms, partition, max_keys, active_keys, buckets: [{ key,
+   * available, full_in_ms }] }] }.
+   */
+  rateLimits() {
+    return this.get("/v1/rate-limits");
+  }
+
+  /**
    * Run a finished run again from one step: { command_id, step_id, host_run_id?, journal? }.
    * That step and every step after it run again; the others keep their results, and
    * with journal "reuse" (the default) unchanged recorded calls are reused.

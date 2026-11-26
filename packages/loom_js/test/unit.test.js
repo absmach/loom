@@ -307,6 +307,24 @@ test("sleepUntil records the absolute time and log writes to the log channel", a
   assert.deepEqual([path, body.channel, body.data.level, body.data.message, body.data.fields], ["/v1/worker/stream_emit", "log", "info", "planned", { steps: 3 }]);
 });
 
+test("rateLimit waits in the worker for a short retry, yields for a long one and settles", async () => {
+  const client = new FakeClient([
+    { state: "retry", retry_after_ms: 5 },
+    { state: "completed", result: { units: 3, remaining: 7 } },
+    { state: "yield" },
+  ]);
+  const ctx = new Context(client, IDENTITY, {});
+  assert.deepEqual(await ctx.rateLimit("tokens", "tpm", { units: 3, limitKey: "u1", waitMs: 1000 }), { units: 3, remaining: 7 });
+  const [first, second] = client.calls.map(([, body]) => body);
+  assert.deepEqual({ ...first, wait_ms: 0 }, { ...IDENTITY, key: "tokens", kind: "rate_limit", limiter: "tpm", units: 3, limit_key: "u1", wait_ms: 0 });
+  assert.ok(second.wait_ms <= first.wait_ms);
+  await assert.rejects(ctx.rateLimit("more", "tpm", { waitMs: 0 }), isYield);
+  assert.equal(ctx.yielded, "more");
+  const settle = new FakeClient([{ state: "completed", result: { delta: -2 } }]);
+  assert.deepEqual(await new Context(settle, IDENTITY, {}).settleRateLimit("tokens", 1), { delta: -2 });
+  assert.deepEqual(settle.calls[0][1], { ...IDENTITY, key: "tokens:settle", kind: "rate_limit_settle", acquired_key: "tokens", units: 1 });
+});
+
 test("receive returns a queued message, null when none, and yields to wait", async () => {
   const message = { message_id: "a", sequence: 1, value: "hi", sent_at_unix_ms: 5 };
   const client = new FakeClient([{ state: "completed", result: message }, { state: "completed", result: null }, { state: "yield" }]);

@@ -5,7 +5,8 @@
 -behaviour(gen_server).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([start_link/3, status/1, cancel/4, init/1, handle_call/3, handle_cast/2, handle_info/2]).
--record(state, {project_sup, project, coordinator, options, pending = #{}, workers = #{}}).
+%% `throttled`: steps waiting for their rate limits, with the retry timer.
+-record(state, {project_sup, project, coordinator, options, pending = #{}, workers = #{}, throttled = #{}}).
 start_link(Sup, P, O) -> gen_server:start_link(?MODULE, {Sup, P, O}, [{hibernate_after, 1000}]).
 status(P) -> gen_server:call(P, status).
 cancel(P, Id, Actor, Reason) -> gen_server:call(P, {cancel, Id, Actor, Reason}).
@@ -22,6 +23,7 @@ handle_info(bootstrap, S) ->
     maps:foreach(fun(Id, ready) -> self() ! {task_status, Id, ready}; (_, _) -> ok end, Statuses),
     {noreply, attach(S#state{coordinator = Owner})};
 handle_info({task_status, Id, ready}, S) -> {noreply, request(Id, S)};
+handle_info({rate_retry, Id}, S) -> {noreply, request(Id, S#state{throttled = maps:remove(Id, S#state.throttled)})};
 handle_info({capacity_granted, Ref, Id}, S) ->
     case maps:get(Id, S#state.pending, undefined) of
         #{ref := Ref} = Entry -> {noreply, dispatch(Id, Entry, S)};
@@ -39,7 +41,7 @@ handle_info({'DOWN', _, process, Pid, Reason}, S) -> {noreply, completed(Pid, {e
 handle_info({step_timeout, Pid}, S) -> {noreply, timed_out(Pid, S)};
 handle_info(_, S) -> {noreply, S}.
 request(Id, S) ->
-    Busy = maps:is_key(Id, S#state.pending) orelse lists:any(fun(E) -> maps:get(task_id, E) =:= Id end, maps:values(S#state.workers)),
+    Busy = maps:is_key(Id, S#state.pending) orelse maps:is_key(Id, S#state.throttled) orelse lists:any(fun(E) -> maps:get(task_id, E) =:= Id end, maps:values(S#state.workers)),
     case active(S) andalso not Busy of
         false -> S;
         true ->
@@ -59,6 +61,9 @@ request(Id, S) ->
                         {repair_blocked, Decision} -> gen_statem:call(Pid, {repair_decision, Decision, null}), S;
                         {repair_satisfied, Decision, Output} -> gen_statem:call(Pid, {repair_decision, Decision, Output}), S;
                         {limit, Reason} -> gen_statem:call(Pid, {operation_limit_reached, Reason}), S;
+                        %% Its rate limits have no room yet: ask again once they refill.
+                        {rate_limited, At} ->
+                            S#state{throttled = (S#state.throttled)#{Id => loom_clock:send_at(At, self(), {rate_retry, Id})}};
                         {denied, EId} ->
                             settle(#{execution_id => EId, task_pid => Pid}, denied, #{}, operation_denied, S), S;
                         inactive -> S
@@ -86,7 +91,12 @@ enqueue(T, Plan, S) ->
                     {error, Reason} -> {limit, Reason};
                     {ok, Number} ->
                         case loom_progress_guard:admit(P, T, store(S), Plan) of
-                            {ok, Repair} -> enqueue_admitted(P, T, Number, Repair, S);
+                            {ok, Repair} ->
+                                case loom_rate_limit:admit(S#state.options, P, T, store(S)) of
+                                    ok -> enqueue_admitted(rate_admitted(P, T), T, Number, Repair, S);
+                                    {wait, At, Names} -> rate_wait(P, T, At, Names, S);
+                                    {error, _} -> {limit, rate_limiter_not_configured}
+                                end;
                             Other -> Other
                         end
                 end;
@@ -120,6 +130,31 @@ enqueue_admitted(P, T, Number, Repair, S) ->
     loom_workflow:save(AdmissionP, maps:get(statuses, W), S#state.options, Event,
         #{<<"task_id">> => T#task.id, <<"attempt_id">> => EId}, [{executions, AdmissionE}]),
     case Granted of true -> {ok, EId}; false -> {denied, EId} end.
+%% The first time a step waits for its rate limits, the run records since when
+%% and for which limiters (one event, not one per retry).
+rate_wait(P, T, At, Names, S) ->
+    W = loom_workflow:metadata(P),
+    Waits = maps:get(rate_waits, W, #{}),
+    case maps:is_key(T#task.id, Waits) of
+        true -> ok;
+        false ->
+            Wait = #{since_unix_ms => loom_clock:now_ms(), limiters => Names},
+            Next = P#project{planning_context = #{workflow => W#{rate_waits => Waits#{T#task.id => Wait}}}},
+            loom_workflow:save(Next, maps:get(statuses, W), S#state.options, operation_rate_limited,
+                #{<<"task_id">> => T#task.id, <<"limiters">> => Names})
+    end,
+    {rate_limited, At}.
+rate_admitted(P, T) ->
+    W = loom_workflow:metadata(P),
+    case maps:get(rate_waits, W, #{}) of
+        #{} = Waits when is_map_key(T#task.id, Waits) ->
+            Rest = maps:remove(T#task.id, Waits),
+            P#project{planning_context = #{workflow => case map_size(Rest) of
+                0 -> maps:remove(rate_waits, W);
+                _ -> W#{rate_waits => Rest}
+            end}};
+        _ -> P
+    end.
 %% Remote claims order by the run's submission priority; normal is implied.
 priority(#task{priority = normal}, Result) -> Result;
 priority(#task{priority = Priority}, Result) -> Result#{priority => Priority}.

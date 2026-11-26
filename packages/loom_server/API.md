@@ -685,6 +685,18 @@ A journaled step waits for an event with `journal_begin` `kind: "event"`,
 the reply is `yield`, and the resumed attempt's begin returns the event as `result`
 or `wait_outcome: "timed_out"`.
 
+`journal_begin` with `kind: "rate_limit"`, `limiter`, optional `limit_key`, `units`
+(default 1) and `wait_ms` (0–60,000) takes units from a [shared rate
+limiter](../../docs/execution-primitives.md#shared-rate-limits). The reply is
+`completed` with `result: {units, remaining}` (later attempts get the same grant),
+`retry` with `retry_after_ms` when the units will be there within `wait_ms`
+(nothing is recorded; ask again after that long), or `yield`, after which the step
+resumes and asks again once they will have refilled. `kind: "rate_limit_settle"`
+with `acquired_key` and the `units` actually used refunds or charges the difference
+once and replies `result: {delta}`. Errors are `rate_limiter_not_configured`,
+`rate_limit_units_exceed_limit`, `rate_limit_not_acquired` and
+`rate_limit_already_settled`.
+
 ### Push attempt tokens
 
 A server with [push endpoints](README.md#push-endpoints) sends each invocation an
@@ -748,6 +760,7 @@ the response as `input`; returns `state` `new`, `completed` or `failed` (with `r
 | POST `/v1/worker/stream_emit` | Claimed, started identity, `channel` (1–64 bytes), optional JSON `data` (≤16 KiB); returns the entry's `sequence` | `worker_stream` |
 | GET `/v1/runs/{id}/stream` | Entries after `after` (default 0), `limit` 1–500, optional `wait_ms` 0–25000 long poll; returns `entries`, `next_after`, `workflow_status`, `complete`. With `Accept: text/event-stream`, one SSE page: each entry's `id` is its sequence and `event` its channel, then an `event: loom_stream_page` frame | `read` |
 | GET `/v1/workers` | Exact-scope ephemeral inventory | `observe_workers`, per-row `observe_worker` |
+| GET `/v1/rate-limits` | Shared rate limiters: `name`, `limit`, `period_ms`, `partition`, `max_keys`, `active_keys` and up to 100 busiest `buckets` (`key`, `available`, `full_in_ms`; tenant-partitioned ones for the caller's scope only). Application and operator credentials | `observe_rate_limits` |
 | POST `/v1/worker/reserve_usage` | Stable-call cost/token reservation | `reserve_usage` and execution permissions |
 | POST `/v1/worker/capture_usage` | Immutable provider receipt capture | `capture_usage` |
 | POST `/v1/worker/usage_status` | Original attempt's call receipt | `usage_status` |
