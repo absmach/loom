@@ -23,13 +23,14 @@ status(Server) -> gen_server:call(loom_services:resolve(Server), status).
 deliver_due(Server) -> gen_server:call(loom_services:resolve(Server), deliver_due, 60000).
 
 init(Options) ->
-    State = #{options => Options, delivered => 0, failed => 0, retried => 0, timer => undefined},
+    State = #{options => Options, delivered => 0, failed => 0, retried => 0, timer => undefined,
+        stall_checked => 0},
     {ok, schedule(0, State)}.
 
 handle_call(status, _, State) ->
     {reply, maps:with([delivered, failed, retried], State), State};
 handle_call(deliver_due, _, State) ->
-    {Count, Next} = run(State),
+    {Count, Next} = run(stalls(State)),
     {reply, Count, Next};
 handle_call(_, _, State) -> {reply, {error, unknown_call}, State}.
 
@@ -37,7 +38,7 @@ handle_cast(nudge, State) -> {noreply, schedule(0, State)};
 handle_cast(_, State) -> {noreply, State}.
 
 handle_info(poll, State) ->
-    {_, Next} = run(State#{timer => undefined}),
+    {_, Next} = run(stalls(State#{timer => undefined})),
     {noreply, schedule(poll_ms(Next), Next)};
 handle_info(_, State) -> {noreply, State}.
 
@@ -45,6 +46,18 @@ handle_info(_, State) -> {noreply, State}.
 schedule(Delay, State = #{timer := Timer}) ->
     case Timer of undefined -> ok; _ -> erlang:cancel_timer(Timer) end,
     State#{timer => erlang:send_after(Delay, self(), poll)}.
+
+%% Stalled runs (loom_stall) are checked every `check_ms` when run_stalled is wanted.
+stalls(State = #{options := #{stalled := Stalled, types := Types} = Options, stall_checked := Last}) ->
+    Now = loom_clock:now_ms(),
+    case lists:member(run_stalled, Types) andalso Now - Last >= maps:get(check_ms, Stalled, 60000) of
+        true ->
+            %% A failed check is retried at the next interval; delivery goes on.
+            _ = try loom_stall:check(Options) catch _:_ -> 0 end,
+            State#{stall_checked => Now};
+        false -> State
+    end;
+stalls(State) -> State.
 
 run(State) ->
     Options = maps:get(options, State),

@@ -120,7 +120,8 @@ save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
     end,
     SignalTimed = loom_signal:advance(AttentionTimed, Statuses, maps:get(definition, W), Now),
     WaitTimed = loom_approval_timing:advance(Previous, SignalTimed, Statuses, Now, Revision),
-    DependencyTimed = loom_wait_timing:advance(Previous, WaitTimed, Statuses, Now, Revision, dependency),
+    DependencyTimed = loom_stall:signal_since(Previous,
+        loom_wait_timing:advance(Previous, WaitTimed, Statuses, Now, Revision, dependency), Statuses, Now, Revision),
     Linked = lists:foldl(fun
         ({executions, #execution{status = queued, task_id = Task, id = Attempt}}, Acc) ->
             case maps:get(Task, Statuses, undefined) of

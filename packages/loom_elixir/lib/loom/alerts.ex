@@ -53,7 +53,7 @@ defmodule Loom.Alerts do
   @behaviour Loom.Notifier
   require Logger
 
-  @types ~w(run_failed run_suspended run_completed run_cancelled run_rejected approval_needed budget_blocked)a
+  @types ~w(run_failed run_suspended run_completed run_cancelled run_rejected approval_needed budget_blocked run_stalled)a
   @pagerduty "https://events.pagerduty.com/v2/enqueue"
 
   @doc """
@@ -87,7 +87,7 @@ defmodule Loom.Alerts do
 
     # Channels are delivered in parallel, so one call takes about one request.
     options
-    |> Map.take([:max_attempts, :retry_delay_ms, :poll_ms])
+    |> Map.take([:max_attempts, :retry_delay_ms, :poll_ms, :stalled])
     |> Map.merge(%{
       types: types,
       adapter: __MODULE__,
@@ -242,8 +242,30 @@ defmodule Loom.Alerts do
       :run_rejected -> "Run rejected: #{run}"
       :approval_needed -> "Approval needed: #{run}"
       :budget_blocked -> "Budget blocked: #{run}"
+      :run_stalled -> "Run stalled, #{stall_text(p)}: #{run}"
     end
   end
+
+  defp stall_text(%{stall: %{reason: reason, since_unix_ms: since}} = p) do
+    waited = duration(p.at_unix_ms - since)
+
+    case reason do
+      :approval -> "waiting #{waited} for approval"
+      :signal -> "waiting #{waited} for a signal or message"
+      :run -> "active for #{waited}"
+    end
+  end
+
+  defp stall_text(_), do: "no progress"
+
+  defp duration(ms) when ms >= 86_400_000,
+    do: "#{div(ms, 86_400_000)}d #{div(rem(ms, 86_400_000), 3_600_000)}h"
+
+  defp duration(ms) when ms >= 3_600_000,
+    do: "#{div(ms, 3_600_000)}h #{div(rem(ms, 3_600_000), 60_000)}m"
+
+  defp duration(ms) when ms >= 60_000, do: "#{div(ms, 60_000)}m"
+  defp duration(ms), do: "#{div(max(ms, 0), 1000)}s"
 
   @doc false
   def lines(p, options) do

@@ -164,7 +164,8 @@ valid_budget(infinity) -> true;
 valid_budget(B) -> is_number(B) andalso B >= 0.
 valid_notification(N) when is_map(N) ->
     lists:all(fun(K) -> lists:member(K, [adapter, adapter_options, types, max_attempts,
-            retry_delay_ms, timeout_ms, poll_ms]) end, maps:keys(N))
+            retry_delay_ms, timeout_ms, poll_ms, stalled]) end, maps:keys(N))
+        andalso (not maps:is_key(stalled, N) orelse loom_stall:valid(maps:get(stalled, N)))
         andalso is_atom(maps:get(adapter, N, loom_notification_adapter_log))
         andalso is_map(maps:get(adapter_options, N, #{}))
         andalso is_list(maps:get(types, N, [])) andalso length(maps:get(types, N, [])) =< 16

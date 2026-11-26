@@ -6,7 +6,16 @@ defmodule Loom.Notifier do
   `Loom.Alerts` adapter. Otherwise configure an instance with
   `notification: %{types: [...], adapter: MyApp.Notifier, adapter_options: %{}}`.
   Types are `:run_failed`, `:run_suspended`, `:run_completed`, `:run_cancelled`,
-  `:run_rejected`, `:approval_needed` and `:budget_blocked`. Each notification is
+  `:run_rejected`, `:approval_needed`, `:budget_blocked` and `:run_stalled`.
+
+  `:run_stalled` needs thresholds, `stalled: %{approval_ms: ..., signal_ms: ...,
+  run_ms: ..., check_ms: ...}` (each at least 1,000; give at least one): a gate
+  waiting for approval longer than `approval_ms`, a step waiting for a signal or
+  message longer than `signal_ms`, or a run active longer than `run_ms`. Active
+  runs are checked every `check_ms` (default 60,000); each occurrence is notified
+  once (per gate wait, per signal wait, once per run for `run_ms`), and the package
+  adds `stall: %{reason: :approval | :signal | :run, since_unix_ms:, threshold_ms:}`.
+  A run that resumes and stalls again notifies again. Each notification is
   recorded in the same commit as the workflow transition that caused it, then
   delivered at least once by the instance's delivery owner.
 
