@@ -30,7 +30,8 @@ if agents is not None:
     )
 
     from loom_worker.context import Context
-    from loom_worker.openai_agents import JournaledMCPServer, JournaledModelProvider, journaled_tools
+    from loom_worker.openai_agents import (JournaledMCPServer, JournaledModelProvider, RateLimit,
+                                           estimate_tokens, journaled_tools, total_tokens)
 
 IDENTITY = {"workflow_id": "w", "attempt_id": "a", "claim_id": "c"}
 
@@ -44,9 +45,20 @@ class Journal:
 
     def __init__(self):
         self.entries = {}
+        self.taken = []
 
     def post(self, path, body):
         key = body["key"]
+        # Rate-limit grants and settlements are entries recorded once.
+        if body.get("kind") in ("rate_limit", "rate_limit_settle"):
+            if key not in self.entries:
+                if body["kind"] == "rate_limit":
+                    result = {"units": body["units"], "remaining": 100}
+                else:
+                    result = {"delta": body["units"] - self.entries[body["acquired_key"]]["result"]["units"]}
+                self.taken.append((key, body["units"]))
+                self.entries[key] = {"input": None, "outcome": "completed", "result": result}
+            return {"state": "completed", "result": self.entries[key]["result"]}
         if path.endswith("journal_begin"):
             entry = self.entries.get(key)
             if entry is not None:
@@ -164,6 +176,25 @@ class OpenAIAgentsTest(unittest.TestCase):
         result = Runner.run_sync(self.agent(second), "1+2?", run_config=self.config(second, Scripted([])))
         self.assertEqual((result.final_output, self.added), ("3", 1))
         self.assertEqual(result.context_wrapper.usage.total_tokens, 14)
+
+    def test_model_calls_take_rate_limits_and_settle_tokens_once(self):
+        limits = [RateLimit("rpm"), RateLimit("tpm", units=500, limit_key="acct", settle="tokens")]
+
+        def run(ctx, model):
+            config = RunConfig(model_provider=JournaledModelProvider(ctx, Provider(model), rate_limits=limits),
+                               tracing_disabled=True)
+            return Runner.run_sync(self.agent(ctx), "1+2?", run_config=config).final_output
+
+        first = Context(self.journal, IDENTITY, {})
+        self.assertEqual(run(first, Scripted([call("add", {"a": 1, "b": 2}, "call_1"), say("3")])), "3")
+        self.assertEqual(self.journal.taken, [
+            ("model/0/rate/rpm", 1), ("model/0/rate/tpm", 500), ("model/0/rate/tpm:settle", 7),
+            ("model/1/rate/rpm", 1), ("model/1/rate/tpm", 500), ("model/1/rate/tpm:settle", 7)])
+        second = Context(self.journal, IDENTITY, {})
+        self.assertEqual(run(second, Scripted([])), "3")
+        self.assertEqual(len(self.journal.taken), 6)
+        self.assertEqual(estimate_tokens({"instructions": "a" * 8, "input": "", "max_tokens": 10}), 14)
+        self.assertEqual((total_tokens({"input_tokens": 3, "output_tokens": 2}), total_tokens(None)), (5, None))
 
     def test_changed_input_is_divergence_not_reuse(self):
         first = Context(self.journal, IDENTITY, {})

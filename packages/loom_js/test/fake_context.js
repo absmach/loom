@@ -10,6 +10,25 @@ export class FakeContext {
     this.journal = journal;
     this.signal = new AbortController().signal;
     this.calls = [];
+    this.taken = [];
+  }
+  // Rate-limit grants and settlements are journal entries too: recorded once.
+  async rateLimit(key, limiter, { units = 1, limitKey } = {}) {
+    const entry = this.journal.entries.get(key);
+    if (entry) return entry.result;
+    this.taken.push({ key, limiter, units, limitKey });
+    const result = { units, remaining: 100 - units };
+    this.journal.entries.set(key, { state: "completed", result });
+    return result;
+  }
+  async settleRateLimit(acquiredKey, used) {
+    const key = `${acquiredKey}:settle`;
+    const entry = this.journal.entries.get(key);
+    if (entry) return entry.result;
+    this.taken.push({ key, settled: used });
+    const result = { delta: used - this.journal.entries.get(acquiredKey).result.units };
+    this.journal.entries.set(key, { state: "completed", result });
+    return result;
   }
   async step(key, effect, fn, { input } = {}) {
     this.calls.push({ key, effect, input });

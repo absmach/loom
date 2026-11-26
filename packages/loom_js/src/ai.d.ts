@@ -11,7 +11,27 @@ export interface JournalModelOptions {
   key?: (n: number, params: unknown) => string;
   /** Keep raw request/response bodies in the record (default false). */
   keepRaw?: boolean;
+  /** Shared rate limits each call takes units from first (see ctx.rateLimit). */
+  rateLimit?: ModelRateLimit | ModelRateLimit[];
 }
+
+export interface ModelRateLimit {
+  limiter: string;
+  /** Units to take before the call (default 1), or a function of the call params, such as estimateTokens. */
+  units?: number | ((params: any) => number | Promise<number>);
+  /** The limiter's bucket, such as a user or API key. */
+  limitKey?: string | ((params: any) => string | Promise<string>);
+  /** How long the worker waits for units before pausing the step (default 10,000 ms). */
+  waitMs?: number;
+  /** Correct the take afterwards: "tokens" uses the response's total tokens. */
+  settle?: "tokens" | ((result: any) => number | null | Promise<number | null>);
+}
+
+/** Total tokens of an AI SDK usage object, or null when none was reported. */
+export function totalTokens(usage: any): number | null;
+
+/** About four characters per prompt token plus maxOutputTokens (or defaultOutput, 1024). */
+export function estimateTokens(params: any, options?: { defaultOutput?: number }): number;
 
 interface ModelLike {
   readonly specificationVersion: string;

@@ -32,6 +32,12 @@ export function uncertainToolResult(error) {
  *   prefix     Key prefix (default "model"); calls are keyed `${prefix}/${n}` in call order.
  *   key        (n, params) => key, to name calls yourself.
  *   keepRaw    Keep raw request/response bodies in the record (default false).
+ *   rateLimit  One or a list of shared rate limits each call takes units from first:
+ *              { limiter, units, limitKey, waitMs, settle }. `units` is a number or
+ *              (params) => number (estimateTokens for a tokens limiter); `settle`
+ *              "tokens" corrects the take by the response's total tokens, or
+ *              (result) => units. Units are journaled with the call, so a replay
+ *              takes none (see ctx.rateLimit).
  */
 export function journaledModel(ctx, model, options = {}) {
   const middleware = journalMiddleware(ctx, options);
@@ -52,7 +58,28 @@ export function journaledModel(ctx, model, options = {}) {
 }
 
 /** The same journaling as a middleware for `wrapLanguageModel({ model, middleware })`. */
-export function journalMiddleware(ctx, { effect = "billable", prefix = "model", key, keepRaw = false, specificationVersion = "v4" } = {}) {
+export function journalMiddleware(ctx, { effect = "billable", prefix = "model", key, keepRaw = false, rateLimit, specificationVersion = "v4" } = {}) {
+  const limits = rateLimit ? [rateLimit].flat() : [];
+  const rateKey = (k, limit) => `${k}/rate/${limit.limiter}`;
+  // Take every limit's units before the call (a long wait pauses the step).
+  const acquire = async (k, params) => {
+    for (const limit of limits) {
+      const units = typeof limit.units === "function" ? await limit.units(params) : limit.units ?? 1;
+      const limitKey = typeof limit.limitKey === "function" ? await limit.limitKey(params) : limit.limitKey;
+      await ctx.rateLimit(rateKey(k, limit), limit.limiter, {
+        units: Math.max(1, Math.ceil(units)), limitKey, ...(limit.waitMs === undefined ? {} : { waitMs: limit.waitMs }),
+      });
+    }
+  };
+  // Then correct each take by what the call used; recorded, so replays settle nothing new.
+  const settle = async (k, result) => {
+    for (const limit of limits) {
+      if (!limit.settle) continue;
+      const used = limit.settle === "tokens" ? totalTokens(result?.usage) : await limit.settle(result);
+      if (typeof used === "number" && Number.isFinite(used)) await ctx.settleRateLimit(rateKey(k, limit), Math.max(0, Math.round(used)));
+    }
+  };
+
   const next = (params) => {
     const counters = COUNTERS.get(ctx) ?? new Map();
     COUNTERS.set(ctx, counters);
@@ -67,13 +94,17 @@ export function journalMiddleware(ctx, { effect = "billable", prefix = "model", 
     async wrapGenerate({ doGenerate, params, model }) {
       const k = next(params);
       const input = await callInput(model, params);
+      await acquire(k, params);
       const recorded = await ctx.step(k, effect, async () => encode(trim(await doGenerate(), keepRaw)), { input });
-      return decode(recorded);
+      const result = decode(recorded);
+      await settle(k, result);
+      return result;
     },
 
     async wrapStream({ doStream, params, model }) {
       const k = next(params);
       const input = await callInput(model, params);
+      await acquire(k, params);
       let live = null;
       let resolveMeta;
       const meta = new Promise((resolve) => { resolveMeta = resolve; });
@@ -94,14 +125,15 @@ export function journalMiddleware(ctx, { effect = "billable", prefix = "model", 
               if (value?.type === "error") throw value.error instanceof Error ? value.error : new Error(String(value.error));
             }
             return encode({ request: live.request, response: live.response, parts: compact(parts) });
-          }, { input }).then((recorded) => {
+          }, { input }).then(async (recorded) => {
+            const replay = decode(recorded);
             if (live === null) {
-              const replay = decode(recorded);
               resolveMeta(replay);
               for (const part of replay.parts) controller.enqueue(part);
             }
+            await settle(k, { usage: replay.parts.findLast((p) => p?.type === "finish")?.usage });
             controller.close();
-          }, (error) => {
+          }).catch((error) => {
             resolveMeta({});
             controller.error(error);
           });
@@ -153,6 +185,29 @@ export function journaledTools(ctx, tools, { effect = "uncertain_mutation", effe
       }),
     }];
   }));
+}
+
+/**
+ * Total tokens of an AI SDK usage object (`{ inputTokens, outputTokens, totalTokens }`,
+ * or the v3 form with `{ total }` counts), or null when the provider reported none.
+ */
+export function totalTokens(usage) {
+  if (!usage) return null;
+  const count = (v) => (typeof v === "number" ? v : typeof v?.total === "number" ? v.total : null);
+  const total = count(usage.totalTokens);
+  if (total !== null) return total;
+  const input = count(usage.inputTokens), output = count(usage.outputTokens);
+  return input === null && output === null ? null : (input ?? 0) + (output ?? 0);
+}
+
+/**
+ * A conservative token estimate for a model call, to take from a tokens limiter
+ * before it: about four characters per prompt token, plus its maxOutputTokens
+ * (or `defaultOutput`). Settle with "tokens" to correct it afterwards.
+ */
+export function estimateTokens(params, { defaultOutput = 1024 } = {}) {
+  const prompt = JSON.stringify(params?.prompt ?? "");
+  return Math.ceil(prompt.length / 4) + (params?.maxOutputTokens ?? defaultOutput);
 }
 
 // The journal input of a model call: a digest of everything that shapes its

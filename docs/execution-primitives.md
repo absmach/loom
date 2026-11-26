@@ -338,6 +338,11 @@ const reply = await ctx.step(`model-${turn}`, "billable", () => callModel(messag
 await ctx.settleRateLimit(`tpm-${turn}`, reply.usage.total_tokens);
 ```
 
+The AI adapters do this for every model call: `journaledModel(ctx, model, {
+rateLimit: [{ limiter: "openai-tpm", units: estimateTokens, settle: "tokens" }] })`
+for the Vercel AI SDK, and `JournaledModelProvider(ctx, rate_limits=[RateLimit(...)])`
+for the OpenAI Agents SDK.
+
 `rateLimit` (`rate_limit` in Python, `RateLimit` in Go, `Loom.Journal.rate_limit/4`
 in Elixir) is a journal entry. If the bucket is short, the worker waits up to
 `waitMs` (default 10 s, at most 60 s) and asks again; for a longer wait the step

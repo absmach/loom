@@ -304,6 +304,23 @@ async function research(ctx) {
   call under `tool/{name}/{toolCallId}` like any other. MCP annotations are hints, so
   declare read-only tools in `effects` yourself.
 
+- **Rate limits.** `rateLimit` makes every model call take units from [shared rate
+  limiters](../../docs/execution-primitives.md#shared-rate-limits) first, so all
+  runs together stay under the provider's request and token limits:
+
+  ```js
+  journaledModel(ctx, openai("gpt-5"), { rateLimit: [
+    { limiter: "openai-rpm" },
+    { limiter: "openai-tpm", units: estimateTokens, limitKey: account, settle: "tokens" },
+  ] });
+  ```
+
+  `units` is a number or a function of the call parameters (`estimateTokens` counts
+  about four characters per prompt token plus `maxOutputTokens`); `settle: "tokens"`
+  then corrects the take by the response's total tokens (a function of the result
+  gives other units). A long wait for units pauses the step without holding the
+  worker. Grants and settlements are journaled with the call, so a replay takes none.
+
 `journalMiddleware(ctx, options)` is the same journaling as middleware for
 `wrapLanguageModel({ model, middleware })`, to combine with other middleware.
 

@@ -224,6 +224,15 @@ def support(ctx):
   under `mcp/<server>/<call_id>`. MCP annotations are hints, so mark read-only tools
   in `effects` yourself.
 
+- `rate_limits=[RateLimit(limiter, units=1, limit_key=None, wait_ms=10000, settle=None)]`
+  on `JournaledModelProvider` or `JournaledModel` makes every model call take units
+  from [shared rate limiters](../../docs/execution-primitives.md#shared-rate-limits)
+  first, such as `RateLimit("openai-tpm", units=estimate_tokens, settle="tokens")`:
+  `units` and `limit_key` may be functions of the call (`instructions`, `input`,
+  `max_tokens`), and `settle="tokens"` corrects the take by the response's total
+  tokens. A long wait pauses the step without holding the worker; grants are
+  journaled with the call, so a replay takes none.
+
 `ctx.step_async` is the same journal step for any asyncio code. Run concurrent model
 calls with distinct `prefix` values. Each recorded value is at most 64 KiB of JSON.
 For a multi-turn session, receive each user turn with `ctx.receive` and pass the

@@ -22,6 +22,12 @@ concurrently (``asyncio.gather``) with distinct prefixes or a ``key`` function. 
 calls are keyed by the call ID in the recorded model response, so parallel tool calls
 are safe. A recorded value is at most 64 KiB of JSON.
 
+To stay under a provider's request or token limits across every run, give the
+models shared rate limits (``rate_limits=[RateLimit("openai-tpm", units=estimate_tokens,
+settle="tokens")]``, also through ``JournaledModelProvider``): each call takes its
+units first and settles the response's total tokens afterwards. Grants are journaled
+with the call, so a replay takes none.
+
 The model call's journal input is a digest of what shapes it (model, instructions,
 input items, tools, output schema), so changed code that asks something different
 fails with ``journal_divergence`` instead of reusing an unrelated answer.
@@ -34,8 +40,9 @@ import copy
 import dataclasses
 import hashlib
 import json
+import math
 import weakref
-from typing import Any, AsyncIterator, Callable, Dict, List, Optional
+from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Sequence, Union
 
 from agents.items import ModelResponse
 from agents.mcp import MCPServer
@@ -53,7 +60,8 @@ from pydantic import BaseModel, TypeAdapter
 
 from .context import Context, EffectUncertain
 
-__all__ = ["JournaledModel", "JournaledModelProvider", "JournaledMCPServer", "journaled_tools"]
+__all__ = ["JournaledModel", "JournaledModelProvider", "JournaledMCPServer", "RateLimit", "estimate_tokens",
+           "journaled_tools", "total_tokens"]
 
 _OUTPUT = TypeAdapter(List[ResponseOutputItem])
 _COUNTERS: "weakref.WeakKeyDictionary[Context, Dict[str, int]]" = weakref.WeakKeyDictionary()
@@ -81,21 +89,79 @@ def _jsonable(value: Any) -> Any:
     return repr(type(value).__name__)
 
 
+@dataclasses.dataclass
+class RateLimit:
+    """A shared rate limit a model call takes units from first (see ``Context.rate_limit``).
+
+    ``units`` is a number or a function of the call (``{"instructions", "input",
+    "max_tokens"}``), such as ``estimate_tokens``; ``limit_key`` selects the limiter's
+    bucket (a string or a function of the call). ``settle="tokens"`` corrects the take
+    by the response's total tokens; a function of the usage dict returns other units.
+    """
+
+    limiter: str
+    units: Union[int, Callable[[Dict[str, Any]], int]] = 1
+    limit_key: Union[None, str, Callable[[Dict[str, Any]], Optional[str]]] = None
+    wait_ms: int = 10_000
+    settle: Union[None, str, Callable[[Dict[str, Any]], Optional[int]]] = None
+
+
+def estimate_tokens(call: Dict[str, Any], default_output: int = 1024) -> int:
+    """About four characters per prompt token, plus the call's ``max_tokens`` (or
+    ``default_output``): a conservative take to settle with ``settle="tokens"``."""
+    prompt = json.dumps([call.get("instructions"), call.get("input")], default=repr)
+    return math.ceil(len(prompt) / 4) + (call.get("max_tokens") or default_output)
+
+
+def total_tokens(usage: Optional[Dict[str, Any]]) -> Optional[int]:
+    """Total tokens of a recorded usage (``total_tokens``, else input plus output)."""
+    if not usage:
+        return None
+    if isinstance(usage.get("total_tokens"), int) and usage["total_tokens"] > 0:
+        return usage["total_tokens"]
+    parts = [usage.get(k) for k in ("input_tokens", "output_tokens") if isinstance(usage.get(k), int)]
+    return sum(parts) if parts else None
+
+
 class JournaledModel(Model):
     """A model whose responses are journaled steps (streamed or not).
 
     ``effect`` is the journal effect of a model call (default ``billable``: a call a
     lost worker left open runs again within the operation's recovery policy).
     ``prefix`` names the keys (``<prefix>/<n>``); ``key(n)`` names them yourself.
+    ``rate_limits`` are shared limits (``RateLimit``) every call takes units from first.
     """
 
     def __init__(self, ctx: Context, model: Model, *, effect: str = "billable", prefix: str = "model",
-                 key: Optional[Callable[[int], str]] = None):
+                 key: Optional[Callable[[int], str]] = None, rate_limits: Sequence[RateLimit] = ()):
         self.ctx = ctx
         self.model = model
         self.effect = effect
         self.prefix = prefix
         self.key = key
+        self.rate_limits = list(rate_limits)
+
+    async def _acquire(self, key: str, call: Dict[str, Any]) -> None:
+        # In a thread, like step_async; a long wait raises Yield and pauses the step.
+        for limit in self.rate_limits:
+            units = limit.units(call) if callable(limit.units) else limit.units
+            limit_key = limit.limit_key(call) if callable(limit.limit_key) else limit.limit_key
+            await asyncio.to_thread(self.ctx.rate_limit, f"{key}/rate/{limit.limiter}", limit.limiter,
+                                    max(1, math.ceil(units)), limit_key, limit.wait_ms)
+
+    async def _settle(self, key: str, usage: Optional[Dict[str, Any]]) -> None:
+        for limit in self.rate_limits:
+            if limit.settle is None:
+                continue
+            used = total_tokens(usage) if limit.settle == "tokens" else limit.settle(usage or {})
+            if isinstance(used, (int, float)):
+                await asyncio.to_thread(self.ctx.settle_rate_limit, f"{key}/rate/{limit.limiter}",
+                                        max(0, round(used)))
+
+    @staticmethod
+    def _call(system_instructions, input, model_settings) -> Dict[str, Any]:
+        return {"instructions": system_instructions, "input": _jsonable(input),
+                "max_tokens": getattr(model_settings, "max_tokens", None)}
 
     def get_default_model_settings(self):
         return self.model.get_default_model_settings()
@@ -125,6 +191,7 @@ class JournaledModel(Model):
     async def get_response(self, system_instructions, input, model_settings, tools, output_schema, handoffs,
                            tracing, **kwargs) -> ModelResponse:
         key = self._key()
+        await self._acquire(key, self._call(system_instructions, input, model_settings))
 
         async def call():
             response = await self.model.get_response(system_instructions, input, model_settings, tools,
@@ -135,6 +202,7 @@ class JournaledModel(Model):
 
         recorded = await self.ctx.step_async(
             key, self.effect, call, input=self._input(system_instructions, input, tools, output_schema, handoffs, kwargs))
+        await self._settle(key, recorded["usage"])
         return ModelResponse(output=_OUTPUT.validate_python(recorded["output"]),
                              usage=deserialize_usage(recorded["usage"]),
                              response_id=recorded.get("response_id"), request_id=recorded.get("request_id"))
@@ -144,6 +212,7 @@ class JournaledModel(Model):
         """Stream live on the first attempt and record the completed response; a later
         attempt yields only the recorded ``response.completed`` event."""
         key = self._key()
+        await self._acquire(key, self._call(system_instructions, input, model_settings))
         events: asyncio.Queue = asyncio.Queue()
         live = []
 
@@ -177,6 +246,7 @@ class JournaledModel(Model):
         finally:
             if not task.done():
                 task.cancel()
+        await self._settle(key, recorded["response"].get("usage"))
         if not live:
             r = recorded["response"]
             response = Response.model_construct(

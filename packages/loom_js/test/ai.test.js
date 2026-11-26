@@ -3,7 +3,7 @@
 // error inside the step leaves the entry open.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { journaledModel, journalMiddleware, journaledTools, uncertainToolResult } from "../src/ai.js";
+import { estimateTokens, journaledModel, journalMiddleware, journaledTools, totalTokens, uncertainToolResult } from "../src/ai.js";
 import { EffectUncertain } from "../src/context.js";
 import { FakeContext, Journal } from "./fake_context.js";
 
@@ -176,4 +176,39 @@ test("a tool call that may have taken effect tells the model instead of failing"
     onUncertain: (error) => { throw error; },
   });
   await assert.rejects(strict.email.execute({}, { toolCallId: "c1" }), EffectUncertain);
+});
+
+test("model calls take rate-limit units first and settle by total tokens, once", async () => {
+  const journal = new Journal();
+  const model = fakeModel({});
+  const rateLimit = [{ limiter: "rpm" }, { limiter: "tpm", units: estimateTokens, limitKey: "acct", settle: "tokens" }];
+  const first = new FakeContext(journal);
+  await journaledModel(first, model, { rateLimit }).doGenerate(prompt("hi"));
+  const estimate = Math.ceil(JSON.stringify(prompt("hi").prompt).length / 4) + 10;
+  assert.deepEqual(first.taken, [
+    { key: "model/0/rate/rpm", limiter: "rpm", units: 1, limitKey: undefined },
+    { key: "model/0/rate/tpm", limiter: "tpm", units: estimate, limitKey: "acct" },
+    { key: "model/0/rate/tpm:settle", settled: 5 },
+  ]);
+  // A later attempt reuses the call, the grants and the settlement.
+  const second = new FakeContext(journal);
+  await journaledModel(second, model, { rateLimit }).doGenerate(prompt("hi"));
+  assert.deepEqual(second.taken, []);
+  assert.equal(model.generated, 1);
+});
+
+test("a streamed call settles by the usage of its finish part", async () => {
+  const parts = [{ type: "text-delta", id: "t", delta: "ok" }, { type: "finish", usage: { totalTokens: 9 } }];
+  const ctx = new FakeContext(new Journal());
+  const { stream } = await journaledModel(ctx, fakeModel({ parts }), { rateLimit: { limiter: "tpm", units: 4, settle: "tokens" } })
+    .doStream(prompt("hi"));
+  await read(stream);
+  assert.deepEqual(ctx.taken.map((t) => t.settled ?? t.units), [4, 9]);
+});
+
+test("totalTokens reads both usage shapes", () => {
+  assert.equal(totalTokens({ totalTokens: 7 }), 7);
+  assert.equal(totalTokens({ inputTokens: { total: 3 }, outputTokens: { total: 2 } }), 5);
+  assert.equal(totalTokens({ inputTokens: 4 }), 4);
+  assert.equal(totalTokens(undefined), null);
 });
