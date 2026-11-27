@@ -1,0 +1,88 @@
+{
+  "system": "loom",
+  "scenario": "B",
+  "mode": "recommended",
+  "final_status": "completed",
+  "requests": {
+    "plan": 1,
+    "search/0": 1,
+    "search/1": 1,
+    "charge": 2,
+    "answer": 1
+  },
+  "effects": {
+    "plan": 1,
+    "search/0": 1,
+    "search/1": 1,
+    "charge": 1,
+    "answer": 1
+  },
+  "fault_at": 1795820681.1164603,
+  "resumed_after_s": 30.1,
+  "calls_after_fault": [
+    "charge",
+    "answer"
+  ],
+  "details": {
+    "attempts": [
+      {
+        "number": 1,
+        "status": "failed",
+        "retry": "worker_lost"
+      },
+      {
+        "number": 2,
+        "status": "completed",
+        "retry": null
+      }
+    ],
+    "step_status": "completed",
+    "output": {
+      "answer": "54e173c4",
+      "charge": {
+        "id": "a6761f18",
+        "name": "charge"
+      },
+      "plan": "8c99977e",
+      "searches": 2
+    }
+  },
+  "provider_log": [
+    {
+      "t": -0.006,
+      "call": "plan",
+      "key": null,
+      "outcome": "effect"
+    },
+    {
+      "t": -0.004,
+      "call": "search/0",
+      "key": null,
+      "outcome": "effect"
+    },
+    {
+      "t": -0.002,
+      "call": "search/1",
+      "key": null,
+      "outcome": "effect"
+    },
+    {
+      "t": -0.0,
+      "call": "charge",
+      "key": "loom_b81cd751480907745a777fdc91dc45b8b66a27d5",
+      "outcome": "effect"
+    },
+    {
+      "t": 30.081,
+      "call": "charge",
+      "key": "loom_b81cd751480907745a777fdc91dc45b8b66a27d5",
+      "outcome": "deduplicated"
+    },
+    {
+      "t": 30.084,
+      "call": "answer",
+      "key": null,
+      "outcome": "effect"
+    }
+  ]
+}

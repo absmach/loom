@@ -2,7 +2,12 @@ defmodule Loom.Server.RemoteJournalTest do
   use ExUnit.Case, async: false
   alias Loom.Client.Worker, as: W
 
+  # Denies the run owner's `execute` once the test revokes it.
   defmodule Policy do
+    def authorize(:execute, %{actor: %{id: "app"}}, _, _) do
+      if :persistent_term.get({__MODULE__, :revoked}, false), do: :deny, else: :allow
+    end
+
     def authorize(_, _, _, _), do: :allow
   end
 
@@ -11,6 +16,8 @@ defmodule Loom.Server.RemoteJournalTest do
   end
 
   setup do
+    :persistent_term.put({Policy, :revoked}, false)
+
     entry = %{
       module: NeverExecute,
       options: %{},
@@ -87,6 +94,30 @@ defmodule Loom.Server.RemoteJournalTest do
       })
 
     %{app: app, worker: %{app | token: "worker"}, id: id}
+  end
+
+  test "after the run owner loses access, no new journaled call may begin", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+
+    call = fn key ->
+      Map.merge(first, %{"key" => key, "effect" => "uncertain_mutation", "input" => %{}})
+    end
+
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, call.("charge"))
+
+    :persistent_term.put({Policy, :revoked}, true)
+    assert {:error, %{status: 403}} = W.journal_begin(c.worker, call.("email"))
+
+    # A call that began before the revocation still records its result.
+    commit =
+      Map.merge(first, %{
+        "key" => "charge",
+        "outcome" => "completed",
+        "result" => %{"id" => "ch_1"}
+      })
+
+    assert {:ok, %{"state" => "completed"}} = W.journal_commit(c.worker, commit)
   end
 
   test "a remote worker journals calls under its claim and reads them back", c do

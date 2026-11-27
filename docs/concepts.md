@@ -24,6 +24,10 @@ context = %{
 `authority_ref` is a reference for your policy to verify against current grants.
 It is not an engine-issued permission. The host implements `Loom.Authorization`;
 only `:allow` grants access. Queries and operation completion also recheck authority.
+A remote worker's claim, start, lease renewal and every journaled call recheck the
+run owner's current `execute` authority, so an agent acting for someone stops at
+its next call once that person loses access. A call that already began can still
+record its result.
 
 ## Definition, workflow and command
 

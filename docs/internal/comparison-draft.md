@@ -1,10 +1,12 @@
 # Draft: one agent workflow under failure, in Loom, Temporal and Hatchet
 
-**Status: draft, not for publication.** The Loom column comes from tests that pass on
-`main`. The Temporal and Hatchet columns state what their documentation says, with
-links. We have not reproduced them yet. The [reproduction plan](#reproduction-plan)
-lists what must be measured before any of this is published or used for a
-leadership claim (see the [roadmap](roadmap.md)).
+**Status: draft, not for publication.** The Loom column is measured with the
+[harness](../../scripts/failure_comparison/README.md) (28 November 2026); the raw
+results are in [comparison-results](comparison-results/). The Temporal and Hatchet
+columns state what their documentation says, with links. We have not reproduced
+them yet. The [reproduction plan](#reproduction-plan) lists what must be measured
+before any of this is published or used for a leadership claim (see the
+[roadmap](roadmap.md)).
 
 ## The workflow
 
@@ -30,11 +32,46 @@ run's final state, what an operator had to do, and how long recovery took.
 
 ## Results so far
 
+### Loom, measured
+
+Loom with documented defaults (30 s lease, in-memory storage), the agent as a
+Python worker. `default` declares the charge the way Loom's agent adapters declare
+a tool (`uncertain_mutation`, no idempotency key); `recommended` declares it
+`idempotent_mutation` and passes Loom's per-call key to the provider. Effects are
+counted at the provider.
+
+| Scenario | Mode | plan | search/0 | search/1 | charge | answer | Final state | Resumed after |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A, worker killed as `charge` arrives | default | 1 | 1 | 1 | **0** | 1 | completed, charge reported uncertain | 30 s |
+| A | recommended | 1 | 1 | 1 | 1 | 1 | completed | 30 s |
+| B, worker killed after the charge committed | default | 1 | 1 | 1 | 1 | 1 | completed, charge reported uncertain | 30 s |
+| B | recommended | 1 | 1 | 1 | 1 (2 requests, 1 key) | 1 | completed | 30 s |
+| C, starter's access revoked as `search/0` arrives | both | 1 | 1 | 0 | 0 | 0 | failed: the next call was refused (403) | n/a |
+
+What the measurement changed:
+
+- **A, default:** the charge request never reached the provider, but Loom could
+  not know that. The open `uncertain_mutation` was not repeated: the agent got
+  `EffectUncertain` and, in this harness, answered without charging. So the order
+  completed **unpaid**. This is the cost of never repeating an unknown effect: an
+  effect that did not happen is not retried either, unless a reconcile check (or
+  the model, told the call may have happened) asks the provider. An at-least-once
+  system charges once here, correctly; in B it charges twice without a key.
+- **C:** the first measurement showed the earlier claim was wrong. Authority was
+  re-checked only on claim, start and lease renewal, and the agent made the charge
+  9 ms after the revocation and completed. Loom now re-checks the run owner's
+  authority before every journaled call too, so the next call after a revocation is
+  refused and nothing more happens. Committing a call that had already begun is
+  still allowed.
+
+### All three, from documentation (Loom column from tests)
+
+
 | Failure | Loom (measured, tests on `main`) | Temporal (documented) | Hatchet (documented) |
 | --- | --- | --- | --- |
 | A. Worker loss | A replacement attempt starts once the lease lapses (at most 30 s). Recorded calls are reused, not repeated: `plan`, `search/0` and `search/1` ran once each and `answer` once. The attempt records `worker_lost`. | Workflow code replays from history on another worker, and completed Activities are not re-run. An Activity in flight is retried after its Heartbeat or Start-To-Close timeout, because the service "can't tell when a Worker crashes". | Workers heartbeat every 4 s. After 30 s without one, in-flight tasks are re-queued for other workers. Durable tasks replay a checkpointed log. A plain task runs again from the start. |
 | B. Lost reply after a committed effect | Calls that can repeat safely (reads, model calls, and calls declared `idempotent_mutation` with Loom's stable idempotency key, as for Stripe) run again, as in the other two. A call declared `uncertain_mutation` (an email, a post, most MCP tools) is never repeated on its own. The next attempt's reconcile check can find the effect and record it (0 repeated calls), or confirm it never started and run it. If nothing can tell, the call is recorded `uncertain` and handed to the code as `EffectUncertain`. Through the agent adapters, the *model* is told the action may already have happened, and decides. Suspending for a person is opt-in (`on_unresolved: :suspend`), for payments. | Activities are at-least-once: "always make your business logic Activities idempotent". Temporal suggests an idempotency key built from the Workflow Run ID and Activity ID. Without one, the retry repeats the side effect. Setting Maximum Attempts to 1 gives at-most-once instead. | At-least-once: "a task can run more than once, so your task code should be idempotent". Retries are advised "only for tasks that are idempotent". Idempotency keys deduplicate *runs* within a time window. |
-| C. Revoked authority | Every claim, start and heartbeat re-checks the run owner's current `execute` authority with the host. After revocation, the running attempt's next start and heartbeat return 403, and no new step starts. | An Authorizer plugin authorizes each API call against namespace-scoped roles (`read`, `write`, `worker`, `admin`). We found no documented mechanism that re-checks the authority of the principal who *started* a run while it executes. | API tokens are tenant-scoped, and roles (OWNER, ADMIN, MEMBER, VIEWER) govern the dashboard and API. We found no documented per-run re-check of the starter's authority. |
+| C. Revoked authority | Every claim, start, heartbeat and journaled call re-checks the run owner's current `execute` authority with the host. After revocation, the next journaled call, start or heartbeat returns 403, and no new call or step starts. | An Authorizer plugin authorizes each API call against namespace-scoped roles (`read`, `write`, `worker`, `admin`). We found no documented mechanism that re-checks the authority of the principal who *started* a run while it executes. | API tokens are tenant-scoped, and roles (OWNER, ADMIN, MEMBER, VIEWER) govern the dashboard and API. We found no documented per-run re-check of the starter's authority. |
 
 The table holds facts from tests and documentation. What they mean for the
 comparison:
@@ -107,7 +144,7 @@ agents, what it costs, and what is configurable.
 | What happens to an effect nothing can settle | Repeat it (at-least-once). | Hand it to the code and the model as `EffectUncertain`; unhandled, the step fails. Nothing waits for a person. | `on_unresolved: :suspend` (a person settles it: payments), `:fail`, `:surface`; `uncertain: :suspend`. | Changed (R3). Suspension was the old default and is now opt-in. |
 | Re-running code to recover | Replay: workflow code re-runs against history, so it must be deterministic, and code changes need versioning or patching. | No replay: calls are journaled by key and reused; code may change freely, and a changed input for the same key is reported as `journal_divergence`. | Keys per call (adapters key by call ID). | Keep. Agent code is non-deterministic by nature (model output decides the path), which replay engines push into Activities or child tasks. |
 | Detecting a lost worker | Temporal: per Activity, through Heartbeat and Start-To-Close timeouts that you set. Hatchet: about 30 s (4 s heartbeats). | A 30 s lease by default. A handler error recovers at once; only a killed process waits for the lease. | `lease_ms` per instance and per operation (3 s to 10 min). Workers renew at least three times per granted lease. | Changed. Interactive agents can be replaced in a few seconds; workers that pause keep a long lease. The 30 s default matches Hatchet. |
-| Authority during a run | API calls are authorized; the starter's authority is not re-checked while a run executes. | The run owner's current authority is re-checked on every claim, start and heartbeat. | The host's policy decides. | Keep. An agent acting for a user must stop when the user loses access. It costs one policy call per lease action. |
+| Authority during a run | API calls are authorized; the starter's authority is not re-checked while a run executes. | The run owner's current authority is re-checked on every claim, start, heartbeat and journaled call. | The host's policy decides. | Keep. An agent acting for a user must stop when the user loses access. It costs one policy call per lease action and per journaled call. |
 | HA and scale | Large production fleets, proven over years. | Two processes on one machine and one PostgreSQL primary are qualified. | n/a | Not a decision but missing evidence. Make no scale or HA claim until the open gates in the [roadmap](roadmap.md) are measured. |
 
 ## Reproduction plan

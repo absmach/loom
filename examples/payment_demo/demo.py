@@ -157,6 +157,17 @@ def say(text):
     print(f"[{time.strftime('%H:%M:%S')}] {text}", flush=True)
 
 
+def die_with_parent():
+    """Run in a child before exec: Linux kills it if the thread that started it
+    exits (for example when a memory watchdog kills the runner), so no server is
+    orphaned. Start children from the main thread only."""
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
+    except OSError:
+        pass
+
+
 class Loom:
     """The Loom service process (host.exs), restartable on the same port and storage."""
 
@@ -173,7 +184,7 @@ class Loom:
         self.process = subprocess.Popen(["mix", "run", "--no-halt", os.path.join(HERE, "host.exs")],
                                         cwd=os.path.join(ROOT, "packages", "loom_server"), env=env,
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                        start_new_session=True)
+                                        start_new_session=True, preexec_fn=die_with_parent)
         seen = []
         for line in self.process.stdout:
             if line.startswith("LOOM_READY"):
@@ -203,7 +214,8 @@ class Loom:
 
 
 def start_worker(name, env):
-    return subprocess.Popen([sys.executable, os.path.abspath(__file__), "worker", name], env=env)
+    return subprocess.Popen([sys.executable, os.path.abspath(__file__), "worker", name], env=env,
+                            preexec_fn=die_with_parent)
 
 
 def await_run(app, loom, run_id, statuses, timeout=90):

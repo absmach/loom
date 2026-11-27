@@ -1,0 +1,80 @@
+{
+  "system": "loom",
+  "scenario": "B",
+  "mode": "default",
+  "final_status": "completed",
+  "requests": {
+    "plan": 1,
+    "search/0": 1,
+    "search/1": 1,
+    "charge": 1,
+    "answer": 1
+  },
+  "effects": {
+    "plan": 1,
+    "search/0": 1,
+    "search/1": 1,
+    "charge": 1,
+    "answer": 1
+  },
+  "fault_at": 1795820648.7827628,
+  "resumed_after_s": 30.1,
+  "calls_after_fault": [
+    "answer"
+  ],
+  "details": {
+    "attempts": [
+      {
+        "number": 1,
+        "status": "failed",
+        "retry": "worker_lost"
+      },
+      {
+        "number": 2,
+        "status": "completed",
+        "retry": null
+      }
+    ],
+    "step_status": "completed",
+    "output": {
+      "answer": "eda5a0a3",
+      "charge": {
+        "uncertain": true
+      },
+      "plan": "ff15eec8",
+      "searches": 2
+    }
+  },
+  "provider_log": [
+    {
+      "t": -0.008,
+      "call": "plan",
+      "key": null,
+      "outcome": "effect"
+    },
+    {
+      "t": -0.005,
+      "call": "search/0",
+      "key": null,
+      "outcome": "effect"
+    },
+    {
+      "t": -0.002,
+      "call": "search/1",
+      "key": null,
+      "outcome": "effect"
+    },
+    {
+      "t": -0.0,
+      "call": "charge",
+      "key": null,
+      "outcome": "effect"
+    },
+    {
+      "t": 30.07,
+      "call": "answer",
+      "key": null,
+      "outcome": "effect"
+    }
+  ]
+}

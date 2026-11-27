@@ -1,0 +1,57 @@
+{
+  "system": "loom",
+  "scenario": "C",
+  "mode": "default",
+  "final_status": "failed",
+  "requests": {
+    "plan": 1,
+    "search/0": 1,
+    "search/1": 0,
+    "charge": 0,
+    "answer": 0
+  },
+  "effects": {
+    "plan": 1,
+    "search/0": 1,
+    "search/1": 0,
+    "charge": 0,
+    "answer": 0
+  },
+  "fault_at": 1795820713.4298055,
+  "resumed_after_s": null,
+  "calls_after_fault": [
+    "search/0"
+  ],
+  "details": {
+    "attempts": [
+      {
+        "number": 1,
+        "status": "failed",
+        "retry": "worker_lost"
+      },
+      {
+        "number": 2,
+        "status": "failed",
+        "retry": null
+      }
+    ],
+    "step_status": "failed",
+    "output": {
+      "reason": "forbidden"
+    }
+  },
+  "provider_log": [
+    {
+      "t": -0.003,
+      "call": "plan",
+      "key": null,
+      "outcome": "effect"
+    },
+    {
+      "t": 0.0,
+      "call": "search/0",
+      "key": null,
+      "outcome": "effect"
+    }
+  ]
+}

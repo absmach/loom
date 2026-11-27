@@ -49,7 +49,7 @@ lookup(O, C, Cmd, Action) ->
     case loom_workflow:lookup(O, C, maps:get(workflow_id, Cmd)) of
         {ok, P} -> case loom_store:get(loom_services:store(O), executions, maps:get(attempt_id, Cmd)) of
             {ok, E = #execution{project_id = Id, result = #{remote_worker := _, intent := _}}} when Id =:= P#project.id ->
-                Permissions = case lists:member(Action, [claim, start, heartbeat, runtime_prepare, runtime_bound, runtime_status]) of
+                Permissions = case lists:member(Action, [claim, start, heartbeat, journal_begin, runtime_prepare, runtime_bound, runtime_status]) of
                     true -> loom_operation:permission_snapshot(P, O, maps:get(context, loom_workflow:metadata(P)), maps:get(intent, E#execution.result));
                     false -> {ok, []}
                 end,
@@ -61,7 +61,11 @@ authorize(_, _, _, _, {error, _} = Error) -> Error;
 authorize(A, O, C, Cmd, {ok, _P, E, Permissions}) ->
     I = maps:get(intent, E#execution.result),
     case loom_authorization:check(O, action(A), C, I#{command => Cmd}) of
-        ok when A =:= claim; A =:= start; A =:= heartbeat; A =:= runtime_prepare; A =:= runtime_bound; A =:= runtime_status ->
+        %% The run owner's current authority is re-checked before anything new
+        %% can happen: a claim, a start, a lease renewal or a journaled call. A
+        %% commit still records what an already started call returned.
+        ok when A =:= claim; A =:= start; A =:= heartbeat; A =:= journal_begin;
+                A =:= runtime_prepare; A =:= runtime_bound; A =:= runtime_status ->
             case loom_operation:authorize_permissions(Permissions, O) of
                 ok -> ok;
                 _ -> err(forbidden)
