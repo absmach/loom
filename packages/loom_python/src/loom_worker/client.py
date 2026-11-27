@@ -100,6 +100,22 @@ class Client:
         """Development server only: jump the virtual clock to the next timer."""
         return self.post("/v1/dev/time/skip", {})
 
+    def inject_fault(self, fault: dict) -> Any:
+        """Development server only: inject a fault, such as ``{"kind": "crash", "key":
+        "charge", "at": "after_call"}`` (see ``Loom.Testing.inject_fault``). Kinds: crash
+        (at before_call, after_call or after_commit of a journaled call), outcome
+        (uncertain or failed), lose_lease and partition (duration_ms); attempt, times,
+        step and workflow_id narrow it."""
+        return self.post("/v1/dev/faults", fault)
+
+    def faults(self) -> Any:
+        """Development server only: the injected faults, each with how often it fired."""
+        return self.get("/v1/dev/faults")
+
+    def clear_faults(self) -> Any:
+        """Development server only: remove every injected fault."""
+        return self.post("/v1/dev/faults/clear", {})
+
     def get_run(self, run_id: str) -> Any:
         """The run's projection: status, steps, outputs and metadata."""
         return self.get(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}")

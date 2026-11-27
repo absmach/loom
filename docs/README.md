@@ -34,6 +34,7 @@ are learning to use Loom; use the references below for integration and operation
 | Drain a service, rotate credentials or retire namespaces | [Service operations](service-operations.md) |
 | Archive, prune, import accounting or restore state | [Storage lifecycle](storage-lifecycle.md) |
 | Deploy coordinator failover | [High availability](high-availability.md) |
+| Test what happens when workers die, leases expire or results are lost | [Testing failure handling](testing-failures.md) |
 | Diagnose failures | [Troubleshooting](troubleshooting.md) |
 
 The quickstart is the recommended first run. A native Mix-based dashboard preview

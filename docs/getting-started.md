@@ -171,6 +171,9 @@ mix loom.serve --workflows ../../my-app/workflows --skip-time
   clock jumps to the next timer by itself while every active run waits on a sleep
   or backoff alone, so a workflow that sleeps for days finishes in a moment. A run
   waiting for a signal, event or approval pauses skipping until you act.
+- **Faults:** `POST /v1/dev/faults` makes the engine crash a worker at a journaled
+  call, lose a result or lease, or cut workers off, to test failure handling; see
+  [Testing failure handling](testing-failures.md).
 - State is in memory and lost when the server stops; it listens on loopback only.
   Inside an Elixir test, `Loom.Clock` gives the same control.
 

@@ -90,6 +90,10 @@ export class Client {
   devTime(): Promise<{ mode: "virtual" | "real"; now_unix_ms: number; offset_ms: number; next_timer_unix_ms: number | null; timers: number }>;
   advanceTime(ms: number): Promise<{ now_unix_ms: number }>;
   skipTime(): Promise<{ now_unix_ms: number; skipped: boolean }>;
+  /** Development server only: inject a fault (crash, outcome, lose_lease or partition). */
+  injectFault(fault: Fault): Promise<{ fault_id: number }>;
+  faults(): Promise<{ faults: Array<Fault & { fault_id: number; fired: number }> }>;
+  clearFaults(): Promise<{ faults: [] }>;
   rewind(runId: string, body: { command_id: string; step_id: string; host_run_id?: string; journal?: "reuse" | "fresh" }): Promise<{ workflow_id: string; reused_steps: string[]; rerun_steps: string[] }>;
   sendRequest(runId: string, request: { requestId: string; stepId: string; name: string; value: Json; timeoutMs?: number }): Promise<Json>;
   follow(runId: string, options?: FollowOptions): AsyncGenerator<StreamEntry, void>;
@@ -215,6 +219,19 @@ export class Context {
   ): Promise<{ received: boolean; event: { id: string; type: string; payload: Json } | null }>;
   spawn(key: string, name: string, input?: Json): Promise<string>;
   join(key: string, spawnKeys: string[]): Promise<Record<string, { status: string; workflow_id: string; output: Json }>>;
+}
+
+/** A fault for the development server's failure test kit. */
+export interface Fault {
+  kind: "crash" | "outcome" | "lose_lease" | "partition";
+  key?: string;
+  at?: "before_call" | "after_call" | "after_commit";
+  outcome?: "uncertain" | "failed";
+  step?: string;
+  workflow_id?: string;
+  attempt?: number;
+  times?: number;
+  duration_ms?: number;
 }
 
 export interface CircuitBreaker {

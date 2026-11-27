@@ -129,6 +129,27 @@ defmodule Loom.Server.DevServerTest do
     assert {:error, %{status: 401}} = Loom.Client.Dev.time(%{c.app | token: "other"})
   end
 
+  test "faults injected over HTTP cut workers off for a virtual while", c do
+    partition = %{"kind" => "partition", "duration_ms" => 60_000}
+    assert {:ok, %{"fault_id" => _}} = Loom.Client.Dev.inject_fault(c.app, partition)
+    plan = %{"operations" => [%{"operation" => "agent.plan", "version" => "1"}]}
+    assert {:error, %{status: 503}} = W.discover(c.worker, plan)
+    {:ok, _} = Loom.Client.Dev.advance_time(c.app, 60_000)
+    assert {:ok, %{"attempts" => []}} = W.discover(c.worker, plan)
+
+    crash = %{"kind" => "crash", "key" => "charge", "at" => "after_call", "times" => 2}
+    assert {:ok, _} = Loom.Client.Dev.inject_fault(c.app, crash)
+
+    assert {:ok, %{"faults" => [%{"kind" => "partition"}, %{"kind" => "crash", "fired" => 0}]}} =
+             Loom.Client.Dev.faults(c.app)
+
+    assert {:error, %{status: 422, response: %{"error" => %{"code" => "invalid_fault"}}}} =
+             Loom.Client.Dev.inject_fault(c.app, %{"kind" => "meteor"})
+
+    assert {:ok, %{"faults" => []}} = Loom.Client.Dev.clear_faults(c.app)
+    assert {:ok, %{"faults" => []}} = Loom.Client.Dev.faults(c.app)
+  end
+
   test "operations get their declared effect, or idempotent_mutation" do
     workflows = %{
       {"w", "1"} => %{

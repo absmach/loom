@@ -101,6 +101,13 @@ begin_record(Options, Envelope, #{key := Key, kind := rate_limit_settle, acquire
             end)
     end;
 begin_record(Options, Envelope, #{key := Key} = Request) ->
+    case maps:get(kind, Request, call) =:= call andalso fault(Options, Envelope, Key, before_call) of
+        true -> loom_fault:crash(Options, loom_services:store(Options), Envelope);
+        false -> begin_call(Options, Envelope, Request)
+    end;
+begin_record(_, _, _) -> err(invalid_request).
+
+begin_call(Options, Envelope, #{key := Key} = Request) ->
     Breaker = maps:get(circuit_breaker, Request, none), Wait = maps:get(wait_ms, Request, 0),
     Undo = case maps:get(compensate, Request, null) of
         null -> none;
@@ -132,8 +139,12 @@ begin_record(Options, Envelope, #{key := Key} = Request) ->
             end;
         {true, {error, Code}, _} -> err(Code);
         _ -> err(invalid_request)
-    end;
-begin_record(_, _, _) -> err(invalid_request).
+    end.
+
+%% Does an injected crash (loom_fault) fire at this point of call `Key`?
+fault(Options, #{workflow_id := W, task_id := T, generation := G}, Key, At) ->
+    loom_fault:hit(Options, crash, #{workflow_id => W, task_id => T, generation => G, key => Key, at => At});
+fault(_, _, _, _) -> false.
 
 %% Sleep until an absolute time: the digest holds the time, so every attempt
 %% matches the recorded entry; the duration is fixed when it is first recorded.
@@ -682,14 +693,21 @@ commit(Options, Envelope, #{key := Key, outcome := Outcome} = Request)
     case {valid_key(Key), bounded(Result), Receipt =:= null orelse valid_key(Receipt)} of
         {true, {ok, Size}, true} ->
             Store = loom_services:store(Options),
-            Reply = loom_store:transaction(Store, fun() ->
-                case current(Store, Options, Envelope) of
-                    {ok, E} -> commit_current(Options, Store, Envelope, E, Key, Outcome, Result, Receipt, Size);
-                    Error -> Error
-                end
-            end),
-            loom_circuit_breaker:flush(),
-            Reply;
+            case fault(Options, Envelope, Key, after_call) of
+                true -> loom_fault:crash(Options, Store, Envelope);
+                false ->
+                    Reply = loom_store:transaction(Store, fun() ->
+                        case current(Store, Options, Envelope) of
+                            {ok, E} -> commit_current(Options, Store, Envelope, E, Key, Outcome, Result, Receipt, Size);
+                            Error -> Error
+                        end
+                    end),
+                    loom_circuit_breaker:flush(),
+                    case fault(Options, Envelope, Key, after_commit) of
+                        true -> loom_fault:crash(Options, Store, Envelope);
+                        false -> Reply
+                    end
+            end;
         {_, {error, _} = Error, _} -> Error;
         _ -> err(invalid_request)
     end;

@@ -27,6 +27,7 @@ defmodule Loom.Server.RemoteJournalTest do
        authorization: %{module: Policy, options: %{}},
        rate_limits: %{"tpm" => %{limit: 10, period_ms: 60_000}},
        circuit_breakers: %{"model" => %{failure_threshold: 1, open_ms: 30_000}},
+       fault_injection: true,
        operations: %{{"fixture.draft", "1"} => entry}}
     )
 
@@ -212,7 +213,14 @@ defmodule Loom.Server.RemoteJournalTest do
   test "a remote worker takes rate-limit units, is told to retry and settles usage", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)
-    take = Map.merge(first, %{"key" => "tokens", "kind" => "rate_limit", "limiter" => "tpm", "units" => 6})
+
+    take =
+      Map.merge(first, %{
+        "key" => "tokens",
+        "kind" => "rate_limit",
+        "limiter" => "tpm",
+        "units" => 6
+      })
 
     assert {:ok, %{"state" => "completed", "result" => %{"units" => 6, "remaining" => 4}}} =
              W.journal_begin(c.worker, take)
@@ -237,7 +245,10 @@ defmodule Loom.Server.RemoteJournalTest do
     assert {:ok, %{"state" => "completed", "result" => %{"delta" => -4}}} =
              W.journal_begin(c.worker, settle)
 
-    assert {:ok, %{"limiters" => [%{"name" => "tpm", "buckets" => [%{"key" => nil, "available" => 8}]}]}} =
+    assert {:ok,
+            %{
+              "limiters" => [%{"name" => "tpm", "buckets" => [%{"key" => nil, "available" => 8}]}]
+            }} =
              Loom.Client.rate_limits(c.app)
 
     assert {:error, %{status: 403}} = Loom.Client.rate_limits(c.worker)
@@ -261,25 +272,50 @@ defmodule Loom.Server.RemoteJournalTest do
              Loom.Client.set_rate_limit(ops, change)
 
     assert {:ok, %{"command_id" => "raise"}} = Loom.Client.rate_limit_result(ops, "raise")
-    assert {:ok, %{"revision" => 1, "limiters" => [%{"limit" => 20}]}} = Loom.Client.rate_limits(c.app)
 
-    assert {:error, %{status: 422, response: %{"error" => %{"code" => "rate_limiter_not_configured"}}}} =
+    assert {:ok, %{"revision" => 1, "limiters" => [%{"limit" => 20}]}} =
+             Loom.Client.rate_limits(c.app)
+
+    assert {:error,
+            %{status: 422, response: %{"error" => %{"code" => "rate_limiter_not_configured"}}}} =
              W.journal_begin(c.worker, %{take | "key" => "other", "limiter" => "nope"})
   end
 
   test "a remote worker's guarded call waits while its circuit breaker is open", c do
     ops = %{c.app | token: "ops"}
-    pause = %{"command_id" => "pause", "circuit_breaker" => "model", "state" => "open", "reason" => "incident"}
+
+    pause = %{
+      "command_id" => "pause",
+      "circuit_breaker" => "model",
+      "state" => "open",
+      "reason" => "incident"
+    }
+
     assert {:error, %{status: 403}} = Loom.Client.set_circuit_breaker(c.app, pause)
-    assert {:ok, %{"previous" => "auto", "current" => "open"}} = Loom.Client.set_circuit_breaker(ops, pause)
+
+    assert {:ok, %{"previous" => "auto", "current" => "open"}} =
+             Loom.Client.set_circuit_breaker(ops, pause)
+
     assert {:ok, %{"command_id" => "pause"}} = Loom.Client.circuit_breaker_result(ops, "pause")
 
-    assert {:ok, %{"circuit_breakers" => [%{"name" => "model", "state" => "open", "override" => "open"}]}} =
+    assert {:ok,
+            %{
+              "circuit_breakers" => [
+                %{"name" => "model", "state" => "open", "override" => "open"}
+              ]
+            }} =
              Loom.Client.circuit_breakers(c.app)
 
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)
-    call = Map.merge(first, %{"key" => "model", "effect" => "billable", "input" => %{}, "circuit_breaker" => "model"})
+
+    call =
+      Map.merge(first, %{
+        "key" => "model",
+        "effect" => "billable",
+        "input" => %{},
+        "circuit_breaker" => "model"
+      })
 
     # Within the worker's wait it is told to retry; with none, the step pauses.
     assert {:ok, %{"state" => "retry", "retry_after_ms" => 60_000}} =
@@ -296,9 +332,13 @@ defmodule Loom.Server.RemoteJournalTest do
              Loom.Client.circuit_breakers(c.app)
 
     assert {:ok, _} =
-             W.journal_commit(c.worker, Map.merge(first, %{"key" => "model", "outcome" => "completed", "result" => %{}}))
+             W.journal_commit(
+               c.worker,
+               Map.merge(first, %{"key" => "model", "outcome" => "completed", "result" => %{}})
+             )
 
-    assert {:ok, %{"circuit_breakers" => [%{"state" => "closed"}]}} = Loom.Client.circuit_breakers(c.app)
+    assert {:ok, %{"circuit_breakers" => [%{"state" => "closed"}]}} =
+             Loom.Client.circuit_breakers(c.app)
   end
 
   test "a remote worker's cached call is reused by a later call with the same input", c do
@@ -307,21 +347,38 @@ defmodule Loom.Server.RemoteJournalTest do
     cache = %{"ttl_ms" => 60_000}
 
     call =
-      Map.merge(first, %{"key" => "model-1", "effect" => "billable", "input" => %{"q" => "x"}, "cache" => cache})
+      Map.merge(first, %{
+        "key" => "model-1",
+        "effect" => "billable",
+        "input" => %{"q" => "x"},
+        "cache" => cache
+      })
 
     assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, call)
 
     assert {:ok, _} =
              W.journal_commit(
                c.worker,
-               Map.merge(first, %{"key" => "model-1", "outcome" => "completed", "result" => %{"a" => 1}})
+               Map.merge(first, %{
+                 "key" => "model-1",
+                 "outcome" => "completed",
+                 "result" => %{"a" => 1}
+               })
              )
 
     assert {:ok, %{"state" => "completed", "result" => %{"a" => 1}, "cached" => true}} =
              W.journal_begin(c.worker, %{call | "key" => "model-2"})
 
-    assert {:error, %{status: 422, response: %{"error" => %{"code" => "cache_requires_read_only_or_billable"}}}} =
-             W.journal_begin(c.worker, %{call | "key" => "model-3", "effect" => "uncertain_mutation"})
+    assert {:error,
+            %{
+              status: 422,
+              response: %{"error" => %{"code" => "cache_requires_read_only_or_billable"}}
+            }} =
+             W.journal_begin(c.worker, %{
+               call
+               | "key" => "model-3",
+                 "effect" => "uncertain_mutation"
+             })
 
     assert {:ok, %{"cleared" => 1}} = Loom.Client.clear_step_cache(c.app, "call:fixture.draft@1")
 
@@ -331,17 +388,30 @@ defmodule Loom.Server.RemoteJournalTest do
   test "a remote worker's call registers its saga undo, and a bad one is refused", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)
-    undo = %{"operation" => "fixture.draft", "operation_version" => "1", "input" => %{"amount" => 5}}
+
+    undo = %{
+      "operation" => "fixture.draft",
+      "operation_version" => "1",
+      "input" => %{"amount" => 5}
+    }
 
     call =
-      Map.merge(first, %{"key" => "charge", "effect" => "billable", "input" => %{}, "compensate" => undo})
+      Map.merge(first, %{
+        "key" => "charge",
+        "effect" => "billable",
+        "input" => %{},
+        "compensate" => undo
+      })
 
     assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, call)
 
     assert {:ok,
             %{
               "entries" => [
-                %{"key" => "charge", "compensate" => %{"operation" => "fixture.draft", "input" => %{"amount" => 5}}}
+                %{
+                  "key" => "charge",
+                  "compensate" => %{"operation" => "fixture.draft", "input" => %{"amount" => 5}}
+                }
               ]
             }} = Loom.Client.journal(c.app, c.id, "draft")
 
@@ -351,6 +421,48 @@ defmodule Loom.Server.RemoteJournalTest do
                | "key" => "other",
                  "compensate" => %{undo | "operation" => "not.registered"}
              })
+  end
+
+  test "injected faults cut remote workers off, expire their leases and kill them mid-call", c do
+    i = __MODULE__.Instance
+    {:ok, _} = Loom.Testing.inject_fault(i, %{kind: :partition, duration_ms: 300})
+
+    assert {:error, %{status: 503}} = W.pending(c.worker, %{"workflow_id" => c.id})
+    Process.sleep(350)
+
+    # Killed after the effect ran, before its result was recorded: the commit is
+    # refused and the replacement attempt asks for the same call again.
+    {:ok, _} = Loom.Testing.inject_fault(i, %{kind: :crash, key: "charge", at: :after_call})
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+    call = Map.merge(first, %{"key" => "charge", "effect" => "billable", "input" => %{}})
+    assert {:ok, %{"state" => "new", "idempotency_key" => key}} = W.journal_begin(c.worker, call)
+    commit = Map.merge(first, %{"key" => "charge", "outcome" => "completed", "result" => %{}})
+
+    assert {:error, %{status: 409, response: %{"error" => %{"code" => "lease_expired"}}}} =
+             W.journal_commit(c.worker, commit)
+
+    # The replacement's lease is lost as soon as it starts: a zombie worker.
+    {:ok, _} = Loom.Testing.inject_fault(i, %{kind: :lose_lease, step: "draft", attempt: 2})
+    second = claim(c, 2)
+    assert {:ok, _} = W.start(c.worker, second)
+
+    assert {:error, %{status: 409, response: %{"error" => %{"code" => "lease_expired"}}}} =
+             W.journal_begin(
+               c.worker,
+               Map.merge(second, Map.take(call, ["key", "effect", "input"]))
+             )
+
+    third = claim(c, 3)
+    assert {:ok, _} = W.start(c.worker, third)
+
+    assert {:ok, %{"state" => "new", "idempotency_key" => ^key}} =
+             W.journal_begin(
+               c.worker,
+               Map.merge(third, Map.take(call, ["key", "effect", "input"]))
+             )
+
+    assert Enum.all?(Loom.Testing.faults(i), &(&1.fired == 1 or &1.kind == :partition))
   end
 
   test "a remote worker spawns a child and joins it after yielding", c do

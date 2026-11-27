@@ -21,6 +21,11 @@ defmodule Loom.Server.Dev do
   while every active run waits on a sleep or backoff alone (a run waiting for a
   signal, event or approval pauses skipping). Everything is lost when the server stops.
 
+  Faults can be injected to test failure handling from any SDK
+  (`Loom.Testing.inject_fault/2`): `POST /v1/dev/faults` with, for example,
+  `{"kind": "crash", "key": "charge", "at": "after_call"}`, `GET /v1/dev/faults`
+  lists them with how often each fired, and `POST /v1/dev/faults/clear` removes them.
+
   Development only: never expose it beyond the loopback interface.
   """
 
@@ -53,6 +58,7 @@ defmodule Loom.Server.Dev do
        name: name,
        storage: :ets,
        authorization: %{module: Policy, options: %{}},
+       fault_injection: true,
        operations: operations(workflows, overrides(Keyword.fetch!(options, :workflows)))},
       {Loom.Server,
        instance: name,
@@ -62,6 +68,36 @@ defmodule Loom.Server.Dev do
        authenticate: &authenticate(&1, Map.keys(workflows))}
     ] ++ if(Keyword.get(options, :skip_time, false), do: [Loom.Clock.auto_skip(name)], else: [])
   end
+
+  @fault_atoms %{
+    "kind" => ~w(crash outcome lose_lease partition),
+    "at" => ~w(before_call after_call after_commit),
+    "outcome" => ~w(uncertain failed)
+  }
+  @fault_text ~w(key step workflow_id)
+  @fault_counts ~w(attempt times duration_ms)
+
+  @doc "A fault from its JSON form (`POST /v1/dev/faults`)."
+  def fault(body) when is_map(body) do
+    Enum.reduce_while(body, {:ok, %{}}, fn {field, value}, {:ok, fault} ->
+      cond do
+        is_map_key(@fault_atoms, field) and value in Map.fetch!(@fault_atoms, field) ->
+          {:cont,
+           {:ok, Map.put(fault, String.to_existing_atom(field), String.to_existing_atom(value))}}
+
+        field in @fault_text and is_binary(value) ->
+          {:cont, {:ok, Map.put(fault, String.to_existing_atom(field), value)}}
+
+        field in @fault_counts and is_integer(value) ->
+          {:cont, {:ok, Map.put(fault, String.to_existing_atom(field), value)}}
+
+        true ->
+          {:halt, {:error, %{code: :invalid_fault}}}
+      end
+    end)
+  end
+
+  def fault(_), do: {:error, %{code: :invalid_fault}}
 
   @doc "The workflow-v1 definitions in `directory`, keyed by `{name, version}`."
   def load!(directory) do

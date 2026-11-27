@@ -329,6 +329,33 @@ defmodule Loom.Server.Router do
     result(conn, reply)
   end
 
+  # Injected faults (Loom.Testing.inject_fault/2), only on a development server.
+  defp dispatch(
+         %{path_info: ["v1", "dev", "faults" | rest], method: method} = conn,
+         %{dev: true} = config,
+         _,
+         body
+       ) do
+    reply =
+      case {method, rest} do
+        {"GET", []} ->
+          {:ok, %{faults: Loom.Testing.faults(config.instance)}}
+
+        {"POST", []} ->
+          with {:ok, fault} <- Loom.Server.Dev.fault(body),
+               do: Loom.Testing.inject_fault(config.instance, fault)
+
+        {"POST", ["clear"]} ->
+          :ok = Loom.Testing.clear_faults(config.instance)
+          {:ok, %{faults: []}}
+
+        _ ->
+          {:error, %{code: :invalid_request}}
+      end
+
+    result(conn, reply)
+  end
+
   defp dispatch(%{method: "POST", path_info: ["v1", "worker", action]} = conn, config, p, body) do
     reply =
       with :ok <- Loom.Server.Push.permit(p, action, body),

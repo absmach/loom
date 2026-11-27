@@ -348,7 +348,17 @@ def generate():
     add("dev_time", "get", "/v1/dev/time")
     add("dev_advance_time", "post", "/v1/dev/time/advance", body=obj({"ms": integer(0, 31536000000)}))
     add("dev_skip_time", "post", "/v1/dev/time/skip", body=obj({}))
-    for path in ["/v1/dev/time", "/v1/dev/time/advance", "/v1/dev/time/skip"]:
+    # Injected faults for failure tests (Loom.Testing.inject_fault) on a development server.
+    add("dev_inject_fault", "post", "/v1/dev/faults",
+        body=obj({"kind": enum("crash", "outcome", "lose_lease", "partition"), "key": string(256, 1),
+                  "at": enum("before_call", "after_call", "after_commit"), "outcome": enum("uncertain", "failed"),
+                  "step": ID, "workflow_id": ID, "attempt": integer(1, 100), "times": integer(1, 1000000),
+                  "duration_ms": integer(1, 31536000000)},
+                 ["key", "at", "outcome", "step", "workflow_id", "attempt", "times", "duration_ms"]))
+    add("dev_faults", "get", "/v1/dev/faults")
+    add("dev_clear_faults", "post", "/v1/dev/faults/clear", body=obj({}))
+    for path in ["/v1/dev/time", "/v1/dev/time/advance", "/v1/dev/time/skip", "/v1/dev/faults",
+                 "/v1/dev/faults/clear"]:
         for operation in paths[path].values():
             operation["x-client-module"] = "Loom.Client.Dev"
     add("worker_inventory", "get", "/v1/workers")

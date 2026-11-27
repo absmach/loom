@@ -263,7 +263,7 @@ completed(Pid, Result, S) ->
         error -> S;
         {E, Rest} ->
             demonitor(maps:get(monitor, E), [flush]),
-            case Result of
+            case faulted(Result, E, S) of
                 {ok, #{operation_result := R} = Details} ->
                     Outcome = case maps:get(outcome, R) of completed -> completed; failed -> failed;
                         cancelled -> cancelled; yielded -> yielded; _ -> uncertain end,
@@ -273,6 +273,23 @@ completed(Pid, Result, S) ->
             _ = loom_worker_sup:stop_worker(sibling(S, loom_worker_sup), Pid),
             capacity(S, release, [maps:get(ref, E)]), S#state{workers = Rest}
     end.
+%% An injected outcome (loom_fault) replaces what the attempt reported.
+faulted({ok, #{operation_result := R} = Details} = Result, Entry, S) ->
+    case loom_fault:enabled(S#state.options) of
+        false -> Result;
+        true ->
+            Where = maps:with([workflow_id, task_id, generation], R),
+            case [O || O <- [uncertain, failed], loom_fault:hit(S#state.options, outcome, Where#{outcome => O})] of
+                [] -> Result;
+                [Forced | _] ->
+                    _ = Entry,
+                    Output = #{<<"reason">> => <<"fault_injected">>},
+                    {ok, Details#{operation_result => (maps:without([receipt_ref, usage_microunits], R))#{
+                        outcome => Forced, output => case Forced of uncertain -> null; failed -> Output end}}}
+            end
+    end;
+faulted(Result, _, _) -> Result.
+
 %% A local attempt that outlived its step timeout is stopped. An interrupted read
 %% fails definitely (step retry policies apply); anything else is a lost worker,
 %% recovered or escalated by the operation's journal and recovery policy.

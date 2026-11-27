@@ -10,6 +10,13 @@ request(Instance, Action, Context, Command) ->
         false -> err(invalid_request);
         true ->
             O = loom_instance:options(Instance),
+            %% An injected partition (loom_fault) cuts every worker off.
+            case loom_fault:partitioned(O) of
+                true -> err(unavailable);
+                false -> request(O, Action, Context, Command, unpartitioned)
+            end
+    end.
+request(O, Action, Context, Command, unpartitioned) ->
             case Action of
                 discover -> discover_waiting(O, Context, Command);
                 pending -> pending(O, Context, maps:get(workflow_id, Command));
@@ -24,8 +31,7 @@ request(Instance, Action, Context, Command) ->
                         {journal_submit, Intent, Pending} -> loom_journal:finish_begin(O, Intent, Pending);
                         Other -> Other
                     end
-            end
-    end.
+            end.
 pending(O, C, Id) ->
     case loom_workflow:lookup(O, C, Id) of
         {ok, P} -> case loom_authorization:check(O, worker_pending, C, #{workflow_id => Id}) of
@@ -159,7 +165,13 @@ start(O, P, E, R) ->
         error -> case live(P, E, R) andalso maps:get(state, R) =:= claimed of
             true ->
                 Reply = #{schema_version => 1, started => true, lease_until_unix_ms => maps:get(lease_until, R)},
-                save(O, E, R#{state => started, start_reply => Reply}), {ok, Reply};
+                I = maps:get(intent, E#execution.result),
+                %% An injected lease loss (loom_fault): the worker runs on as a zombie.
+                Lease = case loom_fault:hit(O, lose_lease, maps:with([workflow_id, task_id, generation], I)) of
+                    true -> now_ms();
+                    false -> maps:get(lease_until, R)
+                end,
+                save(O, E, R#{state => started, start_reply => Reply, lease_until => Lease}), {ok, Reply};
             false -> err(lease_expired) end
     end.
 heartbeat(O, Cmd, P, E, R) ->

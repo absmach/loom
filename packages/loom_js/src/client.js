@@ -209,6 +209,26 @@ export class Client {
     return this.post("/v1/dev/time/skip", {});
   }
 
+  /**
+   * Development server only: inject a fault, such as { kind: "crash", key: "charge",
+   * at: "after_call" } (see Loom.Testing.inject_fault). Kinds: crash (at before_call,
+   * after_call or after_commit of a journaled call), outcome (uncertain or failed),
+   * lose_lease and partition (duration_ms); attempt, times, step and workflow_id narrow it.
+   */
+  injectFault(fault) {
+    return this.post("/v1/dev/faults", fault);
+  }
+
+  /** Development server only: the injected faults, each with how often it fired. */
+  faults() {
+    return this.get("/v1/dev/faults");
+  }
+
+  /** Development server only: remove every injected fault. */
+  clearFaults() {
+    return this.post("/v1/dev/faults/clear", {});
+  }
+
   /** Deliver a signal: { command_id, expected_revision, step_id, signal_name, value }. */
   async signal(runId, body) {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/signals`, await this.#encodeValue(body));
