@@ -69,7 +69,8 @@ From Go, or any other client, send the same JSON to `POST /v1/dev/faults`.
   (`uncertain_mutation`), or a reconcile check settles it.
 - **No repeated work.** Crash `after_commit` and check that the call is not run again.
 - **Undo.** Fail a later step and check that the [saga](execution-primitives.md#sagas-undo-completed-work)
-  refunds the charge.
+  refunds the charge. The [payment demo](../examples/payment_demo/README.md) does
+  this with a real `SIGKILL` of a Python worker.
 - **Zombie workers.** Lose a lease and check that the old worker's late result is
   refused while the step recovers.
 - **Partitions.** Cut workers off longer than their lease and check that runs recover

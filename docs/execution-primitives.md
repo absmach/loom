@@ -613,6 +613,10 @@ Temporal leaves sagas to workflow code (a list of undo functions run in a
 In Loom the undo list is durable state, and the undo run is itself a normal run
 with retries, alerts and history.
 
+The [payment demo](../examples/payment_demo/README.md) runs this end to end: a
+worker is killed right after charging, the card is still charged once, and the
+charge is refunded when shipping fails.
+
 ## Failure handlers
 
 A definition's `on_failure` is a definition whose run Loom starts when a run of it
