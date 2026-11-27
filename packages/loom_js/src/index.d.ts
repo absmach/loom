@@ -164,6 +164,8 @@ export class Context {
   readonly yielded: string | null;
   /** Push only: when Loom stops waiting for this invocation. */
   deadlineUnixMs?: number;
+  /** The schedule slot this run serves, or null. */
+  readonly schedule: { schedule_id: string; occurrence_id: string; kind: "scheduled" | "manual" | "backfill"; scheduled_for_unix_ms?: number } | null;
   /** Milliseconds left before the invocation deadline, or Infinity. */
   readonly remainingMs: number;
   step<T extends Json>(

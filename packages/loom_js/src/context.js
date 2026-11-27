@@ -164,6 +164,14 @@ export class Context {
     return this.identity.attempt_id;
   }
 
+  /**
+   * The schedule slot this run serves, or null: { schedule_id, occurrence_id, kind
+   * ("scheduled", "manual" or "backfill"), scheduled_for_unix_ms }.
+   */
+  get schedule() {
+    return this.envelope.schedule ?? null;
+  }
+
   get generation() {
     return this.envelope.generation ?? 1;
   }

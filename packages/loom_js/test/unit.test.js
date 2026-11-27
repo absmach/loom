@@ -307,6 +307,12 @@ test("sleepUntil records the absolute time and log writes to the log channel", a
   assert.deepEqual([path, body.channel, body.data.level, body.data.message, body.data.fields], ["/v1/worker/stream_emit", "log", "info", "planned", { steps: 3 }]);
 });
 
+test("schedule exposes the slot a scheduled run serves", () => {
+  const slot = { schedule_id: "daily", occurrence_id: "occ-1", kind: "backfill", scheduled_for_unix_ms: 5 };
+  assert.deepEqual(new Context(new FakeClient([]), IDENTITY, { schedule: slot }).schedule, slot);
+  assert.equal(new Context(new FakeClient([]), IDENTITY, {}).schedule, null);
+});
+
 test("step sends a cache request and returns a cached result without running", async () => {
   const client = new FakeClient([{ state: "completed", result: { answer: 42 }, cached: true }]);
   let ran = false;

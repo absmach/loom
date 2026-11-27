@@ -94,6 +94,19 @@ defmodule Loom.Schedule do
     }
   end
 
+  @doc "A backfill of the slots in `[from_unix_ms, until_unix_ms)` (see `Loom.backfill_schedule/3`)."
+  def backfill(snapshot, command_id, from_unix_ms, until_unix_ms, reason) do
+    %{
+      schema_version: 1,
+      schedule_id: snapshot.schedule_id,
+      command_id: command_id,
+      expected_revision: snapshot.revision,
+      start_at_unix_ms: from_unix_ms,
+      end_before_unix_ms: until_unix_ms,
+      reason: reason
+    }
+  end
+
   @doc "Trigger one occurrence at the reviewed revision, without changing the automatic cadence."
   def trigger(snapshot, command_id, reason) do
     %{

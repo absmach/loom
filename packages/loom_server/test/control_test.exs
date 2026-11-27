@@ -619,6 +619,47 @@ defmodule Loom.Server.ControlTest do
     end
   end
 
+  test "a schedule backfills past slots over HTTP and its runs report their slot", t do
+    day = 86_400_000
+    start = div(System.system_time(:millisecond), day) * day - 3 * day
+    assert {:ok, _} = Loom.Client.create_schedule(t.client, %{schedule_command("past") | "start_at_unix_ms" => start})
+    {:ok, current} = Loom.Client.schedule(t.client, "past")
+
+    backfill = %{
+      "command_id" => "rebuild",
+      "expected_revision" => current["revision"],
+      "start_at_unix_ms" => start,
+      "end_before_unix_ms" => start + 2 * day,
+      "reason" => "Rebuild two days"
+    }
+
+    assert {:ok, %{"slots" => 2, "first_slot_unix_ms" => ^start}} =
+             Loom.Client.backfill_schedule(t.client, "past", backfill)
+
+    occurrences =
+      Enum.find_value(1..100, fn _ ->
+        case Loom.Client.schedule_history(t.client, "past") do
+          {:ok, %{"occurrences" => [_, _] = o}} -> if Enum.all?(o, &(&1["status"] == "accepted")), do: o
+          _ -> Process.sleep(50) && nil
+        end
+      end)
+
+    assert Enum.map(occurrences, & &1["kind"]) == ["backfill", "backfill"]
+
+    for %{"workflow_id" => id, "scheduled_for_unix_ms" => at} <- occurrences do
+      assert {:ok, %{"schedule" => %{"kind" => "backfill", "scheduled_for_unix_ms" => ^at}}} =
+               Loom.Client.get(t.client, id)
+    end
+
+    assert {:error, %{status: 422, response: %{"error" => %{"code" => "backfill_in_future"}}}} =
+             Loom.Client.backfill_schedule(t.client, "past", %{
+               backfill
+               | "command_id" => "future",
+                 "expected_revision" => current["revision"] + 1,
+                 "end_before_unix_ms" => System.system_time(:millisecond) + day
+             })
+  end
+
   defp schedule_command(id),
     do: %{
       "command_id" => "create-" <> id,

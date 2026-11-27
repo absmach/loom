@@ -16,7 +16,8 @@ handle_continue(recover, {Registry, Options} = State) ->
     erlang:send_after(1000, self(), retry_schedules),
     {noreply, State}.
 handle_call({Action, Context, Command}, _, {Registry, Options} = State)
-        when Action =:= create_schedule; Action =:= set_schedule; Action =:= trigger_schedule ->
+        when Action =:= create_schedule; Action =:= set_schedule; Action =:= trigger_schedule;
+             Action =:= backfill_schedule ->
     {reply, loom_schedule:command(Action, Registry, Options, Context, Command), State};
 handle_call({Action, Context, Command}, _, {_, Options} = State) when Action =:= schedule_retry; Action =:= cancel_retry ->
     {reply, loom_retry_schedule:command(Action, Options, Context, Command), State};

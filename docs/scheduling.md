@@ -61,6 +61,44 @@ calendar ranges; it does not iterate through every missed minute or dispatch eve
 missed workflow. Existing intent/acknowledgement recovery and permission checks
 remain in effect. At the end of the supported calendar the schedule disables itself.
 
+## Backfill
+
+Catch-up runs at most the latest missed slot. To run every slot of a past range,
+for example to rebuild reports after an outage or to fill history for a new
+schedule, backfill it:
+
+```elixir
+{:ok, schedule} = Loom.schedule(instance, context, "paris-daily")
+{:ok, receipt} = Loom.backfill_schedule(instance, context,
+  Loom.Schedule.backfill(schedule, "rebuild-october", from_ms, until_ms, "Rebuild October reports"))
+# receipt: slots, first_slot_unix_ms, last_slot_unix_ms
+```
+
+Every slot of the schedule's cadence in `[start_at_unix_ms, end_before_unix_ms)`
+becomes an occurrence of kind `backfill`, at most 1,000 per command, and at most 8
+backfill commands can be queued per schedule. The range must have ended
+(`backfill_in_future`), contain a slot (`backfill_empty`) and fit
+(`backfill_too_large`); slots before the schedule's `start_at_unix_ms` do not
+exist. Backfill works while the schedule is paused and does not move its cursor.
+
+Slots start oldest first. Under `overlap: :forbid` each waits until the previous
+run of the schedule has finished (it is not skipped); otherwise up to 10 start per
+scheduler pass, about every second. Each occurrence's identity derives from the
+command and slot, so a restart neither loses nor repeats one. The schedule's
+projection lists queued backfills (`backfill`: `command_id`, `queued_slots`,
+`total_slots`, `next_slot_unix_ms`). HTTP: `POST /v1/schedules/:id/backfill` with
+`command_id`, `expected_revision`, `start_at_unix_ms`, `end_before_unix_ms`,
+`reason`. It requires `manage_schedules`.
+
+### The slot a run serves
+
+Every run a schedule starts (scheduled, manual or backfilled) records its slot as
+`schedule: %{schedule_id, occurrence_id, kind, scheduled_for_unix_ms}` in its
+projection and in each operation envelope (`ctx.schedule` in the JavaScript and
+Python SDKs, `c.Envelope.Schedule` in Go, `envelope.schedule` in Elixir), so a
+backfilled report knows which day it is for. Manual runs have no
+`scheduled_for_unix_ms`.
+
 ## Timezone rules and upgrades
 
 Loom bundles IANA tzdb **2026c**, with 598 names/aliases. Runtime scheduling needs no

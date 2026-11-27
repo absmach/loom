@@ -141,6 +141,12 @@ class Context:
         return self.identity["attempt_id"]
 
     @property
+    def schedule(self) -> Optional[Dict[str, Any]]:
+        """The schedule slot this run serves, or None: ``schedule_id``, ``occurrence_id``,
+        ``kind`` (``scheduled``, ``manual`` or ``backfill``) and ``scheduled_for_unix_ms``."""
+        return self.envelope.get("schedule")
+
+    @property
     def generation(self) -> int:
         return self.envelope.get("generation", 1)
 

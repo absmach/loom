@@ -167,6 +167,21 @@ defmodule Loom do
   def trigger_schedule(instance, context, command),
     do: call(fn -> :loom_control.trigger_schedule(instance, context, command) end)
 
+  @doc """
+  Run every slot of a schedule in `[start_at_unix_ms, end_before_unix_ms)`, a past
+  range, as `backfill` occurrences (`Loom.Schedule.backfill/5` builds the command).
+  At most 1,000 slots per command and 8 queued commands per schedule; works while
+  the schedule is paused. Slots start oldest first: one at a time, each after the
+  previous run finished, under `overlap: :forbid`, else up to 10 per pass. Each run
+  reports its `schedule` slot (`scheduled_for_unix_ms`), and so do operation
+  envelopes. The receipt has `slots`, `first_slot_unix_ms` and `last_slot_unix_ms`;
+  errors are `backfill_in_future`, `backfill_too_large`, `backfill_empty` and
+  `backfill_queue_full`. Requires `:manage_schedules`.
+  """
+  @spec backfill_schedule(instance(), context(), map()) :: result()
+  def backfill_schedule(instance, context, command),
+    do: call(fn -> :loom_control.backfill_schedule(instance, context, command) end)
+
   @doc "Read a schedule; never advances its cursor or triggers a workflow."
   @spec schedule(instance(), context(), binary()) :: result()
   def schedule(instance, context, schedule_id),

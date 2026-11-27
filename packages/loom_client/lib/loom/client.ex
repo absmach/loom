@@ -215,6 +215,9 @@ defmodule Loom.Client do
   def trigger_schedule(client, id, command),
     do: request(client, :post, schedule_path(id) <> "/trigger", command)
 
+  def backfill_schedule(client, id, command),
+    do: request(client, :post, schedule_path(id) <> "/backfill", command)
+
   def schedule_history(client, id, options \\ []),
     do: get_query(client, schedule_path(id) <> "/history", options)
 

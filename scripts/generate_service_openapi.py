@@ -250,6 +250,8 @@ def generate():
     add("schedule", "get", "/v1/schedules/{schedule}")
     add("set_schedule", "post", "/v1/schedules/{schedule}/set", body=obj({**REV, "enabled": BOOL, "reason": string(4096)}))
     add("trigger_schedule", "post", "/v1/schedules/{schedule}/trigger", body=obj({**REV, "reason": string(4096)}))
+    add("backfill_schedule", "post", "/v1/schedules/{schedule}/backfill",
+        body=obj({**REV, "start_at_unix_ms": integer(), "end_before_unix_ms": integer(1), "reason": string(4096)}))
     add("schedule_history", "get", "/v1/schedules/{schedule}/history", {"after_sequence": integer(), "limit": integer(1, 100)})
     add("schedule_result", "get", "/v1/schedule-commands/{command}")
     nullable_units = {"anyOf": [integer(), {"type": "null"}]}

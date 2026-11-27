@@ -157,6 +157,9 @@ validate(Type, Value) ->
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             S when S =:= set_schedule; S =:= trigger_schedule ->
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
+            backfill_schedule ->
+                require(maps:get(start_at_unix_ms, Value) < maps:get(end_before_unix_ms, Value), [end_before_unix_ms], invalid_range),
+                require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             attempt_report ->
                 require(maps:is_key(measurements, Value) orelse maps:is_key(attribution, Value), [], empty_report),
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required),
@@ -300,6 +303,10 @@ schema(set_schedule) -> object(#{schema_version => version, command_id => id, sc
     expected_revision => revision, enabled => {enum, [true, false]}, reason => {text, 4096}});
 schema(trigger_schedule) -> object(#{schema_version => version, command_id => id, schedule_id => id,
     expected_revision => revision, reason => {text, 4096}});
+%% Run every slot of the schedule in [start_at_unix_ms, end_before_unix_ms).
+schema(backfill_schedule) -> object(#{schema_version => version, command_id => id, schedule_id => id,
+    expected_revision => revision, start_at_unix_ms => {integer, 0, ?MAX_INTEGER},
+    end_before_unix_ms => {integer, 1, ?MAX_INTEGER}, reason => {text, 4096}});
 schema(schedule_get) -> object(#{schema_version => version, schedule_id => id});
 schema(schedule_list) -> object(#{schema_version => version, after_id => {text, 256}, limit => {integer, 1, 100}});
 schema(schedule_history) -> object(#{schema_version => version, schedule_id => id,
@@ -537,6 +544,9 @@ schema(operation) -> object(#{schema_version => version, instance_id => id,
     repair => {optional, object(#{group_id => id, evidence_attempt_id => id, candidate_digest => digest,
         progress_digest => digest, receipt_ref => id})},
     retry_of => {optional, object(#{attempt_id => id, operation_id => id, generation => {integer, 1, ?MAX_INTEGER}, receipt_ref => id})},
+    %% The schedule slot a scheduled, manual or backfilled run serves.
+    schedule => {optional, object(#{schedule_id => id, occurrence_id => id, kind => {enum, [scheduled, manual, backfill]},
+        scheduled_for_unix_ms => {optional, {integer, 0, ?MAX_INTEGER}}})},
     budget => {optional, object(#{reserved_microunits => {integer, 0, ?MAX_INTEGER}})}});
 schema(result) -> object(#{schema_version => version, instance_id => id,
     scope => scope_schema(), workflow_id => id, task_id => id, attempt_id => id,

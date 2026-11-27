@@ -41,7 +41,7 @@ build(Options, Context, Command) ->
     #project{id = Id, requested_by = maps:get(id, maps:get(actor, Context)),
         created_at = Now div 1000, planning_context = #{workflow => maps:merge(maps:merge(maps:merge(W, Rewind),
             maps:with([traceparent, orchestrated_parent, orchestrated_step, orchestrated_entry, orchestrated_item,
-                continued_from, handles_failure_of, replayed_from], Options)),
+                continued_from, handles_failure_of, replayed_from, schedule], Options)),
             loom_worker_build:pin(Options, Definition))}}.
 
 hash(Value) ->
@@ -70,13 +70,18 @@ output(#task{execution_history = History}) ->
 envelope(Project, Task, ExecutionId) ->
     W = metadata(Project), S = step(Project, Task#task.id),
     %% Inputs and dependency outputs are bound to this exact operation envelope.
-    #{schema_version => 1, instance_id => maps:get(instance_id, W),
+    Envelope = #{schema_version => 1, instance_id => maps:get(instance_id, W),
         scope => maps:get(scope, maps:get(context, W)), workflow_id => Project#project.id,
         task_id => Task#task.id, attempt_id => ExecutionId, operation_id => ExecutionId,
         operation => maps:get(operation, S), operation_version => maps:get(operation_version, S),
         generation => 1, input_digest => binary:copy(<<"0">>, 64),
         deadline_unix_ms => maps:get(deadline, W), input => #{}, effect => read_only,
-        max_output_bytes => maps:get(max_output_bytes, maps:get(limits, maps:get(definition, W)))}.
+        max_output_bytes => maps:get(max_output_bytes, maps:get(limits, maps:get(definition, W)))},
+    %% A scheduled run's code sees which slot it serves.
+    case maps:find(schedule, W) of
+        {ok, Slot} -> Envelope#{schedule => Slot};
+        error -> Envelope
+    end.
 
 save(Project, Statuses, Options, Type, Data) -> save(Project, Statuses, Options, Type, Data, []).
 save(Project, Statuses, Options, Type, Data, Writes) ->
@@ -335,6 +340,7 @@ summary(Project) ->
         handles_failure_of => maps:get(handles_failure_of, W, null),
         replayed_from => maps:get(replayed_from, W, null),
         rewound_from => maps:get(rewound_from, W, null),
+        schedule => maps:get(schedule, W, null),
         definition_version => maps:get(definition_version, Definition), policy_version => maps:get(policy_version, Definition),
         revision => maps:get(revision, W), status => Status,
         created_at_unix_ms => maps:get(created_at, W), deadline_unix_ms => maps:get(deadline, W),

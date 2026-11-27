@@ -296,6 +296,7 @@ remote workers. The immutable overlap policy controls concurrent occurrences; se
 | `create_schedule(client, command)` | `/v1/schedules` | `command_id`, `schedule_id`, `workflow`, `version`, `input`, `reason`, `start_at_unix_ms`, `timezone`, `misfire`, `misfire_grace_ms`, `enabled`, exactly one of `interval_ms` / `cron` / `once: true` |
 | `set_schedule(client, id, command)` | `/v1/schedules/:id/set` | `command_id`, `expected_revision`, `enabled`, `reason` |
 | `trigger_schedule(client, id, command)` | `/v1/schedules/:id/trigger` | `command_id`, `expected_revision`, `reason` |
+| `backfill_schedule(client, id, command)` | `/v1/schedules/:id/backfill` | `command_id`, `expected_revision`, `start_at_unix_ms`, `end_before_unix_ms` (a past range, at most 1,000 slots), `reason`; see [backfill](../../docs/scheduling.md#backfill) |
 
 `workflow`/`version` must be allowlisted for the principal and registered by the host;
 the API accepts no executable definition. `input` is bounded JSON, preserving nulls.

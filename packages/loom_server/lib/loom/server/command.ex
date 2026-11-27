@@ -105,7 +105,8 @@ defmodule Loom.Server.Command do
           {:max_keys, :optional},
           {:remove, :optional}
         ],
-    trigger_schedule: @revision ++ [:reason]
+    trigger_schedule: @revision ++ [:reason],
+    backfill_schedule: @revision ++ [:start_at_unix_ms, :end_before_unix_ms, :reason]
   }
 
   # Field names come solely from these schemas. Never atomize incoming objects.

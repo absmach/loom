@@ -169,7 +169,18 @@ type Envelope struct {
 	OperationVersion string          `json:"operation_version"`
 	Generation       int             `json:"generation"`
 	Input            json.RawMessage `json:"input"`
-	Raw              json.RawMessage `json:"-"`
+	// Schedule is the schedule slot this run serves, or nil.
+	Schedule *ScheduleSlot   `json:"schedule,omitempty"`
+	Raw      json.RawMessage `json:"-"`
+}
+
+// ScheduleSlot names the schedule occurrence a run serves; Kind is "scheduled",
+// "manual" or "backfill", and ScheduledForUnixMs is zero for a manual run.
+type ScheduleSlot struct {
+	ScheduleID         string `json:"schedule_id"`
+	OccurrenceID       string `json:"occurrence_id"`
+	Kind               string `json:"kind"`
+	ScheduledForUnixMs int64  `json:"scheduled_for_unix_ms"`
 }
 
 // NewContext builds a context for one attempt (the Worker does this).

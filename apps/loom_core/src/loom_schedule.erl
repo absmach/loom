@@ -1,10 +1,21 @@
 %% One local recovery owner serializes schedule commands and bounded due batches.
 %% Cursor + occurrence intent commit before submission. Recovery reuses the exact
 %% submission identity, never replays an already-created workflow or its effects.
+%%
+%% Backfill (`backfill_schedule`) queues every slot of a past range, at most
+%% 1,000 per command and 8 commands per schedule, paused or not. Queued slots run
+%% oldest first, as occurrences of kind `backfill` with an identity derived from
+%% the command and slot, so a crash never runs one twice. With `overlap: forbid`
+%% each waits for the previous run to finish instead of being skipped; otherwise
+%% up to 10 slots start per pass. Every run of a schedule carries its slot
+%% (`schedule` in its projection and operation envelopes).
 -module(loom_schedule).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([call/4, query/4, initialize/1, command/5, run_due/2, run_due/3]).
 -define(MAX, 9007199254740991).
+-define(MAX_BACKFILL_SLOTS, 1000).
+-define(MAX_BACKFILLS, 8).
+-define(BACKFILL_PER_PASS, 10).
 
 %% The existing instance-wide 128-schedule contract also bounds SQL reads.
 schedules(Options) ->
@@ -110,6 +121,22 @@ update(trigger_schedule, Options, Context, C, #{pending := null, last_sequence :
             {ok, save_occurrence(Options, S, Occ), #{expected_revision => maps:get(revision, S),
                 occurrence_id => maps:get(occurrence_id, Occ), sequence => N + 1}}
     end;
+update(backfill_schedule, _, _, C, #{revision := R} = S) when R < ?MAX ->
+    From = maps:get(start_at_unix_ms, C), Until = maps:get(end_before_unix_ms, C),
+    Queue = maps:get(backfill, S, []),
+    case {Until =< utc_ms(), length(Queue) < ?MAX_BACKFILLS,
+            loom_schedule_time:slots(S, From, Until, ?MAX_BACKFILL_SLOTS)} of
+        {false, _, _} -> err(backfill_in_future);
+        {_, false, _} -> err(backfill_queue_full);
+        {_, _, too_many} -> err(backfill_too_large);
+        {_, _, {ok, []}} -> err(backfill_empty);
+        {true, true, {ok, Slots}} ->
+            Entry = #{command_id => maps:get(command_id, C), slots => Slots, total => length(Slots)},
+            {ok, S#{revision => R + 1, backfill => Queue ++ [Entry]},
+                #{expected_revision => R, slots => length(Slots), first_slot_unix_ms => hd(Slots),
+                  last_slot_unix_ms => lists:last(Slots)}}
+    end;
+update(backfill_schedule, _, _, _, _) -> err(schedule_revision_exhausted);
 update(trigger_schedule, _, _, _, #{pending := null}) -> err(schedule_exhausted);
 update(trigger_schedule, _, _, _, _) -> err(schedule_busy).
 
@@ -189,6 +216,9 @@ projection(Options, S) ->
         timezone_database => maps:get(version, maps:get(timezone_rules, S, #{version => <<"UTC">>})),
         dst_gap => skip, dst_fold => both,
         overlap => maps:get(overlap,C,allow),
+        backfill => [#{command_id => Id, queued_slots => length(Slots), total_slots => Total,
+            next_slot_unix_ms => case Slots of [Next | _] -> Next; [] -> null end}
+            || #{command_id := Id, slots := Slots, total := Total} <- maps:get(backfill, S, [])],
         misfire => maps:get(misfire, C), misfire_grace_ms => maps:get(misfire_grace_ms, C)}.
 
 run_due(Registry, Options) -> run_due(Registry, Options, utc_ms()).
@@ -197,7 +227,7 @@ run_due(Registry, Options) -> run_due(Registry, Options, utc_ms()).
 run_due(Registry, Options, Now) ->
     Rows = schedules(Options),
     Due = lists:sort([Key || #workflow_schedule{id = Key, data = #{version := 1} = S} <- Rows,
-        maps:get(pending, S) =/= null orelse (maps:get(enabled, S) andalso
+        maps:get(pending, S) =/= null orelse maps:get(backfill, S, []) =/= [] orelse (maps:get(enabled, S) andalso
             is_integer(maps:get(next_due, S)) andalso maps:get(next_due, S) =< Now)]),
     %% Round-robin discovery prevents unavailable submissions from starving other
     %% schedules. This cursor is only a fairness hint; all work identity is durable.
@@ -207,7 +237,8 @@ run_due(Registry, Options, Now) ->
     Batch = lists:sublist(Ordered, 16),
     lists:foreach(fun(Key) ->
         claim_due(Options, Key, Now),
-        finish_pending(Registry, Options, Key)
+        finish_pending(Registry, Options, Key),
+        backfill(Registry, Options, Key, ?BACKFILL_PER_PASS)
     end, Batch),
     case Batch of [] -> ok; _ -> erlang:put(CursorKey, lists:last(Batch)), ok end.
 
@@ -229,6 +260,35 @@ claim_due(Options, Key, Now) ->
                         put_schedule(Store, Key, Updated)
                 end;
             _ -> ok
+        end
+    end).
+
+%% Start up to N queued backfill slots, one occurrence at a time.
+backfill(_, _, _, 0) -> ok;
+backfill(Registry, Options, Key, N) ->
+    case claim_backfill(Options, Key) of
+        claimed -> finish_pending(Registry, Options, Key), backfill(Registry, Options, Key, N - 1);
+        none -> ok
+    end.
+
+claim_backfill(Options, Key) ->
+    Store = store(Options),
+    loom_store:transaction(Store, fun() ->
+        case loom_store:get(Store, workflow_schedules, Key) of
+            {ok, #workflow_schedule{data = #{version := 1, pending := null, last_sequence := N,
+                    backfill := [#{command_id := Command, slots := [Slot | Rest]} = Entry | Queue]} = S}} when N < ?MAX ->
+                %% With overlap forbidden a slot waits for the previous run.
+                case overlap(Options, S) of
+                    true -> none;
+                    false ->
+                        Occ = occurrence(Options, S, maps:get(context, S), {backfill, Command, Slot},
+                            #{kind => backfill, status => pending, first_due_unix_ms => Slot,
+                              scheduled_for_unix_ms => Slot, missed_count => 0, backfill_command_id => Command}),
+                        Remaining = case Rest of [] -> Queue; _ -> [Entry#{slots => Rest} | Queue] end,
+                        put_schedule(Store, Key, save_occurrence(Options, S#{backfill => Remaining}, Occ)),
+                        claimed
+                end;
+            _ -> none
         end
     end).
 
@@ -269,7 +329,7 @@ finish_pending(Registry, Options, Key) ->
                         _ -> err(idempotency_conflict)
                     end;
                 {error, not_found} -> case occurrence_authority(Options, Key, O) of
-                    ok -> loom_control:submit_scheduled(Registry, Options, Context, Submission);
+                    ok -> loom_control:submit_scheduled(Registry, Options#{schedule => slot(Key, O)}, Context, Submission);
                     Error -> Error
                 end
             end,
@@ -279,9 +339,18 @@ finish_pending(Registry, Options, Key) ->
             end
     end.
 
+%% The slot a run serves, recorded on the run.
+slot({_, Id}, O) ->
+    Base = #{schedule_id => Id, occurrence_id => maps:get(occurrence_id, O), kind => maps:get(kind, O)},
+    case maps:get(scheduled_for_unix_ms, O, null) of
+        null -> Base;
+        At -> Base#{scheduled_for_unix_ms => At}
+    end.
+
 occurrence_authority(Options, Key, O) ->
     {Action, Resource} = case maps:get(kind, O) of
-        scheduled -> {run_schedule, (resource(Options, Key))#{submission => maps:get(submission, O)}};
+        Kind when Kind =:= scheduled; Kind =:= backfill ->
+            {run_schedule, (resource(Options, Key))#{submission => maps:get(submission, O)}};
         manual -> {trigger_schedule, (resource(Options, Key))#{command => maps:get(trigger_command, O), action => trigger_schedule}}
     end,
     authorize(Options, Action, maps:get(context, O), Resource).

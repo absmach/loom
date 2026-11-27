@@ -137,6 +137,11 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(Context(logs, IDENTITY, {}).log("info", "planned", steps=3), 7)
         self.assertEqual((logs.calls[0][1]["channel"], logs.calls[0][1]["data"]["fields"]), ("log", {"steps": 3}))
 
+    def test_schedule_exposes_the_slot_a_scheduled_run_serves(self):
+        slot = {"schedule_id": "daily", "occurrence_id": "occ-1", "kind": "backfill", "scheduled_for_unix_ms": 5}
+        self.assertEqual(Context(FakeClient([]), IDENTITY, {"schedule": slot}).schedule, slot)
+        self.assertIsNone(Context(FakeClient([]), IDENTITY, {}).schedule)
+
     def test_step_sends_a_cache_request_and_returns_a_cached_result(self):
         client = FakeClient([{"state": "completed", "result": {"answer": 42}, "cached": True}])
         ran = []

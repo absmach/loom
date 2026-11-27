@@ -939,8 +939,11 @@ defmodule Loom.Server.Router do
          p,
          body
        )
-       when action in ["set", "trigger"] do
-    function = if action == "set", do: :set_schedule, else: :trigger_schedule
+       when action in ["set", "trigger", "backfill"] do
+    function =
+      %{"set" => :set_schedule, "trigger" => :trigger_schedule, "backfill" => :backfill_schedule}[
+        action
+      ]
 
     command(
       conn,

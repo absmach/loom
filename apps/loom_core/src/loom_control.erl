@@ -4,7 +4,7 @@
 -export([cancel_child/4]).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([report_attempt/3]).
--export([create_schedule/3, set_schedule/3, trigger_schedule/3, submit_scheduled/4]).
+-export([create_schedule/3, set_schedule/3, trigger_schedule/3, backfill_schedule/3, submit_scheduled/4]).
 -export([set_budget/3, set_outstanding_capacity/3, set_capacity/3, bulk_retry/3, bulk_cancel/3, submit/3, decide_gate/3, cancel/3, reconcile/3, cancel_effect/3, resume/3, retry/3, schedule_retry/3, cancel_retry/3, correct_usage/3]).
 
 report_attempt_call(Instance, Context, Command) -> loom_attempt_reports:submit(Instance, Context, Command).
@@ -245,6 +245,9 @@ set_schedule(Instance, Context, Value) ->
 
 trigger_schedule(Instance, Context, Value) ->
     loom_api:command(fun() -> trigger_schedule_call(Instance, Context, Value) end).
+
+backfill_schedule(Instance, Context, Value) ->
+    loom_api:command(fun() -> loom_schedule:call(backfill_schedule, Instance, Context, Value) end).
 
 set_budget(Instance, Context, Value) ->
     loom_api:command(fun() -> set_budget_call(Instance, Context, Value) end).
