@@ -171,6 +171,11 @@
           "type": "string",
           "x-max-utf8-bytes": 256
         },
+        "description": {
+          "maxLength": 2048,
+          "type": "string",
+          "x-max-utf8-bytes": 2048
+        },
         "flow": {
           "additionalProperties": false,
           "properties": {
@@ -243,6 +248,9 @@
           },
           "required": [],
           "type": "object"
+        },
+        "input_schema": {
+          "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
         },
         "limits": {
           "additionalProperties": false,
@@ -1667,6 +1675,11 @@
       "type": "string",
       "x-max-utf8-bytes": 256
     },
+    "description": {
+      "maxLength": 2048,
+      "type": "string",
+      "x-max-utf8-bytes": 2048
+    },
     "flow": {
       "additionalProperties": false,
       "properties": {
@@ -1739,6 +1752,9 @@
       },
       "required": [],
       "type": "object"
+    },
+    "input_schema": {
+      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
     },
     "limits": {
       "additionalProperties": false,

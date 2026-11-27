@@ -125,6 +125,35 @@ Expired/ahead cursors return 409 with `oldest_cursor` and `latest_cursor`. Read 
 snapshot and explicitly recover from its revision; never silently skip expired
 events. Native protocol nulls become JSON `null`.
 
+## Workflows as MCP tools
+
+Agents that speak the [Model Context Protocol](https://modelcontextprotocol.io)
+(Claude, ChatGPT, IDE agents, your own) can start durable workflows directly:
+point them at `POST /v1/mcp` with the same bearer credential as the HTTP API.
+It is Streamable HTTP with JSON responses (protocol 2025-11-25, 2025-06-18 or
+2025-03-26), with `initialize`, `ping`, `tools/list` and `tools/call`.
+
+- **One tool per workflow** the credential may submit, named after the workflow
+  (`<name>_v<version>` when it has several versions), described by the
+  definition's `description` and typed by its `input_schema`, so the model knows
+  what to send.
+- **A call starts a run** and waits up to 20 seconds. A finished run returns
+  `structuredContent: {workflow_id, status, output}`, where `output` holds the final
+  steps' outputs by step ID. Failed, cancelled, rejected and suspended runs are tool
+  errors. A run still going returns its status, and `loom_get_run` (`workflow_id`,
+  `wait_seconds` 0–25) reads and waits for it later.
+- **Input that does not match `input_schema`** is a tool error naming the path
+  and the rule, so the model can correct its call. Everything else is the normal
+  submission: native authorization, flow control, limits, rate limits.
+- **Retries:** the run identity derives from the `Mcp-Session-Id` the server
+  returns on `initialize` and the JSON-RPC request ID, so a retried request
+  reaches the same run. Without a session, every call starts a new run.
+
+```json
+{"mcpServers": {"loom": {"type": "http", "url": "https://loom.example.com/v1/mcp",
+  "headers": {"Authorization": "Bearer <application token>"}}}}
+```
+
 ## Validation and limits
 
 ```sh

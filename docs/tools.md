@@ -8,6 +8,7 @@ platform catalogue; neither runs a second workflow scheduler.
 
 | Task | Interface |
 | --- | --- |
+| Let any MCP agent run your workflows as tools | `POST /v1/mcp` on the server; see [workflows as MCP tools](../packages/loom_server/README.md#workflows-as-mcp-tools). |
 | Discover or call a platform API/tool | `python3 scripts/loom.py tools` and `python3 scripts/loom.py call TOOL arguments.json`; see [tool configuration](#host-configuration). |
 | Author, validate, test or deploy a workflow | [Authoring commands](authoring.md) through `scripts/loom_dev.py` or the CLI/MCP catalogue. |
 | Run a local server for workers, with virtual time | `mix loom.serve` in `packages/loom_server`; see [the local development server](getting-started.md#local-development-server). |

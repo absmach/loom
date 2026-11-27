@@ -637,6 +637,34 @@ defmodule Loom.Server.Router do
     result(conn, reply)
   end
 
+  # Workflows as MCP tools (Streamable HTTP; JSON responses, no server stream).
+  defp dispatch(%{method: "POST", path_info: ["v1", "mcp"]} = conn, config, p, body) do
+    session =
+      case get_req_header(conn, "mcp-session-id") do
+        [value] when byte_size(value) in 1..128 -> value
+        _ -> nil
+      end
+
+    case Loom.Server.MCP.handle(config, p, session, body) do
+      :notification ->
+        send_resp(conn, 202, "")
+
+      {:new_session, reply} ->
+        conn
+        |> put_resp_header("mcp-session-id", Base.encode16(:crypto.strong_rand_bytes(16), case: :lower))
+        |> json(200, reply)
+
+      reply ->
+        json(conn, 200, reply)
+    end
+  end
+
+  defp dispatch(%{method: "DELETE", path_info: ["v1", "mcp"]} = conn, _, _, _),
+    do: send_resp(conn, 204, "")
+
+  defp dispatch(%{method: "GET", path_info: ["v1", "mcp"]} = conn, _, _, _),
+    do: send_resp(conn, 405, "")
+
   defp dispatch(%{method: "POST", path_info: ["v1", "runs"]} = conn, config, p, body) do
     reply =
       with {:ok, native} <- submission(config, p, body),

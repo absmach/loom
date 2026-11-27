@@ -50,7 +50,7 @@ trigger_schedule_call(Instance, Context, Command) -> loom_schedule:call(trigger_
 %% current submit authority and operation registry validation remain mandatory.
 submit_scheduled(Registry, Options, Context, Command) ->
     case loom_workflow:boundary(submission, Context, Command) of
-        ok -> case validate_definition(maps:get(definition, Command), Options) of
+        ok -> case validate_submission(Command, Options) of
             {ok, _} -> case authorize_unpaused(Options, Context, Command) of
                 Decision when Decision =:= ok; Decision =:= hold ->
                     start_with(Options, Context, Command, held(Decision, Options, Context, Command,
@@ -118,8 +118,7 @@ submit_call(Instance, Context, Command) ->
     end.
 
 admit(Instance, Options, Context, Command) ->
-    Definition = maps:get(definition, Command),
-    case validate_definition(Definition, Options) of
+    case validate_submission(Command, Options) of
         {ok, _} ->
             case authorize_unpaused(Options, Context, Command) of
                 Decision when Decision =:= ok; Decision =:= hold ->
@@ -401,6 +400,23 @@ held(hold, Options, Context, Command, Start) ->
             run -> Start(Project);
             Other -> Other
         end
+    end.
+
+%% The definition, then the input against the definition's input_schema.
+validate_submission(Command, Options) ->
+    Definition = maps:get(definition, Command),
+    case validate_definition(Definition, Options) of
+        {ok, _} = Ok ->
+            case maps:find(input_schema, Definition) of
+                error -> Ok;
+                {ok, Schema} ->
+                    case loom_input_schema:check(Schema, maps:get(input, Command, null)) of
+                        ok -> Ok;
+                        {error, Path, Reason} -> {error, #{schema_version => 1, code => invalid_input,
+                            path => [input | Path], reason => Reason}}
+                    end
+            end;
+        Error -> Error
     end.
 
 %% The trusted registry, then the instance's rate limiters for declared steps.

@@ -83,6 +83,15 @@ valid without source changes. Child definitions use the same schema recursively.
 for precise fields; native validation also enforces graph and byte limits that JSON
 Schema alone cannot express. UTF-8 byte limits may be stricter than character limits.
 Definitions are limited to 128 KiB, 256 authored steps, and 32 returned diagnostics.
+
+A definition may carry a `description` (up to 2 KiB) and an `input_schema`, a
+subset of JSON Schema: `type`, `properties`, `required`, `additionalProperties`,
+`items`, `enum`, `const`, numeric and length bounds, `minItems`/`maxItems`,
+`anyOf`/`allOf`/`oneOf` and annotations. Other keywords (such as `$ref` or
+`pattern`) are rejected as `unsupported_keyword` rather than ignored. Every
+submission's input must satisfy it (`invalid_input` with the input path), and the
+[MCP endpoint](../packages/loom_server/README.md#workflows-as-mcp-tools) publishes
+both, so agents can call the workflow as a typed tool.
 Paths use JSON Pointer with zero-based array indices.
 
 Local validation uses the example contracts; pass `--catalogue FILE` to validate

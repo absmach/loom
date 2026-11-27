@@ -458,6 +458,10 @@ schema(session_query) -> object(#{schema_version => version,
 schema(context) -> object(#{schema_version => version,
     scope => scope_schema(), actor => object(#{id => id, authority_ref => id})});
 schema(definition) -> object(#{schema_version => version, name => id,
+    %% What the workflow does and what input it takes, for people and agents
+    %% (tool interfaces publish both); submissions must satisfy input_schema.
+    description => {optional, {text, 2048}},
+    input_schema => {optional, json},
     admission_policy => {optional, {enum, [fail, suspend]}},
     flow => {optional, flow()},
     sticky => {optional, {enum, [soft, hard]}},
@@ -647,6 +651,14 @@ check(json, Value, _) when is_float(Value); Value =:= true; Value =:= false; Val
 check(_, _, Path) -> invalid(Path, invalid_type).
 
 topology(Definition) ->
+    case maps:find(input_schema, Definition) of
+        {ok, Schema} ->
+            case loom_input_schema:valid(Schema) of
+                ok -> ok;
+                {error, SchemaPath, SchemaReason} -> invalid([input_schema | SchemaPath], SchemaReason)
+            end;
+        error -> ok
+    end,
     flow_policy(maps:get(flow, Definition, none)),
     lists:foreach(fun({N, C}) -> conditions_valid(maps:get(filter, C, []), [cancel_on, N - 1, filter]) end,
         lists:enumerate(maps:get(cancel_on, Definition, []))),
