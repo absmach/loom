@@ -5,11 +5,12 @@
 -export([compact/1,encode/1,decode/1]).
 
 compact(P=#project{planning_context=#{workflow:=W}}) ->
-    Base=maps:with([instance_id,revision,created_at,finished_at,updated_at,deadline,statuses,task_ids],W),
+    Base=maps:with([instance_id,revision,created_at,finished_at,updated_at,deadline,statuses,task_ids|links()],W),
+    Held=case maps:find(hold,W) of {ok,H}->Base#{hold=>maps:with([status],H)}; error->Base end,
     Definition=maps:get(definition,W,#{}),
     Steps=[maps:with([id,kind,operation,operation_version],S)||S<-maps:get(steps,Definition,[])],
-    Small=Base#{context=>maps:with([scope],maps:get(context,W,#{})),
-        submission=>maps:with([host_run_id,session],maps:get(submission,W,#{})),
+    Small=Held#{context=>maps:with([scope],maps:get(context,W,#{})),
+        submission=>maps:with([host_run_id,session,tags,ttl_ms],maps:get(submission,W,#{})),
         definition=>(maps:with([name,definition_version,policy_version],Definition))#{steps=>Steps}},
     P#project{requested_by=undefined,planning_context=#{workflow=>Small}};
 compact(E=#execution{result=R}) ->
@@ -27,24 +28,13 @@ compact(Record) -> Record.
 %% this format; binary identifiers remain lossless base64 and atoms never intern.
 encode(Record) -> encode(Record,2).
 
-%% Session-bearing summaries use the existing native compact format. Positional
-%% p1/p2 rows remain byte-compatible; legacy rows have no inferred correlation.
-encode(P=#project{planning_context=#{workflow:=#{submission:=#{session:=_}}}},_) ->
-    loom_pg_records:encode(compact(P));
+%% Summaries carrying a session, tags, a hold, a worker build or a link to another
+%% run use the existing native compact format. Positional p1/p2 rows remain
+%% byte-compatible; legacy rows have no inferred correlation.
 encode(P=#project{planning_context=#{workflow:=W}},Version) ->
-    B=fun(V)->b(V,Version) end, OptionalB=fun(V)->optional_b(V,Version) end,
-    case W of
-        #{instance_id:=I,context:=#{scope:=#{application:=A,tenant:=T,resource:=R}},
-          submission:=#{host_run_id:=Host},definition:=#{name:=Name,definition_version:=DV,policy_version:=PV,steps:=Steps},
-          revision:=Rev,created_at:=Created,deadline:=Deadline,task_ids:=Ids,statuses:=Statuses} ->
-            Value=[tag(project,Version),B(P#project.id),atom_to_binary(P#project.status),B(I),[B(A),B(T),B(R)],
-                B(Host),B(Name),B(DV),B(PV),Rev,Created,Deadline,maps:get(updated_at,W,Created),maps:get(finished_at,W,null),
-                [[B(maps:get(id,S)),atom_to_binary(maps:get(kind,S)),OptionalB(maps:get(operation,S,undefined)),
-                    OptionalB(maps:get(operation_version,S,undefined))]||S<-Steps],
-                [[B(K),B(V)]||{K,V}<-lists:sort(maps:to_list(Ids))],
-                [[B(K),atom_to_binary(V)]||{K,V}<-lists:sort(maps:to_list(Statuses))]],
-            iolist_to_binary(json:encode(Value));
-        _ -> loom_pg_records:encode(compact(P))
+    case extended(W) of
+        true -> loom_pg_records:encode(compact(P));
+        false -> positional(P,W,Version)
     end;
 encode(P=#project{},_) -> loom_pg_records:encode(P);
 encode(E=#execution{result=R},_) when is_map_key(call_liability,R); is_map_key(call_usage_overflow,R) ->
@@ -58,6 +48,30 @@ encode(E=#execution{result=R},Version) ->
         case maps:find(budget_usage,R) of error->[];{ok,U}->[U] end,
         case maps:find(budget_corrections,R) of error->[];{ok,Cs}->[[maps:get(usage_microunits,C)||C<-Cs]] end],
     iolist_to_binary(json:encode(Value)).
+
+
+%% Run links and summary fields that postdate the positional format.
+links() -> [worker_build,continued_from,handles_failure_of,compensates,compensation,
+    replayed_from,rewound_from,schedule,called_by].
+extended(W) ->
+    lists:any(fun(K)->is_map_key(K,W) end,[hold|links()]) orelse
+        lists:any(fun(K)->is_map_key(K,maps:get(submission,W,#{})) end,[session,tags,ttl_ms]).
+
+positional(P,W,Version) ->
+    B=fun(V)->b(V,Version) end, OptionalB=fun(V)->optional_b(V,Version) end,
+    case W of
+        #{instance_id:=I,context:=#{scope:=#{application:=A,tenant:=T,resource:=R}},
+          submission:=#{host_run_id:=Host},definition:=#{name:=Name,definition_version:=DV,policy_version:=PV,steps:=Steps},
+          revision:=Rev,created_at:=Created,deadline:=Deadline,task_ids:=Ids,statuses:=Statuses} ->
+            Value=[tag(project,Version),B(P#project.id),atom_to_binary(P#project.status),B(I),[B(A),B(T),B(R)],
+                B(Host),B(Name),B(DV),B(PV),Rev,Created,Deadline,maps:get(updated_at,W,Created),maps:get(finished_at,W,null),
+                [[B(maps:get(id,S)),atom_to_binary(maps:get(kind,S)),OptionalB(maps:get(operation,S,undefined)),
+                    OptionalB(maps:get(operation_version,S,undefined))]||S<-Steps],
+                [[B(K),B(V)]||{K,V}<-lists:sort(maps:to_list(Ids))],
+                [[B(K),atom_to_binary(V)]||{K,V}<-lists:sort(maps:to_list(Statuses))]],
+            iolist_to_binary(json:encode(Value));
+        _ -> loom_pg_records:encode(compact(P))
+    end.
 
 field(R,Key,Keys) -> case maps:find(Key,R) of
     error -> [];

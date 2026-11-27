@@ -100,7 +100,7 @@ defmodule Loom.Server.CompleteAPITest do
     %{client: %{url: "http://127.0.0.1:#{port}", token: "app"}, table: table, options: opts}
   end
 
-  test "capabilities describe all 72 methods and sensitive roles cannot be inherited", t do
+  test "capabilities describe every method and sensitive roles cannot be inherited", t do
     {:ok, app} = Loom.Client.capabilities(t.client)
     refute "capacity" in app["methods"]
     refute "budget" in app["methods"]
@@ -114,10 +114,11 @@ defmodule Loom.Server.CompleteAPITest do
       |> Enum.uniq()
       |> Enum.reject(&(&1 in [:start_link, :child_spec]))
       |> Enum.map(&to_string/1)
+      # Read tokens are minted by the server for browsers, not by the Loom API.
+      |> Kernel.++(["create_read_token"])
       |> Enum.sort()
 
     assert all["methods"] == methods
-    assert length(methods) == 72
 
     for method <- [:capacity, :outstanding_capacity, :budget, :telemetry] do
       assert {:error, %{status: 403}} = apply(Loom.Client, method, [t.client])

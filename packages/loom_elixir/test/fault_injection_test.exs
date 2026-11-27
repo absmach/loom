@@ -55,8 +55,8 @@ defmodule LoomFaultInjectionTest do
       Supervisor.child_spec(
         {Loom,
          [
-           id: "faults-#{System.unique_integer([:positive])}",
-           storage: :ets,
+           id: Loom.PostgresTestStorage.id(),
+           storage: Loom.PostgresTestStorage.storage(),
            authorization: %{module: Policy, options: %{}},
            operations: %{
              {"pay", "1"} => %{

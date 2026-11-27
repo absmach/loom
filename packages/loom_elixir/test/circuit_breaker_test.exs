@@ -16,9 +16,14 @@ defmodule LoomCircuitBreakerTest do
       send(owner, {:ran, envelope.workflow_id, health})
 
       case health do
-        :ok -> Loom.Operation.result(envelope, :completed, %{"ok" => true})
-        :down -> Loom.Operation.result(envelope, :failed, %{"reason" => "http_503"})
-        :bad_input -> Loom.Operation.result(envelope, :failed, %{"reason" => "http_400"}, retryable: false)
+        :ok ->
+          Loom.Operation.result(envelope, :completed, %{"ok" => true})
+
+        :down ->
+          Loom.Operation.result(envelope, :failed, %{"reason" => "http_503"})
+
+        :bad_input ->
+          Loom.Operation.result(envelope, :failed, %{"reason" => "http_400"}, retryable: false)
       end
     end
   end
@@ -75,8 +80,8 @@ defmodule LoomCircuitBreakerTest do
     i =
       start_supervised!(
         {Loom,
-         id: "circuit-#{System.unique_integer([:positive])}",
-         storage: :ets,
+         id: Loom.PostgresTestStorage.id(),
+         storage: Loom.PostgresTestStorage.storage(),
          authorization: %{module: Policy, options: %{}},
          circuit_breakers: %{
            "dep" => %{failure_threshold: 2, open_ms: 10_000, max_open_ms: 40_000},
@@ -90,8 +95,17 @@ defmodule LoomCircuitBreakerTest do
            poll_ms: 20
          },
          operations: %{
-           {"fixture.dependency", "1"} => %{module: Dependency, options: options, effect: :read_only},
-           {"agent.call", "1"} => %{module: Agent, options: options, effect: :read_only, journaled: true}
+           {"fixture.dependency", "1"} => %{
+             module: Dependency,
+             options: options,
+             effect: :read_only
+           },
+           {"agent.call", "1"} => %{
+             module: Agent,
+             options: options,
+             effect: :read_only,
+             journaled: true
+           }
          }}
       )
 
@@ -138,6 +152,7 @@ defmodule LoomCircuitBreakerTest do
 
   test "failures open the breaker; steps wait, one probe reopens it longer, then closes it", c do
     d = definition("dep")
+
     for id <- ~w(a b) do
       run = submit(c.i, d, id)
       assert_receive {:ran, ^run, :down}, 2_000
@@ -145,7 +160,10 @@ defmodule LoomCircuitBreakerTest do
     end
 
     assert %{state: :open, opened_count: 1, recent_failures: 0} = breaker(c.i, "dep")
-    assert_receive {:notified, %{type: :circuit_opened, circuit_breaker: %{name: "dep", failures: 2}}}, 3_000
+
+    assert_receive {:notified,
+                    %{type: :circuit_opened, circuit_breaker: %{name: "dep", failures: 2}}},
+                   3_000
 
     # A step submitted now waits at dispatch without running.
     waiting = submit(c.i, d, "c")
@@ -198,7 +216,8 @@ defmodule LoomCircuitBreakerTest do
     assert step(c.i, fast).output == %{"reason" => "circuit_open"}
   end
 
-  test "a guarded journaled call: a raise opens it, the step pauses, the probe call closes it", c do
+  test "a guarded journaled call: a raise opens it, the step pauses, the probe call closes it",
+       c do
     d = definition(nil, "agent.call", 3)
     run = submit(c.i, d, "agent")
 
@@ -223,8 +242,17 @@ defmodule LoomCircuitBreakerTest do
 
   test "operators force a breaker open and back to auto, which probes first", c do
     :persistent_term.put(c.mode, :ok)
-    command = %{command_id: "pause-dep", circuit_breaker: "dep", state: :open, reason: "provider incident"}
-    assert {:ok, %{previous: :auto, current: :open} = receipt} = Loom.set_circuit_breaker(c.i, @context, command)
+
+    command = %{
+      command_id: "pause-dep",
+      circuit_breaker: "dep",
+      state: :open,
+      reason: "provider incident"
+    }
+
+    assert {:ok, %{previous: :auto, current: :open} = receipt} =
+             Loom.set_circuit_breaker(c.i, @context, command)
+
     assert {:ok, ^receipt} = Loom.set_circuit_breaker(c.i, @context, command)
     assert {:ok, ^receipt} = Loom.circuit_breaker_result(c.i, @context, "pause-dep")
     assert %{state: :open, override: :open, automatic_state: :closed} = breaker(c.i, "dep")
@@ -233,18 +261,32 @@ defmodule LoomCircuitBreakerTest do
     refute_receive {:ran, _, _}, 300
 
     assert {:ok, %{current: :auto}} =
-             Loom.set_circuit_breaker(c.i, @context, %{command_id: "resume-dep", circuit_breaker: "dep", state: :auto, reason: "resolved"})
+             Loom.set_circuit_breaker(c.i, @context, %{
+               command_id: "resume-dep",
+               circuit_breaker: "dep",
+               state: :auto,
+               reason: "resolved"
+             })
 
     assert_receive {:ran, ^held, :ok}, 2_000
     {:ok, _} = Loom.Testing.await_status(c.i, @context, held, :completed)
     assert %{state: :closed, override: :auto} = breaker(c.i, "dep")
 
     assert {:error, %{code: :circuit_breaker_not_configured}} =
-             Loom.set_circuit_breaker(c.i, @context, %{command_id: "x", circuit_breaker: "none", state: :open, reason: "r"})
+             Loom.set_circuit_breaker(c.i, @context, %{
+               command_id: "x",
+               circuit_breaker: "none",
+               state: :open,
+               reason: "r"
+             })
   end
 
   test "a step naming an unknown breaker is refused at submission", c do
     assert {:error, %{code: :invalid_input, reason: {:unknown_circuit_breaker, "missing"}}} =
-             Loom.submit(c.i, @context, Loom.Workflow.submission(definition("missing"), "m", "m", %{}))
+             Loom.submit(
+               c.i,
+               @context,
+               Loom.Workflow.submission(definition("missing"), "m", "m", %{})
+             )
   end
 end

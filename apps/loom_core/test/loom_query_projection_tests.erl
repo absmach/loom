@@ -24,7 +24,20 @@ summary_parity_test() ->
     LP=P#project{planning_context=#{workflow=>Linked}},
     LSmall=loom_store_query:decode(loom_store_query:encode(LP)),
     ?assertEqual(loom_workflow:summary(LP),loom_workflow:summary(LSmall)),
-    ?assertEqual(Session,maps:get(session,maps:get(submission,loom_workflow:metadata(LSmall)))).
+    ?assertEqual(Session,maps:get(session,maps:get(submission,loom_workflow:metadata(LSmall)))),
+    %% Every later summary field survives the compact collection row: tags, the
+    %% pinned worker build, a hold's expiry and the links to other runs.
+    Link=#{workflow_id=><<"other">>},
+    Rich=W#{submission=>(maps:get(submission,W))#{tags=>[<<"vip">>],ttl_ms=>50},
+        worker_build=><<"v1">>,hold=>#{status=>expired,private=>x},continued_from=><<"c">>,
+        handles_failure_of=><<"f">>,compensates=><<"s">>,compensation=>Link,replayed_from=><<"r">>,
+        rewound_from=><<"rw">>,schedule=>#{schedule_id=><<"nightly">>},called_by=>Link},
+    RP=P#project{planning_context=#{workflow=>Rich}},
+    RSmall=loom_store_query:decode(loom_store_query:encode(RP)),
+    ?assertEqual(loom_workflow:summary(RP),loom_workflow:summary(RSmall)),
+    ?assertMatch(#{tags:=[<<"vip">>],worker_build:=<<"v1">>,expired:=true,compensation:=Link},
+        loom_workflow:summary(RSmall)),
+    ?assertNot(maps:is_key(input,maps:get(submission,loom_workflow:metadata(RSmall)))).
 
 accounting_parity_test() ->
     lists:foreach(fun({Original,_,_})->

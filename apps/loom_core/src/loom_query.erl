@@ -335,8 +335,14 @@ matches_where(P, Where, Options) ->
         true -> loom_run_metadata:get(Options, P#project.id);
         false -> #{}
     end,
-    Value = #{<<"metadata">> => Metadata,
-        <<"input">> => maps:get(input, maps:get(submission, loom_workflow:metadata(P)))},
+    %% A compact collection row (PostgreSQL) leaves the input out; read the run.
+    Input = case maps:find(input, maps:get(submission, loom_workflow:metadata(P))) of
+        {ok, I} -> I;
+        error ->
+            {ok, Full} = loom_store:get(loom_services:store(Options), projects, P#project.id),
+            maps:get(input, maps:get(submission, loom_workflow:metadata(Full)))
+    end,
+    Value = #{<<"metadata">> => Metadata, <<"input">> => Input},
     lists:all(fun(C) -> loom_condition:matches(C, Value) end, Where).
 matches_tag(_, none) -> true;
 matches_tag(Summary, Tag) -> lists:member(Tag, maps:get(tags, Summary, [])).
