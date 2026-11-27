@@ -153,6 +153,9 @@ handle_event(Type, {gate_decision, Decision}, waiting_gate, D) when Decision =:=
 handle_event(Type, {operation_limit_reached, Reason}, _, D = #{task := T}) ->
     Result = #{operation_result => #{outcome => failed, output => #{<<"reason">> => atom_to_binary(Reason)}}},
     transition(Type, failed, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}});
+handle_event(Type, {cache_hit, Output, Source}, ready, D = #{task := T}) ->
+    Result = #{cache_hit => Source, operation_result => #{outcome => completed, output => Output}},
+    transition(Type, completed, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}});
 handle_event(Type, {loop_satisfied, Output}, ready, D = #{task := T}) ->
     Result = #{loop_satisfied => true, operation_result => #{outcome => completed, output => Output}},
     transition(Type, completed, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}});
@@ -307,6 +310,22 @@ worker_lost(_) -> final.
 
 %% The step, attempt (including its intent/result), projection and event cross
 %% the durability boundary together. A worker is started only after this returns.
+%% A completed attempt of a step declaring `cache` stores its output for later
+%% runs (loom_step_cache), in the commit that records the completion.
+cache_result(Store, P, T = #task{status = completed, worker_type = operation},
+        #execution{status = completed, result = #{intent := #{input := Input}}}) ->
+    Step = loom_workflow:step(P, T#task.id),
+    case loom_step_cache:step_policy(Step) of
+        none -> ok;
+        Policy ->
+            W = loom_workflow:metadata(P),
+            loom_step_cache:store(Store, maps:get(scope, maps:get(context, W)),
+                loom_step_cache:step_namespace(Step, Policy), loom_step_cache:step_digest(Policy, Input),
+                loom_workflow:output(T), maps:get(ttl_ms, Policy),
+                #{workflow_id => P#project.id, task_id => T#task.id, step_id => maps:get(id, Step)})
+    end;
+cache_result(_, _, _, _) -> ok.
+
 persist(T, #{options := O} = D) ->
     Store = loom_services:store(O),
     Writes = [{tasks, T}] ++ case maps:get(execution, D, undefined) of
@@ -314,6 +333,7 @@ persist(T, #{options := O} = D) ->
     end ++ maps:get(writes, D, []),
     case loom_store:get(Store, projects, T#task.project_id) of
         {ok, P = #project{planning_context = #{workflow := W}}} ->
+            cache_result(Store, P, T, maps:get(execution, D, undefined)),
             Statuses = (maps:get(statuses, W))#{T#task.id => T#task.status},
             {Event, Audit} = case lists:reverse(T#task.execution_history) of
                 [#{skipped := Condition} | _] when T#task.status =:= skipped ->
@@ -324,6 +344,8 @@ persist(T, #{options := O} = D) ->
                         <<"next_attempt">> => maps:get(next_attempt, Info),
                         <<"not_before_unix_ms">> => maps:get(not_before_unix_ms, Info),
                         <<"delay_ms">> => maps:get(delay_ms, Info)}};
+                [#{cache_hit := #{workflow_id := From}} | _] ->
+                    {step_cache_hit, #{<<"cached_from">> => From}};
                 [#{loop_decision := Decision} | _] ->
                     {loop_verified, #{<<"decision">> => atom_to_binary(Decision)}};
                 [#{repair_decision := #{status := DecisionStatus} = Decision} | _] ->

@@ -232,6 +232,11 @@ def support(ctx):
   `max_tokens`), and `settle="tokens"` corrects the take by the response's total
   tokens. A long wait pauses the step without holding the worker; grants are
   journaled with the call, so a replay takes none.
+- `cache_ttl_ms=` on `JournaledModelProvider` or `JournaledModel` reuses a response
+  another run in the same scope recorded for the same model, instructions, input and
+  tools ([cross-run cache](../../docs/execution-primitives.md#cross-run-cache));
+  `ctx.step(..., cache={"ttl_ms": ms})` does the same for any read-only or billable
+  call.
 
 `ctx.step_async` is the same journal step for any asyncio code. Run concurrent model
 calls with distinct `prefix` values. Each recorded value is at most 64 KiB of JSON.

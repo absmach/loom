@@ -13,6 +13,8 @@ export interface JournalModelOptions {
   keepRaw?: boolean;
   /** Shared rate limits each call takes units from first (see ctx.rateLimit). */
   rateLimit?: ModelRateLimit | ModelRateLimit[];
+  /** Reuse a response another run recorded for the same model and parameters. */
+  cache?: { ttlMs: number; name?: string };
 }
 
 export interface ModelRateLimit {

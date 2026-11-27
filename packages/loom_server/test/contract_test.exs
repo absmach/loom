@@ -150,6 +150,7 @@ defmodule Loom.Server.ContractTest do
                    "message_with_start",
                    "query",
                    "update_metadata",
+                   "clear_step_cache",
                    "complete_waitpoint",
                    "submit_many"
                  ],

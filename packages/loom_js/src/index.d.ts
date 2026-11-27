@@ -173,6 +173,8 @@ export class Context {
     options?: {
       input?: Json;
       reconcile?: (call: { idempotencyKey: string | null }) => ReconcileAnswer | Promise<ReconcileAnswer>;
+      /** Reuse a result another run recorded for the same input (read_only and billable only). */
+      cache?: { ttlMs: number; name?: string };
     },
   ): Promise<T>;
   emit(channel: string, data: Json): Promise<number>;

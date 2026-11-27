@@ -55,6 +55,7 @@ request(Id, S) ->
                 ready ->
                     case loop_admission(T, S) of
                         {loop_satisfied, Output} -> gen_statem:call(Pid, {loop_satisfied, Output}), S;
+                        {cache_hit, Output, Source} -> gen_statem:call(Pid, {cache_hit, Output, Source}), S;
                         {ok, EId} ->
                             Entry = #{execution_id => EId, task_id => Id, task_pid => Pid},
                             case claim_slot(T, S) of
@@ -79,8 +80,37 @@ loop_admission(T, S) ->
     {ok, P} = loom_store:get(store(S), projects, T#task.project_id),
     case loom_loop:skip(P, T, store(S)) of
         {skip, Output} -> {loop_satisfied, Output};
-        execute -> admission(T, S)
+        execute ->
+            case cached(P, T, S) of
+                {hit, Output, Source} -> {cache_hit, Output, Source};
+                miss -> admission(T, S)
+            end
     end.
+%% A step declaring `cache` whose input an earlier run of the same operation
+%% completed within the TTL takes that output instead of an attempt. Only a step
+%% with no attempt yet: a retry or a resumed pause runs as usual.
+cached(P, T, S) ->
+    Step = loom_workflow:step(P, T#task.id),
+    case {loom_step_cache:step_policy(Step), loom_step_cache:cacheable(maps:get(effect, registration(T, S), undefined))} of
+        {none, _} -> miss;
+        {_, false} -> miss;
+        {Policy, true} ->
+            Store = store(S),
+            case [E || E = #execution{task_id = Id} <- loom_store:workflow_records(Store, executions, T#task.project_id), Id =:= T#task.id] of
+                [] ->
+                    W = loom_workflow:metadata(P),
+                    loom_step_cache:lookup(Store, maps:get(scope, maps:get(context, W)),
+                        loom_step_cache:step_namespace(Step, Policy), loom_step_cache:step_digest(Policy, step_input(P, Step, S)));
+                _ -> miss
+            end
+    end.
+%% The input an attempt's envelope carries: run input, step input and the
+%% outputs of its dependencies.
+step_input(P, Step, S) ->
+    W = loom_workflow:metadata(P), Ids = maps:get(task_ids, W),
+    #{<<"workflow">> => maps:get(input, maps:get(submission, W)), <<"step">> => maps:get(input, Step),
+        <<"dependencies">> => maps:from_list([{D, loom_workflow:output(Dep)} || D <- maps:get(dependencies, Step),
+            {ok, Dep} <- [loom_store:get(store(S), tasks, maps:get(D, Ids))]])}.
 enqueue(T, S) ->
     {ok, P} = loom_store:get(store(S), projects, T#task.project_id),
     case loom_progress_guard:prepare(P, T, S#state.options) of
@@ -320,11 +350,8 @@ envelope(T, EId, S) ->
             Error -> Error
         end end).
 build_envelope(T, EId, S) ->
-    P = S#state.project, W = loom_workflow:metadata(P), Step = loom_workflow:step(P, T#task.id),
-    Ids = maps:get(task_ids, W),
-    Input = #{<<"workflow">> => maps:get(input, maps:get(submission, W)), <<"step">> => maps:get(input, Step),
-        <<"dependencies">> => maps:from_list([{D, loom_workflow:output(Dep)} || D <- maps:get(dependencies, Step),
-            {ok, Dep} <- [loom_store:get(store(S), tasks, maps:get(D, Ids))]])},
+    P = S#state.project, Step = loom_workflow:step(P, T#task.id),
+    Input = step_input(P, Step, S),
     case loom_protocol:digest(payload, #{schema_version => 1, value => Input}) of
         {ok, Digest} ->
             Entry = maps:get({maps:get(operation, Step), maps:get(operation_version, Step)}, maps:get(operations, S#state.options)),

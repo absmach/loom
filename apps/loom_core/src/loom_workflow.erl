@@ -281,9 +281,18 @@ snapshot(Project, Options) ->
             _ -> Conditioned0
         end,
         %% A step whose attempt waits for its shared rate limits says since when.
-        Limited = case maps:find(Id, maps:get(rate_waits, W, #{})) of
+        Limited0 = case maps:find(Id, maps:get(rate_waits, W, #{})) of
             {ok, RateWait} -> Conditioned#{rate_limited => RateWait};
             error -> Conditioned
+        end,
+        %% A step completed from the cross-run cache names the run it came from.
+        Limited = case maps:find(Id, TaskMap) of
+            {ok, #task{execution_history = History}} ->
+                case [C || #{cache_hit := C} <- History] of
+                    [] -> Limited0;
+                    Hits -> Limited0#{cached_from => maps:with([workflow_id, step_id], lists:last(Hits))}
+                end;
+            error -> Limited0
         end,
         Projected = maps:merge(maps:merge(Limited, loom_progress_guard:step_projection(Project, S, Attempts, Store)), project_value(output, Out, OutputBudget)),
         case Status of

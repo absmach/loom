@@ -195,11 +195,18 @@ export class Context {
    * idempotencyKey })` answers `{ completed: result }`, `{ failed: result }`,
    * `{ notStarted: true }` (the call runs now) or null when it cannot tell; then step
    * rejects with EffectUncertain (by default) instead of repeating the call.
+   *
+   * `cache: { ttlMs, name? }` (1 s to 30 days) returns a result any run in the same
+   * scope recorded for the same input within ttlMs without calling fn, and stores
+   * this one for later runs: for read_only and billable calls, such as model calls
+   * with identical prompts.
    */
-  async step(key, effect, fn, { input, reconcile } = {}) {
+  async step(key, effect, fn, { input, reconcile, cache } = {}) {
     if (!EFFECTS.includes(effect)) throw new TypeError(`unknown effect ${JSON.stringify(effect)}`);
     if (this.beforeStep) await this.beforeStep(key);
-    const reply = await this.#begin({ key, effect, input: input ?? null });
+    const fields = { key, effect, input: input ?? null };
+    if (cache) fields.cache = { ttl_ms: cache.ttlMs ?? cache.ttl_ms, ...(cache.name ? { name: cache.name } : {}) };
+    const reply = await this.#begin(fields);
     if (reply.state === "completed") return reply.result ?? null;
     if (reply.state === "failed") throw new StepError(key, reply.result ?? null);
     if (reply.state === "uncertain") throw new EffectUncertain(key, reply.result ?? null);

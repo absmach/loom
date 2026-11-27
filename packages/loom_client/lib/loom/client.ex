@@ -53,6 +53,10 @@ defmodule Loom.Client do
   @doc "Shared rate limiters and their busiest buckets (see `Loom.rate_limits/2`)."
   def rate_limits(client), do: request(client, :get, "/v1/rate-limits")
 
+  @doc "Drop the caller's scope's cross-run cache entries in one namespace (see `Loom.clear_step_cache/3`)."
+  def clear_step_cache(client, namespace),
+    do: request(client, :post, "/v1/step-cache/clear", %{"namespace" => namespace})
+
   @doc "Add, change or remove one shared rate limiter (see `Loom.set_rate_limit/3`)."
   def set_rate_limit(client, command), do: request(client, :post, "/v1/rate-limits", command)
 

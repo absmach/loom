@@ -697,6 +697,14 @@ once and replies `result: {delta}`. Errors are `rate_limiter_not_configured`,
 `rate_limit_units_exceed_limit`, `rate_limit_not_acquired` and
 `rate_limit_already_settled`.
 
+A call's `journal_begin` may carry `cache: {ttl_ms, name?}` (1,000–2,592,000,000 ms;
+`read_only` and `billable` calls only). If a run in the same scope recorded a
+result for the same input within the TTL, the reply is `completed` with that
+`result` and `cached: true`, and nothing runs; otherwise `new`, and a completed
+commit stores the result. `POST /v1/step-cache/clear` with `namespace` empties one
+cache namespace of the caller's scope (`manage_step_cache`) and returns `cleared`.
+See [cross-run cache](../../docs/execution-primitives.md#cross-run-cache).
+
 ### Push attempt tokens
 
 A server with [push endpoints](README.md#push-endpoints) sends each invocation an

@@ -38,6 +38,9 @@ export function uncertainToolResult(error) {
  *              "tokens" corrects the take by the response's total tokens, or
  *              (result) => units. Units are journaled with the call, so a replay
  *              takes none (see ctx.rateLimit).
+ *   cache      { ttlMs, name? }: reuse a response another run in the same scope
+ *              recorded for the same model and parameters (see ctx.step); for
+ *              deterministic calls, such as temperature 0 or embeddings-like prompts.
  */
 export function journaledModel(ctx, model, options = {}) {
   const middleware = journalMiddleware(ctx, options);
@@ -58,7 +61,8 @@ export function journaledModel(ctx, model, options = {}) {
 }
 
 /** The same journaling as a middleware for `wrapLanguageModel({ model, middleware })`. */
-export function journalMiddleware(ctx, { effect = "billable", prefix = "model", key, keepRaw = false, rateLimit, specificationVersion = "v4" } = {}) {
+export function journalMiddleware(ctx, { effect = "billable", prefix = "model", key, keepRaw = false, rateLimit, cache, specificationVersion = "v4" } = {}) {
+  const stepOptions = (input) => (cache ? { input, cache } : { input });
   const limits = rateLimit ? [rateLimit].flat() : [];
   const rateKey = (k, limit) => `${k}/rate/${limit.limiter}`;
   // Take every limit's units before the call (a long wait pauses the step).
@@ -95,7 +99,7 @@ export function journalMiddleware(ctx, { effect = "billable", prefix = "model", 
       const k = next(params);
       const input = await callInput(model, params);
       await acquire(k, params);
-      const recorded = await ctx.step(k, effect, async () => encode(trim(await doGenerate(), keepRaw)), { input });
+      const recorded = await ctx.step(k, effect, async () => encode(trim(await doGenerate(), keepRaw)), stepOptions(input));
       const result = decode(recorded);
       await settle(k, result);
       return result;
@@ -125,7 +129,7 @@ export function journalMiddleware(ctx, { effect = "billable", prefix = "model", 
               if (value?.type === "error") throw value.error instanceof Error ? value.error : new Error(String(value.error));
             }
             return encode({ request: live.request, response: live.response, parts: compact(parts) });
-          }, { input }).then(async (recorded) => {
+          }, stepOptions(input)).then(async (recorded) => {
             const replay = decode(recorded);
             if (live === null) {
               resolveMeta(replay);

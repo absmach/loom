@@ -328,3 +328,16 @@ func TestRateLimitGrantsYieldsAndSettles(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestStepSendsItsCacheRequest(t *testing.T) {
+	f, client := setup(t)
+	c := attempt(t, client, "a1")
+	if _, err := Step(c, "model", Billable, func(StepInfo) (int, error) { return 1, nil },
+		StepOptions{Input: "hi", Cache: &CacheOptions{TTL: time.Minute, Name: "answers"}}); err != nil {
+		t.Fatal(err)
+	}
+	cache, _ := f.bodies["journal_begin"]["cache"].(map[string]any)
+	if cache["ttl_ms"] != float64(60000) || cache["name"] != "answers" {
+		t.Fatalf("sent %v", f.bodies["journal_begin"])
+	}
+}

@@ -73,6 +73,7 @@ defmodule Loom.Server.Workers do
     "limit_key" => :limit_key,
     "units" => :units,
     "acquired_key" => :acquired_key,
+    "cache" => :cache,
     "error" => :error
   }
   @outcomes %{

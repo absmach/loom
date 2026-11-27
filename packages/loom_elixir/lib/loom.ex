@@ -583,6 +583,16 @@ defmodule Loom do
   def set_rate_limit(instance, context, command),
     do: call(fn -> :loom_rate_limit.set(instance, context, Map.put_new(command, :schema_version, 1)) end)
 
+  @doc """
+  Drop every cross-run cache entry of the caller's scope in `namespace` with
+  `:manage_step_cache`: `"call:<operation>@<version>"` (or `"call:<name>"`) for
+  journaled calls, `"step:<operation>@<version>"` (plus `"/<name>"`) for steps.
+  Returns `%{namespace, cleared}`; later runs record afresh.
+  """
+  @spec clear_step_cache(instance(), context(), binary()) :: result()
+  def clear_step_cache(instance, context, namespace),
+    do: call(fn -> :loom_step_cache.clear(instance, context, %{namespace: namespace}) end)
+
   @doc "The creating actor's receipt for one `set_rate_limit/3` command (`:observe_rate_limits`)."
   @spec rate_limit_result(instance(), context(), binary()) :: result()
   def rate_limit_result(instance, context, command_id),

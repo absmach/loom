@@ -878,6 +878,18 @@ defmodule Loom.Server.Router do
     end)
   end
 
+  defp dispatch(%{method: "POST", path_info: ["v1", "step-cache", "clear"]} = conn, config, p, body) do
+    case Access.check(p, :clear_step_cache) do
+      :ok ->
+        command(conn, body, :clear_step_cache, %{}, fn command ->
+          Loom.clear_step_cache(config.instance, p.context, command.namespace)
+        end)
+
+      error ->
+        result(conn, error)
+    end
+  end
+
   defp dispatch(%{method: "POST", path_info: ["v1", "rate-limits"]} = conn, config, p, body) do
     case Access.check(p, :set_rate_limit) do
       :ok ->

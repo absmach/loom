@@ -1295,6 +1295,22 @@ never takes units twice. `Loom.rate_limits(instance, context)` reads every limit
 and its busiest buckets, and `Loom.set_rate_limit/3` changes, adds or removes one
 at runtime. See [shared rate limits](../../docs/execution-primitives.md#shared-rate-limits).
 
+## Cross-run cache
+
+```elixir
+# A step whose document was summarized by any run in the last week completes at once.
+Loom.Workflow.operation(d, "summarize", "llm.summarize", "1",
+  cache: %{ttl_ms: 7 * 86_400_000, key: [["workflow", "document_id"]]})
+
+# Inside a journaled operation: identical prompts reuse the recorded answer.
+Loom.Journal.step(options, "model-1", :billable, %{"prompt" => prompt},
+  fn -> {:ok, MyLLM.call(prompt)} end, cache: %{ttl_ms: 86_400_000})
+```
+
+Only `:read_only` and `:billable` work is cached, per scope. A cached step has
+no attempt and shows `cached_from`; `Loom.clear_step_cache/3` empties a
+namespace. See [cross-run cache](../../docs/execution-primitives.md#cross-run-cache).
+
 ## Runtime outstanding-operation admission
 
 ```elixir

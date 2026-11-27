@@ -153,7 +153,8 @@ class Context:
         return reply
 
     def step(self, key: str, effect: str, fn: Callable[..., Any], input: Any = None,
-             reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]] = None) -> Any:
+             reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]] = None,
+             cache: Optional[Dict[str, Any]] = None) -> Any:
         """Run ``fn`` once for this step, or return its recorded result.
 
         ``fn`` returns the JSON result; a one-argument ``fn`` receives the entry's
@@ -167,8 +168,13 @@ class Context:
         result}``, ``{"failed": result}``, ``{"not_started": True}`` (the call runs now) or
         None when it cannot tell; then ``EffectUncertain`` is raised (by default) instead
         of repeating the call.
+
+        ``cache={"ttl_ms": ms}`` (1 s to 30 days, optional ``"name"``) returns a result any
+        run in the same scope recorded for the same input within ``ms`` without running
+        ``fn``, and stores this one for later runs: for ``read_only`` and ``billable``
+        calls, such as model calls with identical prompts.
         """
-        state, value = self._open(key, effect, input, reconcile)
+        state, value = self._open(key, effect, input, reconcile, cache)
         if state == "done":
             return value
         try:
@@ -182,11 +188,12 @@ class Context:
         return result
 
     async def step_async(self, key: str, effect: str, fn: Callable[..., Any], input: Any = None,
-                         reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]] = None) -> Any:
+                         reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]] = None,
+                         cache: Optional[Dict[str, Any]] = None) -> Any:
         """``step`` for async code: ``fn`` is an async function (no argument, or the
         idempotency key). The journal requests run in a thread, so the event loop
         keeps running; use it from agent frameworks built on asyncio."""
-        state, value = await asyncio.to_thread(self._open, key, effect, input, reconcile)
+        state, value = await asyncio.to_thread(self._open, key, effect, input, reconcile, cache)
         if state == "done":
             return value
         try:
@@ -198,14 +205,18 @@ class Context:
         return result
 
     def _open(self, key: str, effect: str, input: Any,
-              reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]]) -> Tuple[str, Any]:
+              reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]],
+              cache: Optional[Dict[str, Any]] = None) -> Tuple[str, Any]:
         """Begin an entry: ``("done", result)`` when it is recorded or a reconcile check
         settled it, else ``("run", idempotency_key)``."""
         if effect not in EFFECTS:
             raise ValueError(f"unknown effect {effect!r}")
         if self.before_step is not None:
             self.before_step(key)
-        reply = self._begin({"key": key, "effect": effect, "input": input})
+        fields: Dict[str, Any] = {"key": key, "effect": effect, "input": input}
+        if cache:
+            fields["cache"] = dict(cache)
+        reply = self._begin(fields)
         state = reply["state"]
         if state == "completed":
             return "done", reply.get("result")

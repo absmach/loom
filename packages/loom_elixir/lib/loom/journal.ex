@@ -343,12 +343,21 @@ defmodule Loom.Journal do
   every later attempt: Loom never repeats it on its own, and the code decides. With
   `on_unresolved: :suspend` or `:fail`, the attempt ends `:uncertain` with reason
   `unresolved_effect` and the run suspends or the step fails.
+
+  `cache: %{ttl_ms: ms}` (1 s to 30 days; optional `name:`) reuses a result that
+  any run in the same scope recorded for the same input within `ms`, without
+  running `fun`: for `:read_only` and `:billable` calls, such as model calls with
+  identical prompts. A completed result is stored for later runs. Calls share a
+  cache by operation (or by `name:`); `Loom.clear_step_cache/3` empties one.
   """
   def step(options, key, effect, input, fun, opts)
       when (is_function(fun, 0) or is_function(fun, 1)) and is_list(opts) do
     case Map.get(options, :loom_journal) do
       journal when is_function(journal, 1) ->
-        case journal.(%{action: :begin_entry, key: key, effect: effect, input: input}) do
+        request = %{action: :begin_entry, key: key, effect: effect, input: input}
+        request = if opts[:cache], do: Map.put(request, :cache, Map.new(opts[:cache])), else: request
+
+        case journal.(request) do
           {:ok, %{state: :completed, result: result}} -> {:ok, result}
           {:ok, %{state: :failed, result: result}} -> {:error, result}
           {:ok, %{state: :uncertain, result: result}} -> {:error, result}

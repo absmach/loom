@@ -213,6 +213,7 @@ def generate():
                   "max_keys": integer(1, 4096), "remove": BOOL},
                  ["limit", "period_ms", "partition", "max_keys", "remove"]), role="operator")
     add("rate_limit_result", "get", "/v1/rate-limits/commands/{command}", role="operator")
+    add("clear_step_cache", "post", "/v1/step-cache/clear", body=obj({"namespace": ID}))
     add("measurements", "get", run + "/measurements", {"metrics": array(METRIC, 1, 16), "attempt_scan_limit": integer(1, 10000), "include_contributors": BOOL, "contributor_cursor": string(1024), "contributor_limit": integer(1, 100)}, ["metrics"])
     report = obj({**REV, "reason": string(512), "measurements": MEASUREMENTS, "attribution": ATTRIBUTION}, ["measurements", "attribution"])
     report["anyOf"] = [{"required": ["measurements"]}, {"required": ["attribution"]}]
@@ -376,9 +377,11 @@ def generate():
                   "event_type": string(200, 1), "filter": {"type": "array", "maxItems": 8},
                   # rate_limit: units from a shared limiter; rate_limit_settle: correct by actual units.
                   "limiter": string(128, 1), "limit_key": ID, "units": integer(0, 1000000000),
-                  "wait_ms": integer(0, 60000), "acquired_key": ID},
+                  "wait_ms": integer(0, 60000), "acquired_key": ID,
+                  # call: reuse a result recorded by another run for the same input.
+                  "cache": obj({"ttl_ms": integer(1000, 2592000000), "name": ID}, ["name"])},
                  ["kind", "effect", "input", "duration_ms", "until_unix_ms", "signal_name", "timeout_ms", "child",
-                  "keys", "event_type", "filter", "limiter", "limit_key", "units", "wait_ms", "acquired_key"]), role="worker")
+                  "keys", "event_type", "filter", "limiter", "limit_key", "units", "wait_ms", "acquired_key", "cache"]), role="worker")
     paths["/v1/worker/journal_begin"]["post"]["x-client-module"] = "Loom.Client.Worker"
     add("worker_journal_commit", "post", "/v1/worker/journal_commit",
         body=obj({**worker_identity, "key": ID, "outcome": enum("completed", "failed", "uncertain"), "result": JSON_VALUE,

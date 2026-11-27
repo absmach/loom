@@ -93,6 +93,7 @@ defmodule Loom.Server.Command do
           {:release_per_second, :optional}
         ],
     set_worker_build: @revision ++ [{:current, :json}, :reason],
+    clear_step_cache: [:namespace],
     set_rate_limit:
       @revision ++
         [

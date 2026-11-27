@@ -27,6 +27,10 @@ step_descriptor(operation) -> object(#{id => id, kind => {enum, [operation]},
     %% from the instance limiter's bucket for `key` (a path into the run input).
     rate_limits => {optional, {list, object(#{limiter => id, key => {optional, {list, {text, 256}, 0, 16}},
         units => {optional, {integer, 1, 1000000000}}}), 1, 8}},
+    %% Cross-run cache (loom_step_cache): reuse a recent result for the same input,
+    %% or the values at `key` paths in it, for `ttl_ms`. read_only/billable only.
+    cache => {optional, object(#{ttl_ms => {integer, 1000, 2592000000},
+        key => {optional, {list, {list, {text, 256}, 1, 16}, 1, 16}}, name => {optional, id}})},
     %% Child definitions a journaled operation may start at runtime by name.
     spawn => {optional, object(#{max_children => {integer, 1, 64},
         definitions => {list, object(#{name => id, definition => definition}), 1, 16}})}});

@@ -266,6 +266,33 @@ defmodule Loom.Server.RemoteJournalTest do
              W.journal_begin(c.worker, %{take | "key" => "other", "limiter" => "nope"})
   end
 
+  test "a remote worker's cached call is reused by a later call with the same input", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+    cache = %{"ttl_ms" => 60_000}
+
+    call =
+      Map.merge(first, %{"key" => "model-1", "effect" => "billable", "input" => %{"q" => "x"}, "cache" => cache})
+
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, call)
+
+    assert {:ok, _} =
+             W.journal_commit(
+               c.worker,
+               Map.merge(first, %{"key" => "model-1", "outcome" => "completed", "result" => %{"a" => 1}})
+             )
+
+    assert {:ok, %{"state" => "completed", "result" => %{"a" => 1}, "cached" => true}} =
+             W.journal_begin(c.worker, %{call | "key" => "model-2"})
+
+    assert {:error, %{status: 422, response: %{"error" => %{"code" => "cache_requires_read_only_or_billable"}}}} =
+             W.journal_begin(c.worker, %{call | "key" => "model-3", "effect" => "uncertain_mutation"})
+
+    assert {:ok, %{"cleared" => 1}} = Loom.Client.clear_step_cache(c.app, "call:fixture.draft@1")
+
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, %{call | "key" => "model-4"})
+  end
+
   test "a remote worker spawns a child and joins it after yielding", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)

@@ -391,6 +391,52 @@ concurrent acquisitions never exceed a limit, across nodes sharing a PostgreSQL
 store too. A provider can still reject a call (another client may share the
 account): treat its 429 as a definite failure with `retry_after_ms`.
 
+## Cross-run cache
+
+Agents and pipelines often repeat the same expensive call: the same prompt to a
+model, the same document to summarize. With `cache`, a step or a journaled call
+whose input matches one an earlier run recorded (in the same scope, within its
+TTL) gets that result back without running. Only `read_only` and `billable` work
+can be cached; skipping it changes nothing but cost. Mutations always run
+(`cache_requires_read_only_or_billable`).
+
+**Journaled calls.** Pass `cache` with a TTL (1 s to 30 days):
+
+```js
+const answer = await ctx.step(`model-${turn}`, "billable", () => callModel(messages), {
+  input: { messages }, cache: { ttlMs: 86_400_000 },
+});
+```
+
+`cache=` in Python, `StepOptions{Cache: &loom.CacheOptions{TTL: ...}}` in Go and
+`cache: %{ttl_ms: ...}` on `Loom.Journal.step/6`. The call's journal input is the
+cache key, so a model call with the same model and parameters hits; the AI
+adapters take the same option (`journaledModel(ctx, model, { cache: { ttlMs } })`,
+`JournaledModelProvider(ctx, cache_ttl_ms=...)`). A hit is recorded in the journal
+with `cached_from` (the run, step and key it came from) and replies `cached: true`;
+a completed call stores its result for later runs. Calls share a namespace per
+operation (`call:<operation>@<version>`) unless they name one (`name`). Use it for
+deterministic calls: a sampled model answer is reused as is.
+
+**Steps.** An operation step declares `cache: %{ttl_ms: ..., key: [paths], name: ...}`:
+
+```elixir
+Loom.Workflow.operation(d, "summarize", "llm.summarize", "1",
+  cache: %{ttl_ms: 7 * 86_400_000, key: [["workflow", "document_id"]]})
+```
+
+Without `key`, the cache key is the step's whole input (run input, step input and
+dependency outputs); with it, the values at those paths. A cached step completes
+at once with the recorded output and no attempt; its projection shows
+`cached_from: %{workflow_id, step_id}` and the run records `step_cache_hit`. Only a
+step with no attempt yet looks the cache up; retries and resumed pauses run.
+
+Each namespace keeps at most 1,024 live entries per scope, dropping the oldest;
+expired entries go when it is next written. `Loom.clear_step_cache(instance,
+context, namespace)` (`POST /v1/step-cache/clear`, `:manage_step_cache`) empties a
+namespace of the caller's scope, for example after changing a prompt template:
+`"call:agent.research@1"` or `"step:llm.summarize@1"`.
+
 ## Failure handlers
 
 A definition's `on_failure` is a definition whose run Loom starts when a run of it

@@ -137,6 +137,14 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(Context(logs, IDENTITY, {}).log("info", "planned", steps=3), 7)
         self.assertEqual((logs.calls[0][1]["channel"], logs.calls[0][1]["data"]["fields"]), ("log", {"steps": 3}))
 
+    def test_step_sends_a_cache_request_and_returns_a_cached_result(self):
+        client = FakeClient([{"state": "completed", "result": {"answer": 42}, "cached": True}])
+        ran = []
+        result = Context(client, IDENTITY, {}).step("model", "billable", lambda: ran.append(1),
+                                                     input={"prompt": "hi"}, cache={"ttl_ms": 60_000})
+        self.assertEqual((result, ran), ({"answer": 42}, []))
+        self.assertEqual(client.calls[0][1]["cache"], {"ttl_ms": 60_000})
+
     def test_rate_limit_retries_in_the_worker_then_yields_and_settles(self):
         client = FakeClient([{"state": "retry", "retry_after_ms": 5},
                              {"state": "completed", "result": {"units": 3, "remaining": 7}},

@@ -307,6 +307,16 @@ test("sleepUntil records the absolute time and log writes to the log channel", a
   assert.deepEqual([path, body.channel, body.data.level, body.data.message, body.data.fields], ["/v1/worker/stream_emit", "log", "info", "planned", { steps: 3 }]);
 });
 
+test("step sends a cache request and returns a cached result without running", async () => {
+  const client = new FakeClient([{ state: "completed", result: { answer: 42 }, cached: true }]);
+  let ran = false;
+  const result = await new Context(client, IDENTITY, {}).step("model", "billable", () => { ran = true; }, {
+    input: { prompt: "hi" }, cache: { ttlMs: 60_000, name: "answers" },
+  });
+  assert.deepEqual([result, ran], [{ answer: 42 }, false]);
+  assert.deepEqual(client.calls[0][1].cache, { ttl_ms: 60_000, name: "answers" });
+});
+
 test("rateLimit waits in the worker for a short retry, yields for a long one and settles", async () => {
   const client = new FakeClient([
     { state: "retry", retry_after_ms: 5 },

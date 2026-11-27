@@ -119,6 +119,7 @@ begin_record(Options, Envelope, #{key := Key} = Request) ->
                     end);
                 Error -> Error
             end;
+        {true, {error, Code}} -> err(Code);
         _ -> err(invalid_request)
     end;
 begin_record(_, _, _) -> err(invalid_request).
@@ -170,10 +171,19 @@ normalize(#{kind := join, keys := Keys}) when is_list(Keys), length(Keys) >= 1, 
         true -> {ok, join, read_only, Keys, #{keys => Keys}};
         false -> error
     end;
+%% A call may reuse a result recorded by an earlier run with the same input
+%% (`cache`, loom_step_cache): only read_only and billable calls.
 normalize(#{effect := Effect} = R) ->
-    case maps:get(kind, R, call) =:= call andalso lists:member(Effect, ?EFFECTS) of
-        true -> {ok, call, Effect, maps:get(input, R, null), none};
-        false -> error
+    case {maps:get(kind, R, call) =:= call andalso lists:member(Effect, ?EFFECTS), maps:find(cache, R)} of
+        {false, _} -> error;
+        {true, error} -> {ok, call, Effect, maps:get(input, R, null), none};
+        {true, {ok, null}} -> {ok, call, Effect, maps:get(input, R, null), none};
+        {true, {ok, Cache}} ->
+            case {loom_step_cache:request(Cache), loom_step_cache:cacheable(Effect)} of
+                {{ok, C}, true} -> {ok, call, Effect, maps:get(input, R, null), #{cache => C}};
+                {{ok, _}, false} -> {error, cache_requires_read_only_or_billable};
+                _ -> error
+            end
     end;
 normalize(_) -> error.
 
@@ -256,6 +266,7 @@ begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
                         finished_at_unix_ms => null, result => null, receipt_ref => null, reused_count => 0},
                     case Pause of
                         none -> put(Store, Id, Base#{status => open}), {ok, #{state => new}};
+                        #{cache := Cache} -> cached_call(Store, Envelope, Id, Base, Cache, Digest);
                         #{child := Name, input := Input} -> spawn_entry(Store, Envelope, E, Id, Base, Name, Input);
                         #{continue := Input} -> continue_entry(Store, Envelope, E, Id, Base, Input);
                         #{token := Signal} ->
@@ -292,6 +303,20 @@ rewound({ok, #journal_entry{data = #{rewound := true} = D} = J}, Kind, Effect, D
         _ -> {error, not_found}
     end;
 rewound(Found, _, _, _) -> Found.
+
+%% A recorded result of an earlier run with this input is this entry's result;
+%% otherwise the call runs and its completed result is stored on commit.
+cached_call(Store, Envelope, Id, Base, Cache, Digest) ->
+    Namespace = loom_step_cache:call_namespace(Envelope, Cache),
+    case loom_step_cache:lookup(Store, maps:get(scope, Envelope), Namespace, Digest) of
+        {hit, Value, Source} ->
+            put(Store, Id, Base#{status => completed, result => Value, cached_from => Source,
+                finished_at_unix_ms => loom_clock:now_ms()}),
+            {ok, #{state => completed, result => Value, cached => true}};
+        miss ->
+            put(Store, Id, Base#{status => open, cache => #{namespace => Namespace, ttl_ms => maps:get(ttl_ms, Cache)}}),
+            {ok, #{state => new}}
+    end.
 
 completed_entry(Store, Id, Base, Result) ->
     put(Store, Id, Base#{status => completed, result => Result, finished_at_unix_ms => loom_clock:now_ms()}),
@@ -605,6 +630,12 @@ commit_current(Store, Envelope, E, Key, Outcome, Result, Receipt, Size) ->
                 true ->
                     put(Store, Id, (maps:remove(unresolved, D))#{status => Outcome, result => Result, receipt_ref => Receipt,
                         finished_at_unix_ms => loom_clock:now_ms()}),
+                    case {Outcome, D} of
+                        {completed, #{cache := #{namespace := Namespace, ttl_ms := Ttl}, input_digest := Digest}} ->
+                            loom_step_cache:store(Store, maps:get(scope, Envelope), Namespace, Digest, Result, Ttl,
+                                #{workflow_id => maps:get(workflow_id, Envelope), task_id => maps:get(task_id, Envelope), key => Key});
+                        _ -> ok
+                    end,
                     {ok, #{state => Outcome}};
                 false -> err(journal_limit_reached)
             end;
@@ -652,7 +683,7 @@ list(_, _, _) -> err(invalid_request).
 projection(#journal_entry{data = D}) ->
     maps:with([key, kind, effect, status, attempt_id, generation, began_at_unix_ms,
         finished_at_unix_ms, result, receipt_ref, reused_count, deadline_unix_ms, signal_name, wait_outcome,
-        response, responded_at_unix_ms, rewound_from, limiter, limit_key, units, granted, settled_units], D).
+        response, responded_at_unix_ms, rewound_from, limiter, limit_key, units, granted, settled_units, cached_from], D).
 
 %% The attempt must be the step's live running attempt under an active run.
 current(Store, Options, #{workflow_id := W, task_id := T, attempt_id := A, generation := G} = Envelope) ->

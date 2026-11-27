@@ -206,6 +206,12 @@ test("a streamed call settles by the usage of its finish part", async () => {
   assert.deepEqual(ctx.taken.map((t) => t.settled ?? t.units), [4, 9]);
 });
 
+test("a cached model passes its cache request to every call", async () => {
+  const ctx = new FakeContext(new Journal());
+  await journaledModel(ctx, fakeModel({}), { cache: { ttlMs: 60_000 } }).doGenerate(prompt("hi"));
+  assert.deepEqual(ctx.calls[0].cache, { ttlMs: 60_000 });
+});
+
 test("totalTokens reads both usage shapes", () => {
   assert.equal(totalTokens({ totalTokens: 7 }), 7);
   assert.equal(totalTokens({ inputTokens: { total: 3 }, outputTokens: { total: 2 } }), 5);

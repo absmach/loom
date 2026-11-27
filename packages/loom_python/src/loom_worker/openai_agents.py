@@ -130,16 +130,20 @@ class JournaledModel(Model):
     lost worker left open runs again within the operation's recovery policy).
     ``prefix`` names the keys (``<prefix>/<n>``); ``key(n)`` names them yourself.
     ``rate_limits`` are shared limits (``RateLimit``) every call takes units from first.
+    ``cache_ttl_ms`` reuses a response another run in the same scope recorded for the
+    same model, instructions, input and tools within that time (see ``Context.step``).
     """
 
     def __init__(self, ctx: Context, model: Model, *, effect: str = "billable", prefix: str = "model",
-                 key: Optional[Callable[[int], str]] = None, rate_limits: Sequence[RateLimit] = ()):
+                 key: Optional[Callable[[int], str]] = None, rate_limits: Sequence[RateLimit] = (),
+                 cache_ttl_ms: Optional[int] = None):
         self.ctx = ctx
         self.model = model
         self.effect = effect
         self.prefix = prefix
         self.key = key
         self.rate_limits = list(rate_limits)
+        self.cache = {"ttl_ms": cache_ttl_ms} if cache_ttl_ms else None
 
     async def _acquire(self, key: str, call: Dict[str, Any]) -> None:
         # In a thread, like step_async; a long wait raises Yield and pauses the step.
@@ -201,7 +205,8 @@ class JournaledModel(Model):
                     "response_id": response.response_id, "request_id": response.request_id}
 
         recorded = await self.ctx.step_async(
-            key, self.effect, call, input=self._input(system_instructions, input, tools, output_schema, handoffs, kwargs))
+            key, self.effect, call, input=self._input(system_instructions, input, tools, output_schema, handoffs, kwargs),
+            cache=self.cache)
         await self._settle(key, recorded["usage"])
         return ModelResponse(output=_OUTPUT.validate_python(recorded["output"]),
                              usage=deserialize_usage(recorded["usage"]),
@@ -233,7 +238,8 @@ class JournaledModel(Model):
                                  "usage": _jsonable(done.usage) if done.usage else None}}
 
         task = asyncio.ensure_future(self.ctx.step_async(
-            key, self.effect, call, input=self._input(system_instructions, input, tools, output_schema, handoffs, kwargs)))
+            key, self.effect, call, input=self._input(system_instructions, input, tools, output_schema, handoffs, kwargs),
+            cache=self.cache))
         try:
             while not task.done() or not events.empty():
                 getter = asyncio.ensure_future(events.get())

@@ -30,8 +30,8 @@ export class FakeContext {
     this.journal.entries.set(key, { state: "completed", result });
     return result;
   }
-  async step(key, effect, fn, { input } = {}) {
-    this.calls.push({ key, effect, input });
+  async step(key, effect, fn, { input, cache } = {}) {
+    this.calls.push({ key, effect, input, ...(cache ? { cache } : {}) });
     const entry = this.journal.entries.get(key);
     if (entry?.state === "completed") {
       if (JSON.stringify(entry.input) !== JSON.stringify(input ?? null)) throw new Error("journal_divergence");

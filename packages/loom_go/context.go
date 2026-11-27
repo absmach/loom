@@ -300,6 +300,16 @@ type StepOptions struct {
 	// Reconcile settles an uncertain effect a lost attempt left open (with recovery
 	// uncertain: reconcile); nil means it cannot tell.
 	Reconcile func(idempotencyKey string) (*Settlement, error)
+	// Cache reuses a result any run in the same scope recorded for the same input
+	// within TTL (1 s to 30 days) without running fn, and stores this one: for
+	// ReadOnly and Billable calls, such as model calls with identical prompts.
+	Cache *CacheOptions
+}
+
+// CacheOptions name a cross-run cache; Name defaults to the operation's.
+type CacheOptions struct {
+	TTL  time.Duration
+	Name string
 }
 
 // Step runs fn once for this step under key, or returns its recorded result.
@@ -311,7 +321,15 @@ func Step[T any](c *Context, key string, effect Effect, fn func(StepInfo) (T, er
 	if len(opts) > 0 {
 		o = opts[0]
 	}
-	r, err := c.begin(map[string]any{"key": key, "effect": string(effect), "input": o.Input})
+	fields := map[string]any{"key": key, "effect": string(effect), "input": o.Input}
+	if o.Cache != nil {
+		cache := map[string]any{"ttl_ms": o.Cache.TTL.Milliseconds()}
+		if o.Cache.Name != "" {
+			cache["name"] = o.Cache.Name
+		}
+		fields["cache"] = cache
+	}
+	r, err := c.begin(fields)
 	if err != nil {
 		return zero, err
 	}

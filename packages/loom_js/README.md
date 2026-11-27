@@ -320,6 +320,11 @@ async function research(ctx) {
   then corrects the take by the response's total tokens (a function of the result
   gives other units). A long wait for units pauses the step without holding the
   worker. Grants and settlements are journaled with the call, so a replay takes none.
+- **Cache.** `cache: { ttlMs }` reuses a response another run in the same scope
+  recorded for the same model and parameters ([cross-run
+  cache](../../docs/execution-primitives.md#cross-run-cache)); use it for
+  deterministic calls. `ctx.step(key, effect, fn, { input, cache: { ttlMs } })` does
+  the same for any read-only or billable call.
 
 `journalMiddleware(ctx, options)` is the same journaling as middleware for
 `wrapLanguageModel({ model, middleware })`, to combine with other middleware.

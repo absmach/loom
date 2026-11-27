@@ -404,9 +404,11 @@ held(hold, Options, Context, Command, Start) ->
 validate_definition(Definition, Options) ->
     case loom_protocol:validate_definition(Definition, maps:get(operations, Options, #{})) of
         {ok, _} = Ok ->
-            case loom_rate_limit:check_definition(Definition, Options) of
-                ok -> Ok;
-                Error -> Error
+            case {loom_rate_limit:check_definition(Definition, Options),
+                    loom_step_cache:check_definition(Definition, Options)} of
+                {ok, ok} -> Ok;
+                {ok, Error} -> Error;
+                {Error, _} -> Error
             end;
         Error -> Error
     end.

@@ -3099,6 +3099,9 @@ defmodule Loom.Dashboard.Components do
       when is_list(limiters),
       do: "Waiting for shared rate limits to refill: #{Enum.join(limiters, ", ")}"
 
+  def event_description(%{type: "step_cache_hit", data: %{"cached_from" => from}}),
+    do: "Completed from the cross-run cache (recorded by #{from})"
+
   def event_description(%{type: "operation_capacity_denied"}),
     do: "Operation admission denied: outstanding capacity limit reached"
 
