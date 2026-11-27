@@ -23,12 +23,16 @@
 %% run again, and no compensated call is copied.
 -module(loom_rewind).
 -include_lib("loom_store/include/loom_store.hrl").
--export([plan/4, seed/2, journal_writes/2]).
+-export([plan/4, plan/5, seed/2, journal_writes/2]).
 
 -define(FINISHED, [completed, failed, rejected, cancelled]).
 
 %% {ok, #{step_id, rerun, reused, seed}} or a structured error.
-plan(P, StepId, Journal, Store) ->
+plan(P, StepId, Journal, Store) -> plan(P, StepId, Journal, Store, []).
+
+%% `Also` names more source steps that must run again, with what depends on
+%% them (bad-deploy recovery: every step a bad worker build ran).
+plan(P, StepId, Journal, Store, Also) ->
     W = loom_workflow:metadata(P),
     case lists:member(P#project.status, ?FINISHED) of
         false -> loom_workflow:error_result(run_not_finished);
@@ -36,14 +40,16 @@ plan(P, StepId, Journal, Store) ->
             Source = maps:get(steps, maps:get(definition, maps:get(submission, W))),
             case lists:any(fun(#{id := Id}) -> Id =:= StepId end, Source) of
                 false -> loom_workflow:error_result(unknown_step);
-                true -> plan(P, W, Source, StepId, Journal, Store)
+                true -> plan(P, W, Source, StepId, Journal, Store, Also)
             end
     end.
 
-plan(P, W, Source, StepId, Journal, Store) ->
+plan(P, W, Source, StepId, Journal, Store, Also) ->
     %% Work a compensation undid (loom_saga) runs again, with what depends on it.
+    Known = [Id || #{id := Id} <- Source],
     Rerun = lists:foldl(fun(Undone, Acc) -> sets:union(Acc, descendants(Source, Undone)) end,
-        descendants(Source, StepId), loom_saga:compensated_steps(P, Store)),
+        descendants(Source, StepId),
+        loom_saga:compensated_steps(P, Store) ++ [A || A <- Also, lists:member(A, Known)]),
     %% Expanded tasks (loop iterations) belong to their source step.
     Roles = maps:get(loop_steps, W, #{}),
     Owner = fun(Expanded) -> maps:get(loop_id, maps:get(Expanded, Roles, #{}), Expanded) end,

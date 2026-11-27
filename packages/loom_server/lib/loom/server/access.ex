@@ -21,6 +21,7 @@ defmodule Loom.Server.Access do
     set_rate_limit: :operator,
     rate_limit_result: :operator,
     set_circuit_breaker: :operator,
+    recover_build: :operator,
     circuit_breaker_result: :operator,
     budget: :accounting,
     set_budget: :accounting,
@@ -110,7 +111,7 @@ defmodule Loom.Server.Access do
 
   def capabilities(principal) do
     methods =
-      ~w(activity aggregate attempt attempts attention backfill_schedule budget budget_result bulk_cancel bulk_result bulk_retry cancel cancel_effect cancel_retry capacity capacity_result child_runs circuit_breaker_result circuit_breakers clear_step_cache complete_waitpoint create_read_token correct_usage create_event_trigger create_schedule decide_gate definition_pause event_feed event_trigger event_triggers events executors get history journal list measurements message_with_start outstanding_capacity outstanding_capacity_result publish_event query rate_limit_result rate_limits reconcile replay rewind report_attempt resources resume retry schedule schedule_history schedule_result schedule_retry scheduled_runs schedules send_message send_request sessions set_budget set_capacity set_definition_pause set_event_trigger set_circuit_breaker set_outstanding_capacity set_rate_limit set_schedule set_worker_build signal spans stream submit submit_child submit_many subscribe subscribe_activity telemetry trigger_schedule update_metadata worker_build worker_build_result)a
+      ~w(activity aggregate attempt attempts attention backfill_schedule budget budget_result bulk_cancel bulk_result bulk_retry cancel cancel_effect cancel_retry capacity capacity_result child_runs circuit_breaker_result circuit_breakers clear_step_cache complete_waitpoint create_read_token correct_usage create_event_trigger create_schedule decide_gate definition_pause event_feed event_trigger event_triggers events executors get history journal list measurements message_with_start outstanding_capacity outstanding_capacity_result publish_event query rate_limit_result rate_limits reconcile recover_build replay rewind report_attempt resources resume retry schedule schedule_history schedule_result schedule_retry scheduled_runs schedules send_message send_request sessions set_budget set_capacity set_definition_pause set_event_trigger set_circuit_breaker set_outstanding_capacity set_rate_limit set_schedule set_worker_build signal spans stream submit submit_child submit_many subscribe subscribe_activity telemetry trigger_schedule update_metadata worker_build worker_build_result)a
       |> Enum.filter(&allowed?(principal, &1))
 
     %{

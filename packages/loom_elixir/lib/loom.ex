@@ -563,6 +563,35 @@ defmodule Loom do
   def bulk_retry(instance, context, command),
     do: call(fn -> :loom_control.bulk_retry(instance, context, command) end)
 
+  @doc """
+  Recovers from a bad deployment: rewinds the finished runs that a bad worker
+  build ran steps of, so they run again on the current build.
+
+      Loom.recover_build(i, ctx, %{schema_version: 1, command_id: "undo-v42",
+        bad_build: "v42", reason: "v42 corrupts invoices"})
+
+  Without `workflow_ids` (at most 100 runs to examine), the targets are the
+  runs pinned to `bad_build` in `statuses` (default `[:failed]`; also
+  `:completed`, `:cancelled`, `:rejected`), newest first, at most `limit`
+  (default 50). They are fixed when the command is first accepted. Each target
+  is rewound (`rewind/3`) from the first step an attempt of that build ran,
+  and every other step it ran runs again too, with what depends on them; other
+  steps keep their results. `journal` is `:fresh` by default, so nothing the bad
+  build recorded is reused (`:reuse` keeps matching calls). Runs not finished,
+  not in `statuses` or with no attempt on the build are reported rejected
+  (`run_not_finished`, `status_not_selected`, `no_attempt_on_build`).
+
+  Refused with `bad_build_is_current` while `bad_build` is still the scope's
+  current build: set the good one first (`set_worker_build/3`). Returns the
+  batch view of `bulk_result/3` (operation `:recover_build`); an accepted row's
+  receipt names the new run. A batch that ran out of time is continued by
+  calling again with the same command. Requires `:recover_build`, and the
+  rewind authority for each run.
+  """
+  @spec recover_build(instance(), context(), map()) :: result()
+  def recover_build(instance, context, command),
+    do: call(fn -> :loom_control.recover_build(instance, context, command) end)
+
   @doc "Read the current actor's durable batch outcomes with `:read_bulk`; never dispatches work."
   @spec bulk_result(instance(), context(), binary()) :: result()
   def bulk_result(instance, context, command_id),
@@ -596,7 +625,10 @@ defmodule Loom do
   """
   @spec set_rate_limit(instance(), context(), map()) :: result()
   def set_rate_limit(instance, context, command),
-    do: call(fn -> :loom_rate_limit.set(instance, context, Map.put_new(command, :schema_version, 1)) end)
+    do:
+      call(fn ->
+        :loom_rate_limit.set(instance, context, Map.put_new(command, :schema_version, 1))
+      end)
 
   @doc """
   Drop every cross-run cache entry of the caller's scope in `namespace` with
@@ -639,14 +671,20 @@ defmodule Loom do
   """
   @spec set_circuit_breaker(instance(), context(), map()) :: result()
   def set_circuit_breaker(instance, context, command),
-    do: call(fn -> :loom_circuit_breaker.set(instance, context, Map.put_new(command, :schema_version, 1)) end)
+    do:
+      call(fn ->
+        :loom_circuit_breaker.set(instance, context, Map.put_new(command, :schema_version, 1))
+      end)
 
   @doc "The creating actor's receipt for one `set_circuit_breaker/3` command (`:observe_circuit_breakers`)."
   @spec circuit_breaker_result(instance(), context(), binary()) :: result()
   def circuit_breaker_result(instance, context, command_id),
     do:
       call(fn ->
-        :loom_circuit_breaker.result(instance, context, %{schema_version: 1, command_id: command_id})
+        :loom_circuit_breaker.result(instance, context, %{
+          schema_version: 1,
+          command_id: command_id
+        })
       end)
 
   @doc "Correct a verified usage total with host-authorized evidence, retaining the original receipt."

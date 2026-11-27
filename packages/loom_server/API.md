@@ -444,6 +444,7 @@ The current worker build is also **scoped** (see
 | `worker_build(client)` | `GET /v1/admin/worker-build` | none; returns `current` (null when unset), `revision`, `reason`, `actor_id`, `changed_at_unix_ms` |
 | `set_worker_build(client, command)` | `POST /v1/admin/worker-build` | `command_id`, `expected_revision`, `current` (a build ID or null), nonblank `reason`; returns a receipt with `previous` and `current` |
 | `worker_build_result(client, id)` | `GET /v1/admin/worker-build/commands/:id` | none; the creating actor's receipt |
+| `recover_build(client, command)` | `POST /v1/admin/worker-build/recover` | `command_id`, `bad_build`, nonblank `reason`, optional `statuses` (default `["failed"]`), `workflow_ids` (at most 100), `journal` (`fresh` by default or `reuse`), `limit` (1–100, default 50); rewinds the finished runs the build ran steps of onto the current build and returns the bulk view (`bulk_result`); `409 bad_build_is_current` while it is still current |
 
 Runs submitted while a build is current are pinned to it (`worker_build` in their
 summary, and `?worker_build=` filters `GET /v1/runs`). Workers send `build_id`

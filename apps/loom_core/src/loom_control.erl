@@ -1,6 +1,6 @@
 %% Native Control API. Host-built context and commands are separate arguments.
 -module(loom_control).
--export([signal/3, replay/3, rewind/3]).
+-export([signal/3, replay/3, rewind/3, rewind_with/4, recover_build/3]).
 -export([cancel_child/4]).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([report_attempt/3]).
@@ -263,6 +263,9 @@ bulk_retry(Instance, Context, Value) ->
 bulk_cancel(Instance, Context, Value) ->
     loom_api:command(fun() -> bulk_cancel_call(Instance, Context, Value) end).
 
+recover_build(Instance, Context, Value) ->
+    loom_api:command(fun() -> loom_bulk:recover_build(Instance, Context, Value) end).
+
 submit(Instance, Context, Value) ->
     loom_api:command(fun() -> submit_call(Instance, Context, Value) end).
 
@@ -301,7 +304,13 @@ replay_call(Instance, Context, Command) ->
 rewind(Instance, Context, Value) ->
     loom_api:command(fun() -> rewind_call(Instance, Context, Value) end).
 
-rewind_call(Instance, Context, Command) ->
+%% Rewind that also reruns the `Also` source steps (loom_bulk build recovery).
+rewind_with(Instance, Context, Command, Also) ->
+    loom_api:command(fun() -> rewind_call(Instance, Context, Command, Also) end).
+
+rewind_call(Instance, Context, Command) -> rewind_call(Instance, Context, Command, []).
+
+rewind_call(Instance, Context, Command, Also) ->
     case loom_workflow:boundary(rewind, Context, Command) of
         ok ->
             Options = loom_instance:options(Instance),
@@ -311,7 +320,7 @@ rewind_call(Instance, Context, Command) ->
                     case loom_authorization:check(Options, read, Context, #{workflow_id => Id}) of
                         ok ->
                             case loom_rewind:plan(P, maps:get(step_id, Command), maps:get(journal, Command, reuse),
-                                    loom_services:store(Options)) of
+                                    loom_services:store(Options), Also) of
                                 {ok, Plan} ->
                                     W = loom_workflow:metadata(P), Original = maps:get(submission, W),
                                     CommandId = maps:get(command_id, Command),

@@ -142,7 +142,7 @@ validate(Type, Value) ->
                 Ids = [maps:get(workflow_id, T) || T <- Targets],
                 require(length(Ids) =:= length(lists:usort(Ids)), [targets], duplicate_workflow),
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
-            Capacity when Capacity =:= set_capacity; Capacity =:= set_outstanding_capacity; Capacity =:= set_budget; Capacity =:= set_definition_pause; Capacity =:= set_worker_build; Capacity =:= set_rate_limit; Capacity =:= set_circuit_breaker -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
+            Capacity when Capacity =:= set_capacity; Capacity =:= set_outstanding_capacity; Capacity =:= set_budget; Capacity =:= set_definition_pause; Capacity =:= set_worker_build; Capacity =:= set_rate_limit; Capacity =:= set_circuit_breaker; Capacity =:= recover_build -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             create_event_trigger ->
                 topology(maps:get(definition, Value)),
                 conditions_valid(maps:get(filter, Value, []), [filter]),
@@ -528,6 +528,14 @@ schema(bulk_result) -> object(#{schema_version => version, command_id => id});
 schema(bulk_retry) -> object(#{schema_version => version, command_id => id,
     reason => {text, 4096}, targets => {list,
         object(#{workflow_id => id, expected_revision => revision, step_id => id, attempt_id => id}), 1, 20}});
+%% Bad-deploy recovery (loom_bulk): rewind finished runs that ran steps on
+%% `bad_build`, from their first such step, rerunning every step it ran.
+schema(recover_build) -> object(#{schema_version => version, command_id => id,
+    bad_build => id, reason => {text, 4096},
+    statuses => {optional, {list, {enum, [failed, completed, cancelled, rejected]}, 1, 4}},
+    workflow_ids => {optional, {list, id, 1, 100}},
+    journal => {optional, {enum, [reuse, fresh]}},
+    limit => {optional, {integer, 1, 100}}});
 schema(bulk_cancel) -> object(#{schema_version => version, command_id => id,
     reason => {text, 4096}, targets => {list,
         object(#{workflow_id => id, expected_revision => revision}), 1, 20}});

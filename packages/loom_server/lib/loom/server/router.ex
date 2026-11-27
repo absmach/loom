@@ -66,7 +66,10 @@ defmodule Loom.Server.Router do
 
   defp cors!(options) do
     origins = Keyword.get(options, :origins, [])
-    true = is_list(origins) and Enum.all?(origins, &(is_binary(&1) and &1 =~ ~r{^https?://[^/]+$}))
+
+    true =
+      is_list(origins) and Enum.all?(origins, &(is_binary(&1) and &1 =~ ~r{^https?://[^/]+$}))
+
     MapSet.new(origins)
   end
 
@@ -709,7 +712,10 @@ defmodule Loom.Server.Router do
 
       {:new_session, reply} ->
         conn
-        |> put_resp_header("mcp-session-id", Base.encode16(:crypto.strong_rand_bytes(16), case: :lower))
+        |> put_resp_header(
+          "mcp-session-id",
+          Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)
+        )
         |> json(200, reply)
 
       reply ->
@@ -724,13 +730,19 @@ defmodule Loom.Server.Router do
     do: send_resp(conn, 405, "")
 
   # A read token for one run, minted by a principal that can read it.
-  defp dispatch(%{method: "POST", path_info: ["v1", "runs", id, "read-tokens"]} = conn, config, p, body) do
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "runs", id, "read-tokens"]} = conn,
+         config,
+         p,
+         body
+       ) do
     reply =
       with true <- config.read_tokens != nil || {:error, %{code: :read_tokens_not_configured}},
            :ok <- keys(body, [], ["ttl_seconds"]),
            {:ok, ttl} <- Loom.Server.ReadToken.ttl(body),
            {:ok, _} <- Loom.get(config.instance, p.context, id),
-           {:ok, token, expires} <- Loom.Server.ReadToken.mint(config.read_tokens, p.context, [id], ttl) do
+           {:ok, token, expires} <-
+             Loom.Server.ReadToken.mint(config.read_tokens, p.context, [id], ttl) do
         {:ok, %{token: token, workflow_id: id, expires_at_unix_ms: expires}}
       else
         :error -> {:error, %{code: :invalid_request}}
@@ -982,7 +994,12 @@ defmodule Loom.Server.Router do
     end)
   end
 
-  defp dispatch(%{method: "POST", path_info: ["v1", "step-cache", "clear"]} = conn, config, p, body) do
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "step-cache", "clear"]} = conn,
+         config,
+         p,
+         body
+       ) do
     case Access.check(p, :clear_step_cache) do
       :ok ->
         command(conn, body, :clear_step_cache, %{}, fn command ->
@@ -997,7 +1014,35 @@ defmodule Loom.Server.Router do
   defp dispatch(%{method: "POST", path_info: ["v1", "rate-limits"]} = conn, config, p, body) do
     case Access.check(p, :set_rate_limit) do
       :ok ->
-        command(conn, body, :set_rate_limit, %{}, &Loom.set_rate_limit(config.instance, p.context, &1))
+        command(
+          conn,
+          body,
+          :set_rate_limit,
+          %{},
+          &Loom.set_rate_limit(config.instance, p.context, &1)
+        )
+
+      error ->
+        result(conn, error)
+    end
+  end
+
+  # Bad-deploy recovery: rewind runs a bad worker build ran; progress is a bulk command.
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "admin", "worker-build", "recover"]} = conn,
+         config,
+         p,
+         body
+       ) do
+    case Access.check(p, :recover_build) do
+      :ok ->
+        command(
+          conn,
+          body,
+          :recover_build,
+          %{},
+          &Loom.recover_build(config.instance, p.context, &1)
+        )
 
       error ->
         result(conn, error)
@@ -1007,7 +1052,13 @@ defmodule Loom.Server.Router do
   defp dispatch(%{method: "POST", path_info: ["v1", "circuit-breakers"]} = conn, config, p, body) do
     case Access.check(p, :set_circuit_breaker) do
       :ok ->
-        command(conn, body, :set_circuit_breaker, %{}, &Loom.set_circuit_breaker(config.instance, p.context, &1))
+        command(
+          conn,
+          body,
+          :set_circuit_breaker,
+          %{},
+          &Loom.set_circuit_breaker(config.instance, p.context, &1)
+        )
 
       error ->
         result(conn, error)
@@ -1334,6 +1385,7 @@ defmodule Loom.Server.Router do
                :schedule_overlap,
                :definition_paused,
                :circuit_open,
+               :bad_build_is_current,
                :flow_limit_reached,
                :flow_queue_full,
                :flow_backlog_full,
@@ -1371,7 +1423,8 @@ defmodule Loom.Server.Router do
     # These public cursor bounds let clients recover a snapshot after retention.
     # Do not serialize arbitrary exception terms or host policy details.
     public =
-      Map.take(detail, [:oldest_cursor, :latest_cursor, :steps, :retry_after_ms]) |> Map.put(:code, code)
+      Map.take(detail, [:oldest_cursor, :latest_cursor, :steps, :retry_after_ms])
+      |> Map.put(:code, code)
 
     conn =
       case detail do

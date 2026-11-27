@@ -199,6 +199,13 @@ def generate():
         add(name, "get", "/v1/admin/" + path, role=role)
         add("set_" + name, "post", "/v1/admin/" + path, body=obj({**REV, key: value, "reason": string(4096)}), role=role)
         add(name + "_result", "get", "/v1/admin/" + path + "/commands/{command}", role=role)
+    # Bad-deploy recovery: rewind runs a bad build ran onto the current build (a bulk command).
+    add("recover_build", "post", "/v1/admin/worker-build/recover",
+        body=obj({"command_id": ID, "bad_build": ID, "reason": string(4096),
+                  "statuses": array(enum("failed", "completed", "cancelled", "rejected"), 1, 4),
+                  "workflow_ids": array(ID, 1, 100), "journal": enum("reuse", "fresh"),
+                  "limit": integer(1, 100)},
+                 ["statuses", "workflow_ids", "journal", "limit"]), role="operator")
     add("definition_pause", "get", "/v1/definitions/{name}/pause", role="operator")
     add("set_definition_pause", "post", "/v1/definitions/{name}/pause",
         body=obj({**REV, "paused": BOOL, "reason": string(4096), "mode": enum("hold", "reject"),

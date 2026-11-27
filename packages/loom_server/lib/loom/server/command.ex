@@ -111,6 +111,15 @@ defmodule Loom.Server.Command do
       {:state, {:enum, [:open, :closed, :auto]}},
       :reason
     ],
+    recover_build: [
+      :command_id,
+      :bad_build,
+      :reason,
+      {:statuses, {:optional, {:enums, [:failed, :completed, :cancelled, :rejected], 4}}},
+      {:workflow_ids, {:optional, {:strings, 100}}},
+      {:journal, {:optional, {:enum, [:reuse, :fresh]}}},
+      {:limit, {:optional, :scalar}}
+    ],
     trigger_schedule: @revision ++ [:reason],
     backfill_schedule: @revision ++ [:start_at_unix_ms, :end_before_unix_ms, :reason]
   }
@@ -203,6 +212,28 @@ defmodule Loom.Server.Command do
   end
 
   defp field(values, {:objects, fields, max}), do: field(values, {:objects, fields, 1, max})
+
+  defp field(values, {:enums, choices, max})
+       when is_list(values) and values != [] and length(values) <= max do
+    Enum.reduce_while(values, {:ok, []}, fn value, {:ok, results} ->
+      case field(value, {:enum, choices}) do
+        {:ok, choice} -> {:cont, {:ok, [choice | results]}}
+        error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, results} -> {:ok, Enum.reverse(results)}
+      error -> error
+    end
+  end
+
+  defp field(values, {:strings, max})
+       when is_list(values) and values != [] and length(values) <= max do
+    if Enum.all?(values, &is_binary/1), do: {:ok, values}, else: error(:invalid_request)
+  end
+
+  defp field(_, {:enums, _, _}), do: error(:invalid_request)
+  defp field(_, {:strings, _}), do: error(:invalid_request)
 
   defp field(values, {:objects, fields, min, max})
        when is_list(values) and length(values) >= min and length(values) <= max do

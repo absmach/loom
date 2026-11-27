@@ -68,6 +68,51 @@ start them again with [run replay](execution-primitives.md), which pins the new 
 to the current build. A definition whose steps tolerate code changes can use
 `versioning: auto_upgrade` instead.
 
+## Recovering from a bad build
+
+A build that shipped a bug leaves behind runs that failed, or completed with
+wrong results, because of it. After making a good build current, rewind them
+onto it in one command:
+
+```sh
+curl -X POST $LOOM/v1/admin/worker-build/recover -H "authorization: Bearer $OPS" \
+  -d '{"command_id":"recover-v42","bad_build":"v42","reason":"v42 corrupts invoices"}'
+```
+
+```elixir
+Loom.recover_build(instance, ctx, %{schema_version: 1, command_id: "recover-v42",
+  bad_build: "v42", reason: "v42 corrupts invoices", statuses: [:failed, :completed]})
+```
+
+- **Which runs.** The runs pinned to the bad build in the chosen `statuses`
+  (default `failed`; also `completed`, `cancelled`, `rejected`), newest first,
+  at most `limit` (default 50), or exactly the runs named in `workflow_ids`
+  (for example unpinned runs found another way). The set is fixed when the
+  command is first accepted.
+- **What runs again.** Each run is [rewound](execution-primitives.md#rewind-from-a-step)
+  from the first step an attempt of the bad build ran. Every other step the bad
+  build ran, even on a parallel branch, runs again too, with every step after
+  them. Steps the bad build never touched keep their results, so good work is not
+  repeated. Rerun steps start with a fresh journal by default (`journal: "reuse"`
+  keeps recorded calls whose input matches), so nothing the bad build recorded is
+  trusted. Each new run reports `rewound_from` and pins to the current build.
+- **Results.** The reply is a bulk command view (`GET /v1/bulk-commands/:id`): one
+  row per run, `accepted` with the rewind receipt (the new `workflow_id`,
+  `rerun_steps`, `reused_steps`) or `rejected` with `run_not_finished` (cancel it
+  first, then recover with `statuses: ["cancelled"]`), `status_not_selected` or
+  `no_attempt_on_build`. Sending the same command again returns the same rows and
+  continues a batch that ran out of time.
+- **Safety.** It is refused with `bad_build_is_current` while the bad build is
+  still current, so a rewind never lands on the same code. A run whose
+  compensation ran ([sagas](execution-primitives.md#sagas-undo-completed-work)) reruns
+  its undone steps too. A rewind that would repeat an uncertain effect outside the
+  rerun part is rejected per run, as for any rewind. The operator role
+  (`recover_build`) and per-run rewind authority are both required.
+
+Temporal's batch reset can take workflows back to before a bad binary's first
+workflow task, replaying everything after it. Loom picks each run's own first bad
+step and reruns only the steps that build touched, plus the steps after them.
+
 ## Choosing a policy
 
 - **`pinned`** (default) suits long-running and journaled work: agent loops, runs

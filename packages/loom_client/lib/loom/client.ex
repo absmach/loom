@@ -76,7 +76,8 @@ defmodule Loom.Client do
   def circuit_breakers(client), do: request(client, :get, "/v1/circuit-breakers")
 
   @doc "Force a circuit breaker open or closed, or back to auto (see `Loom.set_circuit_breaker/3`)."
-  def set_circuit_breaker(client, command), do: request(client, :post, "/v1/circuit-breakers", command)
+  def set_circuit_breaker(client, command),
+    do: request(client, :post, "/v1/circuit-breakers", command)
 
   @doc "The creating actor's receipt for one `set_circuit_breaker/2` command."
   def circuit_breaker_result(client, command_id),
@@ -87,6 +88,10 @@ defmodule Loom.Client do
 
   def worker_build_result(client, id),
     do: request(client, :get, "/v1/admin/worker-build/commands/" <> segment(id))
+
+  @doc "Rewind the finished runs a bad worker build ran steps of (bad-deploy recovery); see `Loom.recover_build/3`."
+  def recover_build(client, command),
+    do: request(client, :post, "/v1/admin/worker-build/recover", command)
 
   def budget(client), do: request(client, :get, "/v1/admin/budget")
   def set_budget(client, command), do: request(client, :post, "/v1/admin/budget", command)

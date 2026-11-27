@@ -181,6 +181,71 @@ defmodule Loom.Server.WorkerBuildHttpTest do
     assert attempt_for(c.worker, id, @v2, "fixture.b") == false
   end
 
+  test "runs a bad build ran are rewound onto the good build from its first step", c do
+    {:ok, _} = Loom.Client.set_worker_build(c.ops, set_command("to-v1", 0, "v1"))
+    bad = submit(c.app, "pinned", "bad")
+    good = submit(c.app, "pinned", "good")
+
+    # v1 completes step a of both runs, then fails b of one and completes the other.
+    for run <- [bad, good] do
+      work(c.worker, eventually(fn -> attempt_for(c.worker, run, @v1, "fixture.a") end), @v1)
+    end
+
+    fail(c.worker, eventually(fn -> attempt_for(c.worker, bad, @v1, "fixture.b") end), @v1)
+    work(c.worker, eventually(fn -> attempt_for(c.worker, good, @v1, "fixture.b") end), @v1)
+    assert eventually(fn -> summary(c.app, bad)["status"] == "failed" end)
+    assert eventually(fn -> summary(c.app, good)["status"] == "completed" end)
+
+    recover = %{
+      "command_id" => "recover-v1",
+      "bad_build" => "v1",
+      "reason" => "v1 corrupts orders"
+    }
+
+    assert code(Loom.Client.recover_build(c.ops, recover)) == {409, "bad_build_is_current"}
+    assert code(Loom.Client.recover_build(c.app, recover)) == {403, "forbidden"}
+
+    {:ok, _} = Loom.Client.set_worker_build(c.ops, set_command("to-v2", 1, "v2"))
+
+    assert {:ok,
+            %{"operation" => "recover_build", "status" => "complete", "results" => [row]} = view} =
+             Loom.Client.recover_build(c.ops, recover)
+
+    assert %{
+             "workflow_id" => ^bad,
+             "step_id" => "a",
+             "rerun_steps" => ["a", "b"],
+             "status" => "accepted"
+           } =
+             row
+
+    rewound = row["receipt"]["workflow_id"]
+    assert %{"rerun_steps" => ["a", "b"], "reused_steps" => []} = row["receipt"]
+    assert {:ok, ^view} = Loom.Client.recover_build(c.ops, recover)
+    assert {:ok, ^view} = Loom.Client.bulk_result(c.ops, "recover-v1")
+
+    # The new run is on v2: only v2 workers claim its steps.
+    assert %{"worker_build" => "v2"} = summary(c.app, rewound)
+    assert eventually(fn -> attempt_for(c.worker, rewound, @v2, "fixture.a") end)
+    assert attempt_for(c.worker, rewound, @v1, "fixture.a") == false
+
+    # Named runs: a completed one is outside the default statuses.
+    named = Map.merge(recover, %{"command_id" => "named", "workflow_ids" => [good]})
+
+    assert {:ok,
+            %{
+              "results" => [
+                %{"workflow_id" => ^good, "status" => "rejected", "code" => "status_not_selected"}
+              ]
+            }} =
+             Loom.Client.recover_build(c.ops, named)
+
+    both = Map.merge(named, %{"command_id" => "both", "statuses" => ["completed"]})
+
+    assert {:ok, %{"results" => [%{"workflow_id" => ^good, "status" => "accepted"}]}} =
+             Loom.Client.recover_build(c.ops, both)
+  end
+
   defp set_command(id, revision, current),
     do: %{
       "command_id" => id,
@@ -205,6 +270,24 @@ defmodule Loom.Server.WorkerBuildHttpTest do
       W.complete(
         worker,
         Map.merge(core, %{"outcome" => "completed", "output" => %{}, "receipt_ref" => "r"})
+      )
+  end
+
+  defp fail(worker, attempt, placement) do
+    id = identity(attempt, "claim-#{attempt["attempt_id"]}", placement)
+    {:ok, _} = W.claim(worker, id)
+    core = Map.take(id, ["workflow_id", "attempt_id", "claim_id"])
+    {:ok, _} = W.start(worker, core)
+
+    {:ok, _} =
+      W.complete(
+        worker,
+        Map.merge(core, %{
+          "outcome" => "failed",
+          "output" => %{"reason" => "bug"},
+          "retryable" => false,
+          "receipt_ref" => "r"
+        })
       )
   end
 
