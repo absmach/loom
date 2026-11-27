@@ -77,6 +77,8 @@ export class Client {
   /** Ask the running step's code (ctx.onQuery) for live state; nothing is recorded. */
   query(runId: string, name: string, args?: Json, options?: { timeoutMs?: number }): Promise<Json>;
   rateLimits(): Promise<{ limiters: RateLimiter[] }>;
+  /** A run read token for a browser; call it on your backend. */
+  createReadToken(runId: string, options?: { ttlSeconds?: number }): Promise<{ token: string; workflow_id: string; expires_at_unix_ms: number }>;
   /** Message the key's active run, or start it with this submission (no command_id). */
   messageWithStart(body: {
     key: string; workflow: string; version: string; host_run_id: string; input: Json;
@@ -335,3 +337,24 @@ export function createCodecServer(options: {
 export function toNodeHandler(
   handle: (request: Request) => Promise<Response>,
 ): (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => Promise<void>;
+
+export interface RunWatch {
+  run: any | null;
+  entries: { sequence: number; channel: string; data: Json; step_id?: string; attempt_id?: string; at_unix_ms: number }[];
+  finished: boolean;
+  error: Error | null;
+}
+
+/** Follow a run's snapshot and stream until it finishes (for user interfaces). */
+export function watchRun(options: {
+  url: string;
+  runId: string;
+  token: string | (() => string | Promise<string>);
+  stream?: boolean;
+  channels?: string[];
+  pollMs?: number;
+  onUpdate?: (state: RunWatch) => void;
+  signal?: AbortSignal;
+  fetch?: typeof fetch;
+  codec?: any;
+}): Promise<RunWatch>;

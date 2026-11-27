@@ -158,6 +158,16 @@ export class Client {
   }
 
   /**
+   * A run read token for a browser (server-side only, with an application
+   * credential): it reads this run and its stream, nothing else, until it expires.
+   * Resolves { token, workflow_id, expires_at_unix_ms }. Needs the server's
+   * `read_tokens` secret.
+   */
+  createReadToken(runId, { ttlSeconds } = {}) {
+    return this.post(`/v1/runs/${encodeURIComponent(runId)}/read-tokens`, ttlSeconds ? { ttl_seconds: ttlSeconds } : {});
+  }
+
+  /**
    * The instance's shared rate limiters and their busiest buckets: { limiters:
    * [{ name, limit, period_ms, partition, max_keys, active_keys, buckets: [{ key,
    * available, full_in_ms }] }] }.

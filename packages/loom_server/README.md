@@ -125,6 +125,30 @@ Expired/ahead cursors return 409 with `oldest_cursor` and `latest_cursor`. Read 
 snapshot and explicitly recover from its revision; never silently skip expired
 events. Native protocol nulls become JSON `null`.
 
+## Run read tokens and CORS
+
+To let a browser follow a run (the `loom-sdk/react` hooks), configure a secret
+and the allowed origins:
+
+```elixir
+{Loom.Server, instance: ..., workflows: ..., authenticate: ...,
+  read_tokens: [secret: {:env, "LOOM_READ_TOKEN_SECRET"}],
+  cors: [origins: ["https://app.example.com"]]}
+```
+
+An application credential mints a token for one run with
+`POST /v1/runs/:id/read-tokens` (optional `ttl_seconds`, 60 to 86,400; default
+3,600), `Loom.Client.create_read_token/3`, `client.createReadToken` in JavaScript,
+or `Loom.Server.ReadToken.mint/4` in the backend (up to 16 runs). The token
+(`loom-read.` prefix) allows only `GET /v1/runs/:id` and `GET /v1/runs/:id/stream`
+for its runs, until it expires. Every read still asks the host policy for `read`
+with the minting context, so revoking that actor's access also stops its tokens.
+The secret is at least 32 bytes; a list of secrets rotates (the first signs).
+
+With `cors`, responses to an allowed `Origin` carry
+`Access-Control-Allow-Origin` and preflight `OPTIONS` requests are answered
+before authentication. Other origins get no CORS headers and a 403 preflight.
+
 ## Workflows as MCP tools
 
 Agents that speak the [Model Context Protocol](https://modelcontextprotocol.io)

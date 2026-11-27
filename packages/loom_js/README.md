@@ -329,6 +329,42 @@ async function research(ctx) {
 `journalMiddleware(ctx, options)` is the same journaling as middleware for
 `wrapLanguageModel({ model, middleware })`, to combine with other middleware.
 
+## Follow a run from a React app
+
+Show a run live in the browser without giving the browser an application
+credential. Your backend mints a run read token, which reads that one run and its
+stream until it expires:
+
+```js
+// backend, with an application credential
+const { token } = await client.createReadToken(runId, { ttlSeconds: 3600 });
+```
+
+```jsx
+// frontend
+import { useRun } from "loom-sdk/react";
+
+function Progress({ runId, token }) {
+  const { run, entries, finished, error } = useRun(runId, { url: LOOM_URL, token, channels: ["log"] });
+  if (error) return <p>{error.message}</p>;
+  return (
+    <section>
+      <p>{run?.status ?? "starting"}</p>
+      {entries.map((e) => <pre key={e.sequence}>{JSON.stringify(e.data)}</pre>)}
+      {finished && <pre>{JSON.stringify(run.steps.at(-1)?.output)}</pre>}
+    </section>
+  );
+}
+```
+
+`useRun` refreshes the run (status, steps, output) every `pollMs` (default 2000)
+and follows its output stream (`stream: false` to skip it, `channels` to filter)
+until the run finishes; `useRunStream` returns only the entries. React (18 or
+later) is an optional peer dependency of `loom-sdk/react` only. Outside React,
+`watchRun({ url, runId, token, onUpdate })` does the same with a callback.
+The server needs a `read_tokens` secret and the browser's origin in `cors`; see the
+[server README](../loom_server/README.md#run-read-tokens-and-cors).
+
 ## Follow a run's output stream
 
 `streamRun` and `followRun` follow a run's durable output stream (progress, partial

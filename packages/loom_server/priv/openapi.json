@@ -564,6 +564,11 @@
                         "type": "string",
                         "x-max-utf8-bytes": 256
                       },
+                      "description": {
+                        "maxLength": 2048,
+                        "type": "string",
+                        "x-max-utf8-bytes": 2048
+                      },
                       "flow": {
                         "additionalProperties": false,
                         "properties": {
@@ -636,6 +641,9 @@
                         },
                         "required": [],
                         "type": "object"
+                      },
+                      "input_schema": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
                       },
                       "limits": {
                         "additionalProperties": false,
@@ -3098,6 +3106,150 @@
               }
             }
           }
+        }
+      }
+    },
+    "/v1/runs/{run}/read-tokens": {
+      "post": {
+        "operationId": "create_read_token",
+        "summary": "Create read token",
+        "parameters": [
+          {
+            "name": "run",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "x-max-utf8-bytes": 256
+            }
+          }
+        ],
+        "x-reject-unknown-query-fields": true,
+        "x-service-role": "authenticated application/operator principal (worker-only credentials excluded)",
+        "x-native-authorization": "Required in addition to service roles, including replay",
+        "responses": {
+          "200": {
+            "description": "Success or recorded command receipt; acceptance is not completion.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Projection"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ttl_seconds": {
+                    "type": "integer",
+                    "minimum": 60,
+                    "maximum": 86400
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          },
+          "x-max-bytes": 131072
         }
       }
     },
@@ -24226,6 +24378,11 @@
             "type": "string",
             "x-max-utf8-bytes": 256
           },
+          "description": {
+            "maxLength": 2048,
+            "type": "string",
+            "x-max-utf8-bytes": 2048
+          },
           "flow": {
             "additionalProperties": false,
             "properties": {
@@ -24298,6 +24455,9 @@
             },
             "required": [],
             "type": "object"
+          },
+          "input_schema": {
+            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
           },
           "limits": {
             "additionalProperties": false,

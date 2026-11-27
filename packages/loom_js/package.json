@@ -13,6 +13,10 @@
     "./ai": {
       "types": "./src/ai.d.ts",
       "default": "./src/ai.js"
+    },
+    "./react": {
+      "types": "./src/react.d.ts",
+      "default": "./src/react.js"
     }
   },
   "files": [
@@ -24,5 +28,13 @@
   "license": "Apache-2.0",
   "scripts": {
     "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
   }
 }

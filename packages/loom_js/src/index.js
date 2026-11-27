@@ -5,6 +5,7 @@ export { LoomError, TransportError } from "./errors.js";
 export { Client } from "./client.js";
 export { aesGcmCodec, isEncrypted, plainCodec } from "./codec.js";
 export { followRun, streamRun, LoomStreamError } from "./stream.js";
+export { watchRun } from "./realtime.js";
 export {
   ContinueAsNew, Context, EFFECTS, EffectUncertain, Failed, StepError, StepFailure, UnresolvedEffect, Yield, isYield,
 } from "./context.js";

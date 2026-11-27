@@ -55,7 +55,39 @@ defmodule Loom.Server.Router do
       {:ok, _} = Loom.Workflow.validate(definition)
     end
 
-    Loom.Server.Authoring.init(config)
+    config
+    |> Map.put(:read_tokens, Loom.Server.ReadToken.config!(Map.get(config, :read_tokens, [])))
+    |> Map.put(:cors, cors!(Map.get(config, :cors, [])))
+    |> Loom.Server.Authoring.init()
+  end
+
+  # Browser origins allowed to call the API (exact `scheme://host[:port]` strings).
+  defp cors!(%MapSet{} = origins), do: origins
+
+  defp cors!(options) do
+    origins = Keyword.get(options, :origins, [])
+    true = is_list(origins) and Enum.all?(origins, &(is_binary(&1) and &1 =~ ~r{^https?://[^/]+$}))
+    MapSet.new(origins)
+  end
+
+  @cors_headers "authorization, content-type, last-event-id, mcp-session-id, traceparent"
+
+  # A preflight from an allowed origin is answered before authentication.
+  defp cors(conn, config) do
+    case get_req_header(conn, "origin") do
+      [origin] ->
+        if MapSet.member?(Map.get(config, :cors, MapSet.new()), origin) do
+          conn
+          |> put_resp_header("access-control-allow-origin", origin)
+          |> put_resp_header("vary", "origin")
+          |> put_resp_header("access-control-expose-headers", "mcp-session-id")
+        else
+          conn
+        end
+
+      _ ->
+        conn
+    end
   end
 
   @impl true
@@ -117,8 +149,22 @@ defmodule Loom.Server.Router do
     end
   end
 
+  def call(%{method: "OPTIONS"} = conn, config) do
+    conn = cors(conn, config)
+
+    if get_resp_header(conn, "access-control-allow-origin") == [] do
+      send_resp(conn, 403, "")
+    else
+      conn
+      |> put_resp_header("access-control-allow-methods", "GET, POST, DELETE")
+      |> put_resp_header("access-control-allow-headers", @cors_headers)
+      |> put_resp_header("access-control-max-age", "600")
+      |> send_resp(204, "")
+    end
+  end
+
   def call(conn, config) do
-    conn = put_resp_header(conn, "cache-control", "no-store")
+    conn = conn |> put_resp_header("cache-control", "no-store") |> cors(config)
     # Plug.Conn keeps path_info percent-encoded. Decode each already-split
     # segment once, as Plug.Router does, so generated loop IDs containing
     # slashes remain one identity rather than additional route components.
@@ -140,6 +186,14 @@ defmodule Loom.Server.Router do
       {:error, code} -> error(conn, code)
     end
   end
+
+  # A run read token reads only its own runs.
+  defp route_access(%{method: "GET", path_info: ["v1", "runs", id | rest]}, %{read_runs: runs})
+       when rest in [[], ["stream"]] do
+    if id in runs, do: :ok, else: {:error, :forbidden}
+  end
+
+  defp route_access(_, %{read_runs: _}), do: {:error, :forbidden}
 
   defp route_access(%{path_info: ["v1", "capabilities"]}, _), do: :ok
 
@@ -179,6 +233,9 @@ defmodule Loom.Server.Router do
   # Attempt tokens minted for push endpoints never reach the host's resolver.
   defp credential(config, "loom-push." <> _ = token),
     do: Loom.Server.Push.authenticate(Map.get(config, :push, []), token)
+
+  defp credential(config, "loom-read." <> _ = token),
+    do: Loom.Server.ReadToken.authenticate(config.read_tokens, token)
 
   defp credential(config, token), do: config.authenticate.(token)
 
@@ -664,6 +721,24 @@ defmodule Loom.Server.Router do
 
   defp dispatch(%{method: "GET", path_info: ["v1", "mcp"]} = conn, _, _, _),
     do: send_resp(conn, 405, "")
+
+  # A read token for one run, minted by a principal that can read it.
+  defp dispatch(%{method: "POST", path_info: ["v1", "runs", id, "read-tokens"]} = conn, config, p, body) do
+    reply =
+      with true <- config.read_tokens != nil || {:error, %{code: :read_tokens_not_configured}},
+           :ok <- keys(body, [], ["ttl_seconds"]),
+           {:ok, ttl} <- Loom.Server.ReadToken.ttl(body),
+           {:ok, _} <- Loom.get(config.instance, p.context, id),
+           {:ok, token, expires} <- Loom.Server.ReadToken.mint(config.read_tokens, p.context, [id], ttl) do
+        {:ok, %{token: token, workflow_id: id, expires_at_unix_ms: expires}}
+      else
+        :error -> {:error, %{code: :invalid_request}}
+        {:error, %{code: _}} = error -> error
+        {:error, code} -> {:error, %{code: code}}
+      end
+
+    result(conn, reply)
+  end
 
   defp dispatch(%{method: "POST", path_info: ["v1", "runs"]} = conn, config, p, body) do
     reply =

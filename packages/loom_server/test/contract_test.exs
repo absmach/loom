@@ -114,7 +114,7 @@ defmodule Loom.Server.ContractTest do
 
     assert Enum.sort(
              facade ++
-               ["capabilities", "authoring_schema", "authoring_catalogue", "validate_definition"]
+               ["capabilities", "authoring_schema", "authoring_catalogue", "validate_definition", "create_read_token"]
            ) == Enum.sort(client)
 
     assert length(operations) == length(Enum.uniq(operations))
@@ -151,6 +151,7 @@ defmodule Loom.Server.ContractTest do
                    "query",
                    "update_metadata",
                    "clear_step_cache",
+                   "create_read_token",
                    "complete_waitpoint",
                    "submit_many"
                  ],

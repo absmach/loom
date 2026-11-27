@@ -153,6 +153,8 @@ def generate():
     with_start["properties"].update({"key": ID, "message_id": ID, "value": JSON_VALUE})
     add("message_with_start", "post", "/v1/runs/message-with-start", body=with_start)
     add("get", "get", run)
+    # A run read token for browsers (server read_tokens secret).
+    add("create_read_token", "post", run + "/read-tokens", body=obj({"ttl_seconds": integer(60, 86400)}, ["ttl_seconds"]))
     add("replay", "post", run + "/replay",
         body=obj({"command_id": ID, "input": JSON_VALUE, "host_run_id": ID}, ["input", "host_run_id"]))
     add("rewind", "post", run + "/rewind",

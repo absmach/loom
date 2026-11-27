@@ -50,6 +50,14 @@ defmodule Loom.Client do
 
   def worker_build(client), do: request(client, :get, "/v1/admin/worker-build")
 
+  @doc """
+  A run read token for a browser: it reads `run` and its stream, nothing else,
+  until it expires (`ttl_seconds` 60–86,400, default 3,600). Needs the server's
+  `read_tokens` secret; see `Loom.Server.ReadToken`.
+  """
+  def create_read_token(client, run, command \\ %{}),
+    do: request(client, :post, "/v1/runs/#{URI.encode_www_form(run)}/read-tokens", command)
+
   @doc "Shared rate limiters and their busiest buckets (see `Loom.rate_limits/2`)."
   def rate_limits(client), do: request(client, :get, "/v1/rate-limits")
 
