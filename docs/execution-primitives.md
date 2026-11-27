@@ -456,6 +456,51 @@ handler. It starts as the failed run's owner under current submit authority, whe
 or not the host configured notifications. Handlers cannot declare their own
 `on_failure`; cancelled and suspended runs do not start one.
 
+## Service calls across teams
+
+A child step runs a definition in the caller's own scope. A **service step**
+runs a workflow another team owns and exposes, in that team's scope and under
+that team's authority, the way Temporal Nexus connects namespaces. The caller
+depends on a name and a contract, not on the other team's code, credentials or
+runs.
+
+The instance exposes services by name:
+
+```elixir
+{Loom, id: "platform", services: %{
+  "billing.charge" => %{
+    scope: %{application: "billing", resource: "payments", tenant: :caller},
+    actor: %{id: "svc-billing", authority_ref: "billing-runner"},
+    definition: BillingWorkflows.charge()}}, ...}
+```
+
+`tenant: :caller` runs each call in the caller's tenant; a string fixes it. A
+caller's step names the service and chooses exactly what input crosses over:
+
+```elixir
+Loom.Workflow.service(order, "pay", "billing.charge",
+  dependencies: ["quote"],
+  input: %{"currency" => "EUR"},
+  input_from: %{"amount" => ["dependencies", "quote", "amount"],
+                "customer" => ["workflow", "customer_id"]})
+```
+
+When the step is ready, the host is asked `call_service` for the caller (with
+the step and service name), so it decides which teams may call which services.
+The call is then planned once, with an identity derived from the caller run and
+step, and submitted as the service's actor, which needs `submit` like any
+submission. The callee has its own deadline, limits, budget and flow control, and
+records `called_by` (caller workflow, step, scope and service). The step waits,
+then completes with `%{"service_workflow_id", "output"}` (the callee's final
+outputs, at most 16 KiB), fails when the callee fails or is rejected
+(`service_failed`, `service_rejected`), and is uncertain when the callee suspends.
+A caller that is cancelled or fails cancels the call, as the service's actor.
+
+The caller cannot read the callee run (`not_found` in its scope); the service's
+own scope can. Submission rejects a step naming a service the instance does not
+expose (`unknown_service`); the host's denial fails the step
+(`service_forbidden`).
+
 ## Fan-out over a list
 
 A `map` step starts one child run of a declared definition per item of a list and

@@ -41,7 +41,7 @@ init({Sup, P, Tasks, O}) ->
     loom_clock:send_at(maps:get(deadline, W), self(), workflow_deadline),
     self() ! {bootstrap, Bootstrap},
     %% Declared child steps, or a restored step waiting on runtime children, poll.
-    Polling = lists:any(fun(#{kind := Kind}) -> Kind =:= child orelse Kind =:= map end, maps:get(steps, maps:get(definition, W)))
+    Polling = lists:any(fun(#{kind := Kind}) -> lists:member(Kind, [child, map, service]) end, maps:get(steps, maps:get(definition, W)))
         orelse lists:member(waiting_children, maps:values(maps:get(statuses, W))),
     case Polling of
         true -> erlang:send_after(100, self(), child_poll);
@@ -145,7 +145,7 @@ handle_info(child_poll, S) ->
     {ok, Current} = loom_store:get(loom_services:store(S#state.options), projects, (S#state.project)#project.id),
     W = loom_workflow:metadata(Current),
     Pending = lists:any(fun
-        (#{kind := Kind, id := Id}) when Kind =:= child; Kind =:= map ->
+        (#{kind := Kind, id := Id}) when Kind =:= child; Kind =:= map; Kind =:= service ->
             not loom_workflow:terminal(maps:get(maps:get(Id, maps:get(task_ids, W)), maps:get(statuses, W)));
         (_) -> false
     end, maps:get(steps, maps:get(definition, W)))

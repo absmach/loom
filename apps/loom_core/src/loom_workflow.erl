@@ -41,7 +41,7 @@ build(Options, Context, Command) ->
     #project{id = Id, requested_by = maps:get(id, maps:get(actor, Context)),
         created_at = Now div 1000, planning_context = #{workflow => maps:merge(maps:merge(maps:merge(W, Rewind),
             maps:with([traceparent, orchestrated_parent, orchestrated_step, orchestrated_entry, orchestrated_item,
-                continued_from, handles_failure_of, replayed_from, schedule], Options)),
+                continued_from, handles_failure_of, replayed_from, schedule, called_by], Options)),
             loom_worker_build:pin(Options, Definition))}}.
 
 hash(Value) ->
@@ -263,6 +263,8 @@ snapshot(Project, Options) ->
             gate -> Base#{gate_id => gate_id(Project, Id)};
             child -> Base#{child_workflow_id => maps:get(workflow_id,
                 maps:get(Id, maps:get(children, W, #{}), #{}), null)};
+            service -> Base#{service => maps:get(service, S), service_workflow_id => maps:get(workflow_id,
+                maps:get(Id, maps:get(service_calls, W, #{}), #{}), null)};
             map -> Base#{child_workflow_ids => [I || #{workflow_id := I} <-
                 maps:get(items, maps:get(Id, maps:get(children, W, #{}), #{}), [])]};
             wait -> Base#{signal_name => maps:get(signal_name, S), on_timeout => maps:get(on_timeout, S, fail),
@@ -341,6 +343,7 @@ summary(Project) ->
         replayed_from => maps:get(replayed_from, W, null),
         rewound_from => maps:get(rewound_from, W, null),
         schedule => maps:get(schedule, W, null),
+        called_by => maps:get(called_by, W, null),
         definition_version => maps:get(definition_version, Definition), policy_version => maps:get(policy_version, Definition),
         revision => maps:get(revision, W), status => Status,
         created_at_unix_ms => maps:get(created_at, W), deadline_unix_ms => maps:get(deadline, W),

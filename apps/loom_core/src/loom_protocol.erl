@@ -34,6 +34,11 @@ step_descriptor(operation) -> object(#{id => id, kind => {enum, [operation]},
     %% Child definitions a journaled operation may start at runtime by name.
     spawn => {optional, object(#{max_children => {integer, 1, 64},
         definitions => {list, object(#{name => id, definition => definition}), 1, 16}})}});
+%% Run a workflow another team exposes, in its scope (loom_service_call).
+%% `input_from` maps callee input fields to paths into this step's input.
+step_descriptor(service) -> object(#{id => id, kind => {enum, [service]},
+    dependencies => {list, id, 0, 256}, service => id, input => {optional, json},
+    input_from => {optional, json}, run_if => {optional, run_if()}});
 step_descriptor(gate) -> object(#{id => id, kind => {enum, [gate]},
     dependencies => {list, id, 0, 256}, policy => id, run_if => {optional, run_if()}});
 step_descriptor(child) -> object(#{id => id, kind => {enum, [child]},
@@ -631,6 +636,13 @@ check(step, Value = #{kind := map}, Path) ->
     check(step_descriptor(map), Value, Path),
     require(is_map(maps:get(input, Value, #{})), Path ++ [input], map_input_object_required),
     topology(maps:get(definition, Value));
+check(step, Value = #{kind := service}, Path) ->
+    check(step_descriptor(service), Value, Path),
+    require(is_map(maps:get(input, Value, #{})), Path ++ [input], service_input_object_required),
+    From = maps:get(input_from, Value, #{}),
+    require(is_map(From) andalso map_size(From) =< 32 andalso lists:all(fun(P) ->
+        is_list(P) andalso length(P) >= 1 andalso length(P) =< 16 andalso lists:all(fun is_binary/1, P)
+    end, maps:values(From)), Path ++ [input_from], invalid_input_from);
 check(step, Value = #{kind := Kind}, Path) when Kind =:= wait; Kind =:= sleep ->
     check(step_descriptor(Kind), Value, Path);
 check(step, Value = #{kind := loop}, Path) ->

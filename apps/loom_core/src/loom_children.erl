@@ -75,9 +75,14 @@ planned(#{items := Items}, N) -> lists:nth(N + 1, Items).
 tick(P, O) ->
     Store = loom_services:store(O),
     Tasks = [T || T = #task{worker_type = Kind, status = waiting_child} <-
-        loom_store:workflow_records(Store, tasks, P#project.id), Kind =:= child orelse Kind =:= map],
+        loom_store:workflow_records(Store, tasks, P#project.id), lists:member(Kind, [child, map, service])],
     lists:filtermap(fun(T) ->
-        case child(T, O) of wait -> false; Action -> {true, {T#task.id, Action}} end
+        Observed = case T#task.worker_type of
+            service -> {ok, Current} = loom_store:get(Store, projects, P#project.id),
+                loom_service_call:observe(Current, T, O);
+            _ -> child(T, O)
+        end,
+        case Observed of wait -> false; Action -> {true, {T#task.id, Action}} end
     end, Tasks).
 
 child(T, O) ->

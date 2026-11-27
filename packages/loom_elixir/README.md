@@ -1295,6 +1295,14 @@ never takes units twice. `Loom.rate_limits(instance, context)` reads every limit
 and its busiest buckets, and `Loom.set_rate_limit/3` changes, adds or removes one
 at runtime. See [shared rate limits](../../docs/execution-primitives.md#shared-rate-limits).
 
+## Service calls across teams
+
+`Loom.Workflow.service/4` adds a step that runs a workflow another team exposes
+through the instance's `services:` option, in that team's scope and under its
+authority. The host's `call_service` policy decides who may call what;
+`input`/`input_from` choose exactly what input crosses over; the step's output is
+the callee's final outputs. See [service calls](../../docs/execution-primitives.md#service-calls-across-teams).
+
 ## Cross-run cache
 
 ```elixir

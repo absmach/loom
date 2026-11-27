@@ -283,7 +283,7 @@ timed_out(Pid, S) ->
 cancel_step(Id, S) ->
     Pid = loom_project_coordinator:get_task_pid(S#state.coordinator, Id),
     case loom_task:get_task(Pid) of
-        #task{worker_type = Kind, status = waiting_child} when Kind =:= child; Kind =:= map -> S;
+        #task{worker_type = Kind, status = waiting_child} when Kind =:= child; Kind =:= map; Kind =:= service -> S;
         _ -> cancel_operation(Id, S)
     end.
 cancel_operation(Id, S) ->

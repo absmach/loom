@@ -82,9 +82,12 @@ defmodule Loom.Authoring.Schema do
     do: decode(:loom_protocol.definition_descriptor(), value, path)
 
   def decode(:step, %{"kind" => kind} = value, path)
-      when kind in ["operation", "gate", "loop", "wait", "sleep", "child", "map"] do
+      when kind in ["operation", "gate", "loop", "wait", "sleep", "child", "map", "service"] do
     kind =
-      Enum.find([:operation, :gate, :loop, :wait, :sleep, :child, :map], &(to_string(&1) == kind))
+      Enum.find(
+        [:operation, :gate, :loop, :wait, :sleep, :child, :map, :service],
+        &(to_string(&1) == kind)
+      )
 
     decode(:loom_protocol.step_descriptor(kind), value, path)
   end
@@ -151,7 +154,7 @@ defmodule Loom.Authoring.Schema do
     do: %{
       "oneOf" =>
         Enum.map(
-          [:operation, :gate, :loop, :wait, :sleep, :child, :map],
+          [:operation, :gate, :loop, :wait, :sleep, :child, :map, :service],
           &project(:loom_protocol.step_descriptor(&1))
         )
     }

@@ -192,6 +192,24 @@ defmodule Loom.Workflow do
     Map.update!(workflow, :steps, &(&1 ++ [step]))
   end
 
+  @doc """
+  Adds a step that runs a workflow another team exposes as a service (the
+  instance's `services:` option), in that service's scope and under its authority.
+  Options: `dependencies`, `input` (static map), `input_from` (callee input field
+  => path into this step's input: `["workflow", ...]`, `["dependencies", step, ...]`)
+  and `run_if`. The step's output is `%{"service_workflow_id" => id, "output" =>
+  final outputs}`; the caller cannot read the callee run itself.
+
+      Loom.Workflow.service(d, "pay", "billing.charge",
+        dependencies: ["quote"], input: %{"currency" => "EUR"},
+        input_from: %{"amount" => ["dependencies", "quote", "amount"]})
+  """
+  def service(workflow, id, service, options \\ []) do
+    step = Map.merge(%{dependencies: [], input: %{}}, Map.new(options))
+    step = Map.merge(step, %{id: id, kind: :service, service: service})
+    Map.update!(workflow, :steps, &(&1 ++ [step]))
+  end
+
   def gate(workflow, id, policy, options \\ []) do
     step = Map.merge(%{dependencies: []}, Map.new(options))
     step = Map.merge(step, %{id: id, kind: :gate, policy: policy})
