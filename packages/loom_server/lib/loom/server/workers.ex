@@ -27,6 +27,7 @@ defmodule Loom.Server.Workers do
     "call_id" => :call_id,
     "max_microunits" => :max_microunits,
     "max_tokens" => :max_tokens,
+    "rate_limits" => :rate_limits,
     "microunits" => :microunits,
     "tokens" => :tokens,
     "progress" => :progress,
@@ -237,6 +238,19 @@ defmodule Loom.Server.Workers do
           native
       end
 
+    # Stable-call reservations may take shared rate limit units: fixed field names.
+    native =
+      case Map.fetch(native, :rate_limits) do
+        {:ok, limits} when is_list(limits) ->
+          Map.put(native, :rate_limits, Enum.map(limits, &rate_limit/1))
+
+        {:ok, _} ->
+          Map.put(native, :rate_limits, :invalid)
+
+        :error ->
+          native
+      end
+
     # Journal entries: a fixed effect vocabulary and JSON input/result values.
     native =
       case Map.fetch(native, :effect) do
@@ -290,4 +304,19 @@ defmodule Loom.Server.Workers do
         end
     end
   end
+
+  @rate_limit_fields %{"limiter" => :limiter, "units" => :units, "limit_key" => :limit_key, "settle" => :settle}
+  defp rate_limit(limit) when is_map(limit) do
+    if Enum.all?(Map.keys(limit), &Map.has_key?(@rate_limit_fields, &1)) do
+      Map.new(limit, fn
+        {"settle", "tokens"} -> {:settle, :tokens}
+        {"settle", _} -> {:settle, :invalid}
+        {k, v} -> {Map.fetch!(@rate_limit_fields, k), v}
+      end)
+    else
+      :invalid
+    end
+  end
+
+  defp rate_limit(_), do: :invalid
 end

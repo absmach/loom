@@ -17,6 +17,14 @@ defmodule Loom.Airlock.Gateway do
   persisting it. Optional `rejected(reservation)` records definitive no-start
   admission rejection; ambiguous failures never invoke this callback.
 
+  The admission grant may add `rate_limits: [%{limiter: name, units: n,
+  limit_key: key, settle: :tokens}]`: Loom's shared rate limiters, taken together
+  with the reservation. When a bucket is short the call is refused before
+  forwarding with status 429 and `retry_after_ms` (a `retry-after` header for the
+  workload's provider client), and nothing is reserved. `settle: :tokens`
+  corrects a limit by the tokens the capture reports, so token-per-minute limits
+  follow real usage across every run and sandbox of the instance.
+
   Neither credentials nor prompts are persisted. Unknown calls retain reservations.
   `drain/1` retries usage capture only, never the original model request.
   """
@@ -68,7 +76,8 @@ defmodule Loom.Airlock.Gateway do
                "call_id" => call.call_id,
                "max_tokens" => grant.max_tokens,
                "max_microunits" => grant.max_microunits
-             }),
+             })
+             |> with_rate_limits(grant[:rate_limits]),
            entry <- %{
              "identity" => %{"attempt_id" => call.call_id},
              "reservation" => command,
@@ -81,7 +90,11 @@ defmodule Loom.Airlock.Gateway do
           do: {:ok, %{request_body: grant.request_body}},
           else: :ok
       else
-        _ -> {:error, %{status: 503, message: "model usage admission unavailable"}}
+        {:error, %{status: 429, response: %{"error" => %{"retry_after_ms" => ms}}}} ->
+          {:error, %{status: 429, message: "rate limited; retry later", retry_after_ms: ms}}
+
+        _ ->
+          {:error, %{status: 503, message: "model usage admission unavailable"}}
       end
 
     {:reply, result, s}
@@ -141,7 +154,8 @@ defmodule Loom.Airlock.Gateway do
 
   defp reserve(s, client, command) do
     case W.reserve_usage(client, command) do
-      {:error, %{status: status}} = error when status in [400, 403, 404, 409, 413, 415, 422] ->
+      # A rate-limited reservation reserved nothing and never reached the provider.
+      {:error, %{status: status}} = error when status in [400, 403, 404, 409, 413, 415, 422, 429] ->
         # A definitive rejection never reached the provider. Ambiguous replies
         # retain the reservation intent and cannot silently replenish capacity.
         if notify(s, :rejected, [command]) == :ok do
@@ -184,4 +198,12 @@ defmodule Loom.Airlock.Gateway do
     do: Enum.find(Journal.records(s.journal), &(&1["identity"]["attempt_id"] == id))
 
   defp string_keys(fields), do: Map.new(fields, fn {k, v} -> {to_string(k), v} end)
+
+  defp with_rate_limits(command, limits) when is_list(limits) and limits != [],
+    do: Map.put(command, "rate_limits", Enum.map(limits, &string_keys/1) |> Enum.map(&settle_text/1))
+
+  defp with_rate_limits(command, _), do: command
+
+  defp settle_text(%{"settle" => s} = limit) when is_atom(s), do: %{limit | "settle" => Atom.to_string(s)}
+  defp settle_text(limit), do: limit
 end

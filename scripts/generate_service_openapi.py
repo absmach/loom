@@ -317,11 +317,16 @@ def generate():
             fields["receipt_ref"] = ID
         add("lease_" + action, "post", "/v1/leases/" + action, body=obj(fields))
         paths["/v1/leases/" + action]["post"]["x-client-module"] = "Loom.Client.Leases"
-    for action, extra in [("reserve_usage", {"max_microunits": integer(), "max_tokens": integer()}),
-                          ("capture_usage", {"microunits": integer(), "tokens": integer(), "receipt_ref": ID}),
-                          ("usage_status", {})]:
+    # A reservation may take shared rate limit units with it (429 rate_limited otherwise).
+    rate_limit = obj({"limiter": string(128, 1), "units": integer(1, 1000000000), "limit_key": ID,
+                      "settle": enum("tokens")}, ["limit_key", "settle"])
+    for action, extra, optional in [
+            ("reserve_usage", {"max_microunits": integer(), "max_tokens": integer(),
+                               "rate_limits": array(rate_limit, 1, 8)}, ["rate_limits"]),
+            ("capture_usage", {"microunits": integer(), "tokens": integer(), "receipt_ref": ID}, []),
+            ("usage_status", {}, [])]:
         add("worker_" + action, "post", "/v1/worker/" + action,
-            body=obj({**worker_identity, "call_id": ID, **extra}), role="worker")
+            body=obj({**worker_identity, "call_id": ID, **extra}, optional), role="worker")
         paths["/v1/worker/" + action]["post"]["x-client-module"] = "Loom.Client.Worker"
     add("signal", "post", "/v1/runs/{id}/signals", body=obj({**REV, "step_id": ID,
         "signal_name": ID, "value": JSON_VALUE}))

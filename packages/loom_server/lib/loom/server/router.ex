@@ -1284,7 +1284,7 @@ defmodule Loom.Server.Router do
         :unsupported_media_type ->
           415
 
-        code when code in [:pool_waiting, :quota_exceeded] ->
+        code when code in [:pool_waiting, :quota_exceeded, :rate_limited] ->
           429
 
         :unavailable ->
@@ -1346,7 +1346,18 @@ defmodule Loom.Server.Router do
 
     # These public cursor bounds let clients recover a snapshot after retention.
     # Do not serialize arbitrary exception terms or host policy details.
-    public = Map.take(detail, [:oldest_cursor, :latest_cursor, :steps]) |> Map.put(:code, code)
+    public =
+      Map.take(detail, [:oldest_cursor, :latest_cursor, :steps, :retry_after_ms]) |> Map.put(:code, code)
+
+    conn =
+      case detail do
+        %{retry_after_ms: ms} when is_integer(ms) ->
+          put_resp_header(conn, "retry-after", Integer.to_string(max(1, div(ms + 999, 1000))))
+
+        _ ->
+          conn
+      end
+
     public = validation_detail(public, detail)
     json(conn, status, %{schema_version: 1, error: public})
   end

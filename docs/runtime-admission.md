@@ -166,6 +166,25 @@ crash before the gateway can persist a report still requires provider reconcilia
 no implementation can infer those tokens from silence. No recovery path sends the
 model request again.
 
+**Shared rate limits.** The admission grant may also list
+[shared rate limits](execution-primitives.md#shared-rate-limits), so every
+sandboxed workload's model calls draw from the instance's buckets:
+
+```elixir
+def admission(call) do
+  {:ok, %{client: client, identity: claim, max_tokens: 4_000, max_microunits: 2_000,
+    rate_limits: [%{limiter: "openai-rpm", units: 1},
+                  %{limiter: "openai-tpm", units: 4_000, limit_key: account, settle: :tokens}]}}
+end
+```
+
+The units are taken in the same commit as the reservation (`reserve_usage` with
+`rate_limits`), all or none. When a bucket is short nothing is reserved, the call
+is refused before forwarding with status 429 and `retry_after_ms`, and Airlock
+sends the workload a `retry-after` header, so its provider client backs off as it
+does for the provider itself. `settle: :tokens` corrects a limit by the tokens the
+capture reports, once.
+
 A policy can return `request_body` from admission after enforcing provider limits;
 the bridge returns it for forwarding but never persists it. Optional
 `settled(reservation, capture)` runs only after Loom confirms the exact immutable

@@ -29,7 +29,7 @@
 -module(loom_rate_limit).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([valid/1, check_definition/2, admit/4, acquire/4, settle/5, list/2,
-    step_requests/3, set/3, result/3, waiting/2]).
+    step_requests/3, set/3, result/3, waiting/2, take_units/4]).
 
 -define(MAX_LIMITERS, 64).
 -define(MAX_LIMIT, 1000000000).
@@ -150,6 +150,16 @@ acquire(Options, Store, Scope, {Name, Key, Units}) ->
     Now = loom_clock:now_ms(),
     case take(Store, limiters(Options), [{Name, Scope, Key, Units}], Now) of
         ok -> {ok, remaining(Store, limiters(Options), Name, Scope, Key, Now)};
+        {wait, Ms, _} -> {wait, Ms};
+        Error -> Error
+    end.
+
+%% Take units for requests of {Limiter, Key, Units} in one scope, inside the
+%% caller's transaction (stable gateway calls, loom_call_usage): ok,
+%% {wait, Ms} or {error, Reason}.
+take_units(Options, Store, Scope, Requests) ->
+    case take(Store, limiters(Options), [{N, Scope, K, U} || {N, K, U} <- Requests], loom_clock:now_ms()) of
+        ok -> ok;
         {wait, Ms, _} -> {wait, Ms};
         Error -> Error
     end.

@@ -1,5 +1,10 @@
 %% Stable provider-call reservations within an already admitted remote attempt.
 %% Worker evidence is authorized before capture; unknown calls retain liability.
+%%
+%% A reservation may also take units from shared rate limiters (`rate_limits`:
+%% limiter, units, optional limit_key and `settle => tokens`), all together with
+%% the reservation or none (`rate_limited` with `retry_after_ms`). The first
+%% capture corrects each `settle => tokens` limit by the call's actual tokens.
 -module(loom_call_usage).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([request/4, finalize/2, ancestors/2]).
@@ -51,8 +56,8 @@ update(A, O, C, Cmd, P, E) ->
     Store = loom_services:store(O), Key = {maps:get(scope, C), maps:get(call_id, Cmd)},
     Existing = loom_store:get(Store, usage_calls, Key),
     case A of
-        reserve_usage -> reserve(Store, Key, Cmd, P, E, Existing);
-        capture_usage -> capture(Store, Key, Cmd, E, Existing);
+        reserve_usage -> reserve(O, Store, Key, Cmd, P, E, Existing);
+        capture_usage -> capture(O, Store, Key, Cmd, E, Existing);
         usage_status -> case Existing of
             {ok, #usage_call{data = D}} -> case same_attempt(Cmd, D) of
                 true -> {ok, public(D)}; false -> err(call_conflict) end;
@@ -60,12 +65,12 @@ update(A, O, C, Cmd, P, E) ->
         end
     end.
 
-reserve(Store, {Sc,Id}=Key, Cmd, P, E, Existing) ->
+reserve(O, Store, {Sc,Id}=Key, Cmd, P, E, Existing) ->
     case loom_store_lifecycle:get(Store,Sc,history,Id) of
-        none->reserve_native(Store,Key,Cmd,P,E,Existing);
+        none->reserve_native(O,Store,Key,Cmd,P,E,Existing);
         _->err(call_conflict)
     end.
-reserve_native(Store, Key, Cmd, P, E, Existing) ->
+reserve_native(O, Store, {Scope, _} = Key, Cmd, P, E, Existing) ->
     R = maps:get(remote_worker, E#execution.result),
     Live = P#project.status =:= active andalso E#execution.status =:= running andalso
         maps:get(state, R) =:= started andalso not maps:get(cancel_requested, R) andalso
@@ -88,28 +93,39 @@ reserve_native(Store, Key, Cmd, P, E, Existing) ->
                 {_, false, _} -> err(call_budget_exhausted);
                 {_, _, false} -> err(token_budget_exhausted);
                 _ ->
-                    Reply = #{schema_version => 1, call_id => maps:get(call_id, Cmd),
-                        max_microunits => Max, max_tokens => Tokens,
-                        expires_at_unix_ms => maps:get(lease_until, R)},
-                    D = (maps:with([workflow_id, attempt_id, max_microunits, max_tokens, call_id], Cmd))#{
-                        reservation => Cmd, reply => Reply},
-                    ok = loom_store:put(Store, usage_calls, #usage_call{id = Key, data = D}), {ok, Reply}
+                    Limits = maps:get(rate_limits, Cmd, []),
+                    case loom_rate_limit:take_units(O, Store, Scope,
+                            [{maps:get(limiter, L), maps:get(limit_key, L, null), maps:get(units, L)} || L <- Limits]) of
+                        {wait, Ms} -> {error, #{schema_version => 1, code => rate_limited, retry_after_ms => Ms}};
+                        {error, _} -> err(rate_limiter_not_configured);
+                        ok ->
+                            Reply = #{schema_version => 1, call_id => maps:get(call_id, Cmd),
+                                max_microunits => Max, max_tokens => Tokens,
+                                expires_at_unix_ms => maps:get(lease_until, R)},
+                            D = (maps:with([workflow_id, attempt_id, max_microunits, max_tokens, call_id], Cmd))#{
+                                reservation => Cmd, reply => Reply, rate_limits => Limits},
+                            ok = loom_store:put(Store, usage_calls, #usage_call{id = Key, data = D}), {ok, Reply}
+                    end
             end
     end.
 
-capture(Store, Key, Cmd, E, {ok, #usage_call{data = D}}) ->
+capture(O, Store, {Scope, _} = Key, Cmd, E, {ok, #usage_call{data = D}}) ->
     Report = maps:with([microunits, tokens, receipt_ref], Cmd),
     case {same_attempt(Cmd, D), maps:find(settlement, D)} of
         {false, _} -> err(call_conflict);
         {true, {ok, Report}} -> {ok, public(D)};
         {true, {ok, _}} -> err(idempotency_conflict);
         {true, error} ->
+            %% Token limits follow the call's real usage, once (on the first capture).
+            [ok = loom_rate_limit:settle(O, Store, Scope, {maps:get(limiter, L), maps:get(limit_key, L, null)},
+                maps:get(tokens, Cmd) - maps:get(units, L))
+                || L <- maps:get(rate_limits, D, []), maps:get(settle, L, none) =:= tokens],
             Next = D#{settlement => Report},
             ok = loom_store:put(Store, usage_calls, #usage_call{id = Key, data = Next}),
             ok = loom_store:put(Store, executions, finalize(E, Store)),
             {ok, public(Next)}
     end;
-capture(_, _, _, _, _) -> err(call_not_reserved).
+capture(_, _, _, _, _, _) -> err(call_not_reserved).
 
 %% Called inside settlement commits too, so a concurrent final capture cannot
 %% be overwritten by a worker's older aggregate result. No double charge ledger.
@@ -145,6 +161,9 @@ ancestors(Store, P, Depth) ->
         {ok, Parent} -> {ok, Up} = loom_store:get(Store, projects, Parent), [P | ancestors(Store, Up, Depth + 1)]
     end.
 
+valid(reserve_usage, C, #{rate_limits := Limits} = Cmd) ->
+    is_list(Limits) andalso length(Limits) >= 1 andalso length(Limits) =< 8 andalso
+        lists:all(fun rate_limit/1, Limits) andalso valid(reserve_usage, C, maps:remove(rate_limits, Cmd));
 valid(A, C, Cmd) when is_map(C), is_map(Cmd) ->
     Common = [workflow_id, attempt_id, claim_id, call_id],
     Extra = case A of reserve_usage -> [max_microunits, max_tokens];
@@ -156,5 +175,11 @@ valid(A, C, Cmd) when is_map(C), is_map(Cmd) ->
         lists:all(fun(K) -> N = maps:get(K, Cmd), is_integer(N) andalso N >= 0 andalso N =< ?MAX end,
             Extra -- [receipt_ref]);
 valid(_, _, _) -> false.
+rate_limit(#{limiter := N, units := U} = L) ->
+    lists:all(fun(K) -> lists:member(K, [limiter, units, limit_key, settle]) end, maps:keys(L)) andalso
+        id(N) andalso is_integer(U) andalso U >= 1 andalso U =< 1000000000 andalso
+        (not maps:is_key(limit_key, L) orelse id(maps:get(limit_key, L))) andalso
+        lists:member(maps:get(settle, L, none), [none, tokens]);
+rate_limit(_) -> false.
 id(B) -> is_binary(B) andalso byte_size(B) > 0 andalso byte_size(B) =< 256 andalso unicode:characters_to_binary(B) =:= B.
 err(Code) -> loom_workflow:error_result(Code).

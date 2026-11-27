@@ -360,6 +360,14 @@ remaining}`, `retry` with `retry_after_ms` (within `wait_ms`; nothing is recorde
 or `yield`. Settling is `kind: "rate_limit_settle"` with `acquired_key` and the used
 `units`, and replies `{delta}`.
 
+**Sandboxed model calls.** Workloads that call models through Airlock's gateway
+take the same buckets: the gateway policy lists `rate_limits` in its admission
+grant, and a short bucket refuses the call with a 429 and `retry-after` before
+anything is spent. See [gateway accounting](runtime-admission.md#gateway-accounting).
+Workers that reserve stable calls themselves pass `rate_limits` (limiter, units,
+optional `limit_key`, `settle: "tokens"`) on `reserve_usage`; a short bucket
+returns `rate_limited` (HTTP 429, `retry_after_ms`, `Retry-After`).
+
 **Reading limiters.** `Loom.rate_limits/2` (`GET /v1/rate-limits`,
 `client.rateLimits()`) lists every limiter with its `active_keys` and its 100
 busiest buckets (`key`, `available` units, `full_in_ms`); tenant-partitioned

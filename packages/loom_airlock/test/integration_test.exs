@@ -225,6 +225,18 @@ defmodule Loom.Airlock.IntegrationTest do
     end
   end
 
+  # Admission that also takes tokens from Loom's shared limiter.
+  defmodule RatePolicy do
+    def admission(call) do
+      with {:ok, grant} <- GatewayPolicy.admission(call),
+           do: {:ok, Map.put(grant, :rate_limits, [%{limiter: "tpm", units: 10, settle: :tokens}])}
+    end
+
+    defdelegate settlement(report), to: GatewayPolicy
+    defdelegate client(identity), to: GatewayPolicy
+    defdelegate binding(id), to: GatewayPolicy
+  end
+
   defmodule ModelProvider do
     def init(opts), do: opts
 
@@ -278,6 +290,7 @@ defmodule Loom.Airlock.IntegrationTest do
          storage: Loom.Airlock.TestStorage.storage(),
          remote: %{max_outstanding: 32, recovery: :reattach, cancel_grace_ms: 8000},
          budget_microunits: 1000,
+         rate_limits: %{"tpm" => %{limit: 20, period_ms: 60_000}},
          authorization: %{module: Policy, options: %{table: table}},
          operations: %{
            {"fixture.draft", "1"} => %{
@@ -544,6 +557,41 @@ defmodule Loom.Airlock.IntegrationTest do
              W.runtime_status(c.client, identity)
 
     assert Agent.get(Provider, &map_size/1) == 0
+  end
+
+  test "gateway calls take shared rate limits, settle real tokens and are refused for now when short", c do
+    id = submit(c, "limited", %{})
+    cmd = claim(c, id)
+    :persistent_term.put(GatewayPolicy, %{client: c.client, identity: cmd})
+    on_exit(fn -> :persistent_term.erase(GatewayPolicy) end)
+    stop_supervised!(Loom.Airlock.Gateway)
+
+    gateway =
+      start_supervised!(
+        {Loom.Airlock.Gateway, [name: __MODULE__.Gateway, journal: c.outbox, policy: RatePolicy]}
+      )
+
+    call = %{call_id: "rl-1", attempt_id: cmd["attempt_id"], request_body: "bounded request"}
+    assert :ok = Loom.Airlock.Gateway.prepare_call(gateway, call)
+
+    # The call used 4 tokens of the 10 taken: 6 come back, 16 of 20 are left.
+    report = Map.merge(call, %{usage_status: :reported, tokens: 4, microunits: 3})
+    assert :ok = Loom.Airlock.Gateway.capture_call(gateway, report)
+    assert :ok = Loom.Airlock.Gateway.prepare_call(gateway, %{call | call_id: "rl-2"})
+
+    # This one used all 10: nothing comes back. (Settling keeps the attempt's budget free.)
+    assert :ok =
+             Loom.Airlock.Gateway.capture_call(gateway, %{report | call_id: "rl-2", tokens: 10})
+
+    # 6 left, 10 needed: refused before forwarding, with when to retry (4 tokens at 20/min).
+    assert {:error, %{status: 429, retry_after_ms: ms}} =
+             Loom.Airlock.Gateway.prepare_call(gateway, %{call | call_id: "rl-3"})
+
+    assert ms in 11_000..12_000
+    assert {:error, %{status: 404}} = W.usage_status(c.client, Map.put(cmd, "call_id", "rl-3"))
+
+    {:ok, %{limiters: [%{name: "tpm", buckets: [%{available: 6}]}]}} =
+      Loom.rate_limits(__MODULE__.Instance, context("worker"))
   end
 
   test "gateway outbox retains lost capture replies and unknown liabilities", c do

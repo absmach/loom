@@ -12,6 +12,9 @@ across the execution and commercial ledgers.
 - `Loom.Airlock.Gateway` and `GatewayHost`: fenced call admission, stable reservations
   and a durable capture outbox, including retryable product settlement acknowledgement
   and definitive no-start rejection callbacks. Provider/product verification stays host-owned.
+- Shared rate limits: an admission grant's `rate_limits` take units from Loom's
+  limiters with the reservation; a short bucket refuses the call with a 429 and
+  `retry-after` before forwarding, and `settle: :tokens` follows real usage.
 - `Loom.Airlock.Maintenance`: bounded recovery through normal durable schedules.
 
 The library needs the sibling Airlock checkout with the S4 changes; set

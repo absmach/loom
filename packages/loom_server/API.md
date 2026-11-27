@@ -772,7 +772,7 @@ the response as `input`; returns `state` `new`, `completed` or `failed` (with `r
 | POST `/v1/rate-limits` | Operator credentials: add or change one limiter (`command_id`, `expected_revision`, `limiter`, `reason`, `limit`, `period_ms`, optional `partition`, `max_keys`) or remove it (`remove: true`); returns a receipt with `previous`, `current` and `revision` | `manage_rate_limits` |
 | GET `/v1/rate-limits/commands/:id` | Operator credentials: the creating actor's receipt | `observe_rate_limits` |
 | GET `/v1/rate-limits` | Shared rate limiters (with the instance-wide `revision`): `name`, `limit`, `period_ms`, `partition`, `max_keys`, `active_keys` and up to 100 busiest `buckets` (`key`, `available`, `full_in_ms`; tenant-partitioned ones for the caller's scope only). Application and operator credentials | `observe_rate_limits` |
-| POST `/v1/worker/reserve_usage` | Stable-call cost/token reservation | `reserve_usage` and execution permissions |
+| POST `/v1/worker/reserve_usage` | Stable-call cost/token reservation; optional `rate_limits` (1–8 of `limiter`, `units`, `limit_key`, `settle: "tokens"`) take shared rate limit units with it, or return 429 `rate_limited` with `retry_after_ms`; the first capture settles `tokens` limits by the reported tokens | `reserve_usage` and execution permissions |
 | POST `/v1/worker/capture_usage` | Immutable provider receipt capture | `capture_usage` |
 | POST `/v1/worker/usage_status` | Original attempt's call receipt | `usage_status` |
 | POST `/v1/leases/get` | Scoped resource's fence/state | `lease_read` |
