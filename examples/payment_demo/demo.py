@@ -242,11 +242,6 @@ def main():
     if crash_loom and not durable:
         raise SystemExit("--crash-loom needs PostgreSQL (set LOOM_PG_DATABASE): "
                          "in-memory storage does not survive a crash")
-    if crash_loom:
-        # Reattach to workers whose attempts were in flight when Loom died, and
-        # give each call a lease longer than a restart takes.
-        os.environ.setdefault("LOOM_REMOTE_RECOVERY", "reattach")
-        os.environ.setdefault("LEASE_MS", "5000")
     provider = Provider()
     provider_url, provider_server = provider.serve()
     loom = Loom()

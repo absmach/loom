@@ -818,6 +818,38 @@ cancel_on: [%{event_type: "subscription.changed",
   filter: [Loom.EventTrigger.filter(["status"], ["cancelled", "refunded"], op: :in)]}]
 ```
 
+## Restarts
+
+When an instance restarts (a deploy, a crash, `kill -9`), every run that was active
+picks up where it was, unless something it was doing might have happened and
+cannot safely be repeated. That case waits for a person, as before.
+
+| In flight when the instance stopped | After the restart |
+| --- | --- |
+| Nothing (the run was waiting, sleeping or between steps) | Resumes. |
+| A remote attempt | Watched again. A live worker carries on and reports as usual; a worker that is gone stops renewing its lease, and the step then recovers like any [lost worker](concepts.md#steps-and-attempts) would. |
+| An embedded attempt of a journaled step whose open calls are all safe to repeat (`read_only`, `idempotent_mutation`, `billable` under `billable: :retry`, or an `uncertain_mutation` its reconcile check settles) | Replaced at once by a new attempt that reuses completed calls and repeats open ones with the same idempotency key. |
+| Any other embedded attempt | The run is suspended with `restart_requires_reconciliation`, the step `uncertain`, for an operator to inspect and resume or retry. |
+
+The run records `workflow_recovered` (with the replaced attempt ids) or
+`workflow_reattached`. The same limits apply as at any time: the per-step attempt
+limit, the run deadline and the run's recorded operation contract (a run whose
+operations changed effect or module since it started is suspended).
+
+`restart_recovery: :explicit` on the instance restores the stricter behaviour:
+every active run is suspended after a restart. The setting is pinned on each run
+when it is submitted, so runs started before an upgrade keep the behaviour they
+started with. The opt-in `remote: %{recovery: :reattach}` used by
+[high availability](high-availability.md) still resumes all-remote runs without
+replacing any attempt. Policy hosts see recovery as the `reattach` action; denying
+it suspends the run.
+
+Temporal, Hatchet, Inngest and Trigger.dev resume after a server restart by
+retrying whatever was running; Loom resumes the same way only where retrying cannot
+repeat an effect that might already have happened, and says why when it stops.
+The [payment demo](../examples/payment_demo/README.md) kills Loom twice mid-order
+and still charges and refunds once.
+
 ## Stable provider-call accounting
 
 Enable host `budget_microunits`, operation `reserve_microunits`, and workflow

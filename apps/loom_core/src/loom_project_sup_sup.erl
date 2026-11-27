@@ -73,12 +73,16 @@ reconcile_project(Server, Project, ProjectOptions) ->
         {error, Reason} -> log_reconciliation_failure(ProjectOptions, Project, Reason)
     end.
 
+%% The reason may be any term (an exit with a stack); store a bounded summary
+%% so one run that cannot be recovered never stops the others.
 log_reconciliation_failure(ProjectOptions, Project, Reason) ->
+    logger:error("loom: recovering run ~ts failed: ~tp", [Project#project.id, Reason]),
+    Summary = unicode:characters_to_binary(io_lib:format("~0tP", [Reason, 12])),
     _ = loom_store:append_event(loom_services:store(ProjectOptions), #event{
         id = loom_store:next_event_id(loom_services:store(ProjectOptions)),
         project_id = Project#project.id,
         type = project_reconciliation_failed,
-        payload = #{reason => Reason},
+        payload = #{reason => unicode:characters_to_binary(string:slice(Summary, 0, 2000))},
         at = (loom_clock:now_ms() div 1000)
     }),
     ok.

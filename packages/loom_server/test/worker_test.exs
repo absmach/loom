@@ -466,11 +466,12 @@ defmodule Loom.Server.WorkerTest do
   end
 
   @tag :postgres
-  test "restart retains claims and completions without redispatch", c do
+  test "explicit restart recovery retains claims and completions without redispatch", c do
+    explicit = Keyword.put(c.options, :restart_recovery, :explicit)
     command = claim(c)
     assert {:ok, started} = W.start(c.worker, command)
     stop_supervised!({Loom.Instance, c.options[:id]})
-    start_supervised!({Loom, c.options})
+    start_supervised!({Loom, explicit})
 
     assert {:ok, _} =
              Loom.Testing.await_status(__MODULE__.Instance, context("app"), c.id, :suspended)
@@ -479,7 +480,7 @@ defmodule Loom.Server.WorkerTest do
     assert {:ok, receipt} = W.complete(c.worker, completion(command))
     assert receipt["requires_reconciliation"]
     stop_supervised!({Loom.Instance, c.options[:id]})
-    start_supervised!({Loom, c.options})
+    start_supervised!({Loom, explicit})
     assert {:ok, ^receipt} = W.complete(c.worker, completion(command))
     assert {:ok, %{"attempts" => []}} = W.pending(c.worker, %{"workflow_id" => c.id})
     reconcile(c, command)

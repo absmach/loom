@@ -22,3 +22,6 @@ if System.get_env("LOOM_PG_ENGINE_TEST") == "1" do
 end
 
 ExUnit.start()
+
+# Tests tagged :postgres need durable storage; they run only in the PostgreSQL run.
+if System.get_env("LOOM_PG_ENGINE_TEST") != "1", do: ExUnit.configure(exclude: [:postgres])

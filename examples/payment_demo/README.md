@@ -110,9 +110,7 @@ ok    Loom itself was killed 2 times mid-order and restarted
 ok    order 1: the refund was requested 2 times, with one idempotency key
 ```
 
-This mode starts the service with `remote: %{recovery: :reattach}` and a 5 s
-lease (`LOOM_REMOTE_RECOVERY` and `LEASE_MS` override them): a restarted service
-reattaches to attempts whose lease has not run out, and recovers them like any
-lost worker when it does. With the default `recovery: :explicit`, a restart instead
-suspends every active run with `restart_requires_reconciliation`, for an operator
-to inspect before anything runs again.
+Loom's default automatic restart recovery does this: the restarted service watches
+the remote attempts again, and when an attempt's worker is gone its lease runs out
+and the step recovers like any lost worker. See
+[restarts](../../docs/execution-primitives.md#restarts).

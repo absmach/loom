@@ -34,7 +34,8 @@ classes; it is diagnostic, while `/health/ready` remains the routing authority.
 
 The packaged `examples/service_host` opts in with `LOOM_HA=true` and
 `LOOM_REMOTE_RECOVERY=reattach`. Deploy the same release on both nodes and configure
-separate `LOOM_HTTP_PORT` addresses. The default host still uses deliberate restart.
+separate `LOOM_HTTP_PORT` addresses. Without HA, a restarted instance resumes active
+runs by [automatic restart recovery](execution-primitives.md#restarts).
 The local dashboard Compose deployment is unchanged; it is not made redundant by
 setting an environment variable on one container.
 

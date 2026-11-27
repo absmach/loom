@@ -768,14 +768,38 @@ defmodule Loom.Server.FleetTest do
   end
 
   @tag :postgres
-  test "host can disable previously opted-in reattachment", c do
+  test "host can disable previously opted-in reattachment and automatic recovery", c do
     id = submit(c, "remote", "disabled-reattach")
     manual(c, id)
     stop_supervised!({Loom.Instance, c.options[:id]})
     remote = %{c.options[:remote] | recovery: :explicit}
-    start_supervised!({Loom, Keyword.put(c.options, :remote, remote)})
+
+    start_supervised!(
+      {Loom,
+       c.options |> Keyword.put(:remote, remote) |> Keyword.put(:restart_recovery, :explicit)}
+    )
+
     await(id, :suspended)
     refute_reattached(c, id)
+  end
+
+  @tag :postgres
+  test "without reattachment, automatic restart recovery watches a live attempt again", c do
+    id = submit(c, "remote", "automatic-restart")
+    command = manual(c, id)
+    {:ok, _} = W.start(c.worker, command)
+    stop_supervised!({Loom.Instance, c.options[:id]})
+    remote = %{c.options[:remote] | recovery: :explicit}
+    start_supervised!({Loom, Keyword.put(c.options, :remote, remote)})
+
+    result =
+      Map.merge(command, %{"outcome" => "completed", "output" => %{}, "receipt_ref" => "fixture"})
+
+    assert {:ok, %{"requires_reconciliation" => false}} = W.complete(c.worker, result)
+    await(id, :completed)
+    refute_reattached(c, id)
+    assert {:ok, %{"events" => events}} = Loom.Client.events(c.app, id)
+    assert Enum.any?(events, &(&1["type"] == "workflow_recovered"))
   end
 
   defp refute_reattached(c, id) do
