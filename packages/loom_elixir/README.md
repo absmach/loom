@@ -1320,6 +1320,27 @@ as long, up to `max_open_ms`. `Loom.circuit_breakers/2` reads them,
 closed or back to auto, and the `:circuit_opened` notification type reports an
 opening. See [circuit breakers](../../docs/execution-primitives.md#circuit-breakers).
 
+## Sagas
+
+A step that changes the world can declare its undo. If the run ends failed,
+cancelled or rejected, one compensation run undoes every completed step and
+journaled call that declared one, newest first:
+
+```elixir
+Loom.Workflow.operation(d, "charge", "payments.charge", "1",
+  compensate: %{operation: "payments.refund", operation_version: "1"})
+
+# Inside a journaled operation, register the undo with the call it undoes:
+Loom.Journal.step(options, "charge", :idempotent_mutation, %{"amount" => 5}, fn -> charge() end,
+  compensate: %{operation: "payments.refund", operation_version: "1", input: %{"amount" => 5}})
+```
+
+The run's summary names its `compensation` run, which reports `compensates`.
+Each undo gets the original's input, output and status (an uncertain outcome is
+undone too), retries by default when its registration allows, and a rewind of a
+compensated run runs the undone steps again. See
+[sagas](../../docs/execution-primitives.md#sagas-undo-completed-work).
+
 ## Service calls across teams
 
 `Loom.Workflow.service/4` adds a step that runs a workflow another team exposes

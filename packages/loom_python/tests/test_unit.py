@@ -184,6 +184,14 @@ class ContextTest(unittest.TestCase):
             ctx.step("other", "billable", lambda: ran.append(1), circuit_breaker="openai", wait_ms=0)
         self.assertEqual(ran, [1])
 
+    def test_step_sends_its_saga_undo(self):
+        client = FakeClient([{"state": "new", "idempotency_key": "k"}, {}])
+        ctx = Context(client, IDENTITY, {})
+        ctx.step("charge", "idempotent_mutation", lambda: {"charge_id": "ch_1"},
+                 compensate={"operation": "payments.refund", "version": "1", "input": {"amount": 5}})
+        self.assertEqual(client.calls[0][1]["compensate"],
+                         {"operation": "payments.refund", "operation_version": "1", "input": {"amount": 5}})
+
     def test_receive_returns_a_message_or_none(self):
         message = {"message_id": "a", "sequence": 1, "value": "hi", "sent_at_unix_ms": 5}
         client = FakeClient([{"state": "completed", "result": message}, {"state": "completed", "result": None}])

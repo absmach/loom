@@ -13,10 +13,11 @@ step_descriptor(operation) -> object(#{id => id, kind => {enum, [operation]},
     dependencies => {list, id, 0, 256}, operation => id, operation_version => id, input => json,
     repair => {optional, object(#{group_id => id, evidence_step => id,
         max_repairs => {integer, 0, 32}, max_no_progress => {integer, 1, 32}})},
-    retry => {optional, object(#{max_attempts => {integer, 2, 100},
-        initial_delay_ms => {optional, {integer, 0, 86400000}},
-        backoff_factor => {optional, {integer, 1, 10}},
-        max_delay_ms => {optional, {integer, 0, 86400000}}})},
+    retry => {optional, retry_schema()},
+    %% Saga undo (loom_saga): when the run ends failed, cancelled or rejected after
+    %% this step completed, a compensation run calls this operation, newest first.
+    compensate => {optional, object(#{operation => id, operation_version => id,
+        input => {optional, json}, retry => {optional, retry_schema()}})},
     run_if => {optional, run_if()},
     %% Bound each attempt from dispatch: a remote attempt not claimed in time fails
     %% as not started; a running one is handled as a lost worker.
@@ -68,6 +69,11 @@ step_descriptor(loop) ->
     object(#{id => {text, 128}, kind => {enum, [loop]},
         dependencies => {list, id, 0, 256}, generate => Op, verify => Op,
         max_iterations => {integer, 1, 32}, max_no_progress => {integer, 1, 32}}).
+
+retry_schema() -> object(#{max_attempts => {integer, 2, 100},
+    initial_delay_ms => {optional, {integer, 0, 86400000}},
+    backoff_factor => {optional, {integer, 1, 10}},
+    max_delay_ms => {optional, {integer, 0, 86400000}}}).
 
 %% A step runs only when one direct dependency's output, at a key path, satisfies
 %% a condition (loom_condition). Otherwise it is skipped without any effect.

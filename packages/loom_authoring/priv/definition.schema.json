@@ -360,6 +360,60 @@
                     "type": "string",
                     "x-max-utf8-bytes": 256
                   },
+                  "compensate": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "input": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
+                      "operation": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      },
+                      "operation_version": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                        "x-max-utf8-bytes": 256
+                      },
+                      "retry": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "backoff_factor": {
+                            "maximum": 10,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "initial_delay_ms": {
+                            "maximum": 86400000,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "max_attempts": {
+                            "maximum": 100,
+                            "minimum": 2,
+                            "type": "integer"
+                          },
+                          "max_delay_ms": {
+                            "maximum": 86400000,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "max_attempts"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "operation",
+                      "operation_version"
+                    ],
+                    "type": "object"
+                  },
                   "dependencies": {
                     "items": {
                       "maxLength": 256,
@@ -2021,6 +2075,60 @@
                 "minLength": 1,
                 "type": "string",
                 "x-max-utf8-bytes": 256
+              },
+              "compensate": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                  },
+                  "operation": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string",
+                    "x-max-utf8-bytes": 256
+                  },
+                  "operation_version": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string",
+                    "x-max-utf8-bytes": 256
+                  },
+                  "retry": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "backoff_factor": {
+                        "maximum": 10,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "initial_delay_ms": {
+                        "maximum": 86400000,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "max_attempts": {
+                        "maximum": 100,
+                        "minimum": 2,
+                        "type": "integer"
+                      },
+                      "max_delay_ms": {
+                        "maximum": 86400000,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "max_attempts"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "operation",
+                  "operation_version"
+                ],
+                "type": "object"
               },
               "dependencies": {
                 "items": {

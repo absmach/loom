@@ -17,6 +17,10 @@
 %% is dropped and the call runs fresh, instead of being a divergence (loom_journal).
 %% Failed calls, tokens, spawns, continuations and responses are not copied, as
 %% they must run again or belong to the original run. `fresh` copies nothing.
+%%
+%% A run whose ending was compensated (loom_saga) had the work of its
+%% compensated steps and calls undone: those steps and every step after them
+%% run again, and no compensated call is copied.
 -module(loom_rewind).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([plan/4, seed/2, journal_writes/2]).
@@ -37,7 +41,9 @@ plan(P, StepId, Journal, Store) ->
     end.
 
 plan(P, W, Source, StepId, Journal, Store) ->
-    Rerun = descendants(Source, StepId),
+    %% Work a compensation undid (loom_saga) runs again, with what depends on it.
+    Rerun = lists:foldl(fun(Undone, Acc) -> sets:union(Acc, descendants(Source, Undone)) end,
+        descendants(Source, StepId), loom_saga:compensated_steps(P, Store)),
     %% Expanded tasks (loop iterations) belong to their source step.
     Roles = maps:get(loop_steps, W, #{}),
     Owner = fun(Expanded) -> maps:get(loop_id, maps:get(Expanded, Roles, #{}), Expanded) end,
@@ -104,12 +110,16 @@ journal_writes(P, Store) ->
     case {maps:get(rewind_journal, W, #{}), maps:get(rewound_from, W, null)} of
         {From, #{workflow_id := Original}} when map_size(From) > 0 ->
             Ids = maps:get(task_ids, W),
+            Compensated = case loom_store:get(Store, projects, Original) of
+                {ok, O} -> maps:is_key(compensation, loom_workflow:metadata(O));
+                _ -> false
+            end,
             [{journal_entries, #journal_entry{id = {P#project.id, maps:get(Expanded, Ids), Key},
                 data = (maps:without([last_reused_by, unresolved], D))#{rewound => true,
                     rewound_from => Original, reused_count => 0}}}
              || {Expanded, OriginalTask} <- maps:to_list(From),
                 #journal_entry{id = {_, _, Key}, data = D} <- loom_store:journal_entries(Store, Original, OriginalTask),
-                copied(D)];
+                copied(D), not (Compensated andalso maps:is_key(compensate, D))];
         _ -> []
     end.
 

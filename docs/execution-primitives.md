@@ -549,6 +549,70 @@ context, namespace)` (`POST /v1/step-cache/clear`, `:manage_step_cache`) empties
 namespace of the caller's scope, for example after changing a prompt template:
 `"call:agent.research@1"` or `"step:llm.summarize@1"`.
 
+## Sagas: undo completed work
+
+A step that changes the world can declare how to undo it. If the run then ends
+failed, cancelled or rejected, Loom undoes every completed step, newest first:
+
+```elixir
+Loom.Workflow.new("order", ...)
+|> Loom.Workflow.operation("reserve", "stock.reserve", "1",
+  compensate: %{operation: "stock.release", operation_version: "1"})
+|> Loom.Workflow.operation("charge", "payments.charge", "1", dependencies: ["reserve"],
+  compensate: %{operation: "payments.refund", operation_version: "1"})
+|> Loom.Workflow.operation("ship", "shipping.create", "1", dependencies: ["charge"])
+```
+
+If `ship` fails, Loom refunds the charge, then releases the stock. Code running inside a journaled step can
+register an undo with the call it undoes, so an agent that charged a card,
+booked a slot or opened a ticket gets those undone when its run fails later:
+
+```elixir
+Loom.Journal.step(options, "charge", :idempotent_mutation, %{"amount" => 5}, fn -> charge() end,
+  compensate: %{operation: "payments.refund", operation_version: "1", input: %{"amount" => 5}})
+```
+
+The same option exists in every SDK: `compensate: { operation, version, input }` in
+JavaScript, `compensate={...}` in Python and `StepOptions{Compensate: &loom.Compensation{...}}`
+in Go.
+
+- **What is undone.** Every step with `compensate` that completed, and every
+  journaled call with `compensate` that completed, even when the step that made
+  it failed afterwards. A step or call whose outcome is *uncertain* (the charge may
+  have happened) is undone too, with `"status" => "uncertain"` and a null output,
+  so the undo must tolerate work that never happened. Failed and skipped work is
+  not undone.
+- **How.** In the same commit that ends the run, Loom records
+  `compensation: %{workflow_id}` on it and the intent to start one compensation
+  run. That run is delivered at least once with an identity derived from the run,
+  so a crash never loses it and redelivery never starts a second one. The
+  compensation run (named `<name>.compensation`, reporting `compensates`) has one
+  step per undo, `undo-1-charge`, `undo-2-reserve`, ..., each depending on the one
+  before: undo happens strictly in reverse order. An undo that keeps failing stops
+  the ones after it, and the compensation run's failure alerts like any other run
+  (`run_failed`), so a person can retry it.
+- **Retries.** An undo whose registration can retry automatically (`read_only`,
+  `idempotent_mutation`, or billable with `automatic_retry`) retries up to 10
+  times with backoff by default; `compensate: %{..., retry: %{max_attempts: 20}}`
+  overrides. Give undos idempotent registrations.
+- **Undo input.** The undo step's input under `"step"` is `%{"workflow_id",
+  "step_id", "call" (the journal key, null for a step), "status" ("completed" or
+  "uncertain"), "input" (the declared compensate input; for a step, by default its
+  own input), "output" (what the step or call returned), "run_input"}`.
+- **Rewind.** Rewinding a compensated run runs the undone steps again, with every
+  step after them, instead of reusing results whose effects were undone, and never
+  copies a compensated journal call.
+- **Checks.** Submission refuses an undo whose operation is not registered
+  (`unknown_compensation_operation`) or whose `retry` it could never apply; a
+  journaled call with a bad `compensate` is refused with `invalid_compensation`.
+  Undo declarations inside child, map, spawn and failure-handler definitions are
+  checked too; each child run compensates its own work.
+
+Temporal leaves sagas to workflow code (a list of undo functions run in a
+`finally`), and Hatchet, Inngest and Trigger.dev have no built-in compensation.
+In Loom the undo list is durable state, and the undo run is itself a normal run
+with retries, alerts and history.
+
 ## Failure handlers
 
 A definition's `on_failure` is a definition whose run Loom starts when a run of it
@@ -560,13 +624,15 @@ order = Loom.Workflow.new("order", ..., on_failure: refund_definition)
 ```
 
 The handler run's input is `%{"failed_run" => %{"workflow_id", "name", "host_run_id",
-"input", "failed_steps" => [%{"step_id", "output"}]}}`, and its projection reports
+"input", "failed_steps" => [%{"step_id", "output"}], "completed_steps" => [%{"step_id",
+"output"}]}}`, and its projection reports
 `handles_failure_of`. The intent to start it commits with the failure itself and is
 delivered at least once by the notification service, with an identity derived from
 the failed run, so a crash never loses it and redelivery never starts a second
 handler. It starts as the failed run's owner under current submit authority, whether
 or not the host configured notifications. Handlers cannot declare their own
-`on_failure`; cancelled and suspended runs do not start one.
+`on_failure`; cancelled and suspended runs do not start one. To undo each completed
+step in reverse order, declare [sagas](#sagas-undo-completed-work) instead.
 
 ## Service calls across teams
 

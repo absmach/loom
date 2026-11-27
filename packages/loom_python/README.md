@@ -55,6 +55,7 @@ worker.run(stop_event)  # idle discovery waits for new work (wait_ms, default 50
 | Call | What it does |
 | --- | --- |
 | `ctx.step(key, effect, fn, input=None)` | Runs `fn` once and records its JSON result; later attempts get the recorded result. `effect` is `read_only`, `billable`, `idempotent_mutation` or `uncertain_mutation`. Raise `StepFailure(result)` inside `fn` to record a failure (raised as `StepError`). |
+| `ctx.step(key, effect, fn, compensate={"operation", "version", "input"})` | Registers the call's [saga](../../docs/execution-primitives.md#sagas-undo-completed-work) undo: if the run fails, is cancelled or rejected after the call completed (or with an uncertain outcome), a compensation run calls that operation, newest undo first. |
 | `ctx.sleep(key, duration_ms)` | Pauses the step without holding the worker. |
 | `ctx.sleep_until(key, when)` | Pauses until a `datetime` or Unix milliseconds; the time is recorded, so replays match. |
 | `ctx.rate_limit(key, limiter, units=1, limit_key=None, wait_ms=10000)` | Takes units from a [shared rate limiter](../../docs/execution-primitives.md#shared-rate-limits) before a call; waits in the worker up to `wait_ms`, then pauses the step until they refill. Returns `{"units", "remaining"}`; replays reuse the grant. |

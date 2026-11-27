@@ -177,6 +177,20 @@ defmodule Loom.Workflow do
   the first attempt and cannot exceed `limits.max_attempts`. Uncertain outcomes
   still suspend for inspection; a worker can return `retryable: false` to make a
   failure final, or `retry_after_ms` to wait at least that long.
+
+  `compensate` declares the step's undo, making the run a saga:
+
+      compensate: %{operation: "payments.refund", operation_version: "1"}
+
+  When the run ends failed, cancelled or rejected after this step completed (or
+  with its outcome uncertain), Loom starts one compensation run (`compensation`
+  in the run's summary, `compensates` in its own) that calls each undo, newest
+  first, one after another. An undo step's input under `"step"` is
+  `%{"workflow_id", "step_id", "call" => :null, "status" => "completed" |
+  "uncertain", "input" => compensate input (default: this step's input),
+  "output" => this step's output (`:null` when uncertain), "run_input"}`. An undo of a
+  retryable registration retries 10 times by default; `retry:` (as above)
+  overrides. Journaled calls can register undos too (`Loom.Journal.step/6`).
   """
   def operation(workflow, id, operation, version, options \\ []) do
     step = Map.merge(%{dependencies: [], input: %{}}, Map.new(options))

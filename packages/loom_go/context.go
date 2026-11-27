@@ -323,6 +323,18 @@ type StepOptions struct {
 	CircuitBreaker string
 	// Wait bounds the in-worker wait for an open CircuitBreaker; nil means 10 s.
 	Wait *time.Duration
+	// Compensate registers this call's undo (a saga step): if the run ends failed,
+	// cancelled or rejected after the call completed (or with its outcome
+	// uncertain), a compensation run calls that operation, newest undo first, with
+	// step input {workflow_id, step_id, call, status, input, output, run_input}.
+	Compensate *Compensation
+}
+
+// Compensation names the operation that undoes a call, and its input.
+type Compensation struct {
+	Operation string
+	Version   string
+	Input     any
 }
 
 // CacheOptions name a cross-run cache; Name defaults to the operation's.
@@ -347,6 +359,10 @@ func Step[T any](c *Context, key string, effect Effect, fn func(StepInfo) (T, er
 			cache["name"] = o.Cache.Name
 		}
 		fields["cache"] = cache
+	}
+	if o.Compensate != nil {
+		fields["compensate"] = map[string]any{"operation": o.Compensate.Operation,
+			"operation_version": o.Compensate.Version, "input": o.Compensate.Input}
 	}
 	var r *reply
 	var err error

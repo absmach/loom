@@ -91,6 +91,7 @@ await worker.run({ signal: stop.signal });   // idle discovery waits for new wor
 | Call | What it does |
 | --- | --- |
 | `ctx.step(key, effect, fn, { input })` | Runs `fn` (sync or async) once and records its JSON result; later attempts get the recorded result. `effect` is `read_only`, `billable`, `idempotent_mutation` or `uncertain_mutation`. Throw `new StepFailure(result)` inside `fn` to record a failure (rejects with `StepError`). |
+| `ctx.step(key, effect, fn, { compensate: { operation, version, input } })` | Registers the call's [saga](../../docs/execution-primitives.md#sagas-undo-completed-work) undo: if the run fails, is cancelled or rejected after the call completed (or with an uncertain outcome), a compensation run calls that operation, newest undo first. |
 | `ctx.sleep(key, durationMs)` | Pauses the step without holding the worker. |
 | `ctx.sleepUntil(key, date)` | Pauses until a `Date` or Unix milliseconds; the time is recorded, so replays match. |
 | `ctx.step(key, effect, fn, { circuitBreaker, waitMs })` | Holds the call while the instance's [circuit breaker](../../docs/execution-primitives.md#circuit-breakers) is open: waits in the worker up to `waitMs` (default 10 s), then pauses the step and asks again when it resumes. An error thrown from `fn` counts as a failure of the dependency. |

@@ -161,7 +161,7 @@ class Context:
     def step(self, key: str, effect: str, fn: Callable[..., Any], input: Any = None,
              reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]] = None,
              cache: Optional[Dict[str, Any]] = None, circuit_breaker: Optional[str] = None,
-             wait_ms: int = 10_000) -> Any:
+             wait_ms: int = 10_000, compensate: Optional[Dict[str, Any]] = None) -> Any:
         """Run ``fn`` once for this step, or return its recorded result.
 
         ``fn`` returns the JSON result; a one-argument ``fn`` receives the entry's
@@ -187,8 +187,15 @@ class Context:
         longer wait pauses the step without holding this worker (like ``sleep``), and
         it resumes and asks again. An exception raised by ``fn`` counts as a failure
         of the dependency; a ``StepFailure`` is the code's own decision and does not.
+
+        ``compensate={"operation": name, "version": v, "input": value}`` registers this
+        call's undo (a saga step): if the run ends failed, cancelled or rejected after
+        the call completed (or with its outcome uncertain), a compensation run calls
+        that operation, newest undo first, with step input ``{workflow_id, step_id,
+        call, status, input, output, run_input}``.
         """
-        state, value = self._open(key, effect, input, reconcile, cache, circuit_breaker, wait_ms)
+        state, value = self._open(key, effect, input, reconcile, cache, circuit_breaker, wait_ms,
+                                  compensate)
         if state == "done":
             return value
         try:
@@ -204,12 +211,12 @@ class Context:
     async def step_async(self, key: str, effect: str, fn: Callable[..., Any], input: Any = None,
                          reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]] = None,
                          cache: Optional[Dict[str, Any]] = None, circuit_breaker: Optional[str] = None,
-                         wait_ms: int = 10_000) -> Any:
+                         wait_ms: int = 10_000, compensate: Optional[Dict[str, Any]] = None) -> Any:
         """``step`` for async code: ``fn`` is an async function (no argument, or the
         idempotency key). The journal requests run in a thread, so the event loop
         keeps running; use it from agent frameworks built on asyncio."""
         state, value = await asyncio.to_thread(self._open, key, effect, input, reconcile, cache,
-                                               circuit_breaker, wait_ms)
+                                               circuit_breaker, wait_ms, compensate)
         if state == "done":
             return value
         try:
@@ -223,7 +230,7 @@ class Context:
     def _open(self, key: str, effect: str, input: Any,
               reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]],
               cache: Optional[Dict[str, Any]] = None, circuit_breaker: Optional[str] = None,
-              wait_ms: int = 10_000) -> Tuple[str, Any]:
+              wait_ms: int = 10_000, compensate: Optional[Dict[str, Any]] = None) -> Tuple[str, Any]:
         """Begin an entry: ``("done", result)`` when it is recorded or a reconcile check
         settled it, else ``("run", idempotency_key)``."""
         if effect not in EFFECTS:
@@ -233,6 +240,12 @@ class Context:
         fields: Dict[str, Any] = {"key": key, "effect": effect, "input": input}
         if cache:
             fields["cache"] = dict(cache)
+        if compensate:
+            fields["compensate"] = {
+                "operation": compensate["operation"],
+                "operation_version": compensate.get("version", compensate.get("operation_version")),
+                "input": compensate.get("input"),
+            }
         reply = self._guarded(fields, circuit_breaker, wait_ms) if circuit_breaker else self._begin(fields)
         state = reply["state"]
         if state == "completed":

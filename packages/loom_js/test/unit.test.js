@@ -361,6 +361,15 @@ test("a step guarded by a circuit breaker waits for a short retry and yields for
   assert.equal(ran, 1);
 });
 
+test("a step sends its saga undo with the call", async () => {
+  const client = new FakeClient([{ state: "new", idempotency_key: "k" }, {}]);
+  const ctx = new Context(client, IDENTITY, {});
+  await ctx.step("charge", "idempotent_mutation", () => ({ charge_id: "ch_1" }), {
+    compensate: { operation: "payments.refund", version: "1", input: { amount: 5 } },
+  });
+  assert.deepEqual(client.calls[0][1].compensate, { operation: "payments.refund", operation_version: "1", input: { amount: 5 } });
+});
+
 test("receive returns a queued message, null when none, and yields to wait", async () => {
   const message = { message_id: "a", sequence: 1, value: "hi", sent_at_unix_ms: 5 };
   const client = new FakeClient([{ state: "completed", result: message }, { state: "completed", result: null }, { state: "yield" }]);

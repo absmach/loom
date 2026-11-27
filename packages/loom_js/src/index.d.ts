@@ -184,6 +184,8 @@ export class Context {
       circuitBreaker?: string;
       /** In-worker wait for an open circuit breaker (default 10000, at most 60000). */
       waitMs?: number;
+      /** This call's saga undo: run by the compensation run if the run fails, is cancelled or rejected. */
+      compensate?: { operation: string; version: string; input?: Json };
     },
   ): Promise<T>;
   emit(channel: string, data: Json): Promise<number>;

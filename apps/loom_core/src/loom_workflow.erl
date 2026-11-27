@@ -41,7 +41,7 @@ build(Options, Context, Command) ->
     #project{id = Id, requested_by = maps:get(id, maps:get(actor, Context)),
         created_at = Now div 1000, planning_context = #{workflow => maps:merge(maps:merge(maps:merge(W, Rewind),
             maps:with([traceparent, orchestrated_parent, orchestrated_step, orchestrated_entry, orchestrated_item,
-                continued_from, handles_failure_of, replayed_from, schedule, called_by], Options)),
+                continued_from, handles_failure_of, compensates, replayed_from, schedule, called_by], Options)),
             loom_worker_build:pin(Options, Definition))}}.
 
 hash(Value) ->
@@ -136,7 +136,7 @@ save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
         (_, Acc) -> Acc
     end, DependencyTimed, Writes),
     Retained = loom_event_history:advance(Store, Project#project.id, loom_wait_timing:retain(Linked), Revision),
-    Updated = Project#project{planning_context = #{workflow => Retained#{revision => Revision,
+    Updated0 = Project#project{planning_context = #{workflow => Retained#{revision => Revision,
         statuses => Statuses, updated_at => Now}}},
     ChildWrites = case {Type, Expected} of
         {workflow_submitted, {error, not_found}} ->
@@ -153,7 +153,9 @@ save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
         _ -> Write
     end || Write <- Writes],
     NotePrior = case Expected of {ok, PriorProject} -> PriorProject; _ -> none end,
-    Notes = loom_notify:derive(NotePrior, Updated, Statuses, Type, Revision, Options),
+    %% A run ending with undo work records its compensation in the same commit.
+    {Updated, Compensation} = loom_saga:on_finish(NotePrior, Updated0, SettledWrites, Revision, Options),
+    Notes = Compensation ++ loom_notify:derive(NotePrior, Updated, Statuses, Type, Revision, Options),
     ok = loom_store:commit(Store, [{projects, Project#project.id, Expected}],
         [{projects, Updated} | SettledWrites ++ ChildWrites ++ [{notifications, N} || N <- Notes]],
         [#event{project_id = Project#project.id, type = Type,
@@ -345,6 +347,8 @@ summary(Project) ->
         expired => maps:get(status, maps:get(hold, W, #{}), null) =:= expired,
         continued_from => maps:get(continued_from, W, null),
         handles_failure_of => maps:get(handles_failure_of, W, null),
+        compensates => maps:get(compensates, W, null),
+        compensation => maps:get(compensation, W, null),
         replayed_from => maps:get(replayed_from, W, null),
         rewound_from => maps:get(rewound_from, W, null),
         schedule => maps:get(schedule, W, null),

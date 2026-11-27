@@ -349,6 +349,19 @@ func TestStepGuardedByACircuitBreaker(t *testing.T) {
 	}
 }
 
+func TestStepSendsItsSagaUndo(t *testing.T) {
+	f, client := setup(t)
+	c := attempt(t, client, "a1")
+	if _, err := Step(c, "charge", IdempotentMutation, func(StepInfo) (int, error) { return 1, nil },
+		StepOptions{Compensate: &Compensation{Operation: "payments.refund", Version: "1", Input: 5}}); err != nil {
+		t.Fatal(err)
+	}
+	undo, _ := f.bodies["journal_begin"]["compensate"].(map[string]any)
+	if undo["operation"] != "payments.refund" || undo["operation_version"] != "1" || undo["input"] != float64(5) {
+		t.Fatalf("sent %v", f.bodies["journal_begin"])
+	}
+}
+
 func TestStepSendsItsCacheRequest(t *testing.T) {
 	f, client := setup(t)
 	c := attempt(t, client, "a1")

@@ -359,6 +359,13 @@ defmodule Loom.Journal do
   resumes and asks again. A raised exception while the call runs counts as a
   failure of the dependency; a returned `{:error, _}` is the code's own decision
   and does not.
+
+  `compensate: %{operation: name, operation_version: version, input: value}`
+  registers this call's undo (a saga step): if the run ends failed, cancelled or
+  rejected after the call completed, or with its outcome uncertain, a
+  compensation run calls that operation, newest undo first. Its step input is
+  `%{"workflow_id", "step_id", "call" => key, "status", "input" => value,
+  "output" => this call's result, "run_input"}` (see `Loom.Workflow.operation/5`).
   """
   def step(options, key, effect, input, fun, opts)
       when (is_function(fun, 0) or is_function(fun, 1)) and is_list(opts) do
@@ -368,6 +375,11 @@ defmodule Loom.Journal do
 
         request =
           if opts[:cache], do: Map.put(request, :cache, Map.new(opts[:cache])), else: request
+
+        request =
+          if opts[:compensate],
+            do: Map.put(request, :compensate, Map.new(opts[:compensate])),
+            else: request
 
         request =
           case opts[:circuit_breaker] do

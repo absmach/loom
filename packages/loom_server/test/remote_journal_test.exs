@@ -328,6 +328,31 @@ defmodule Loom.Server.RemoteJournalTest do
     assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, %{call | "key" => "model-4"})
   end
 
+  test "a remote worker's call registers its saga undo, and a bad one is refused", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+    undo = %{"operation" => "fixture.draft", "operation_version" => "1", "input" => %{"amount" => 5}}
+
+    call =
+      Map.merge(first, %{"key" => "charge", "effect" => "billable", "input" => %{}, "compensate" => undo})
+
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, call)
+
+    assert {:ok,
+            %{
+              "entries" => [
+                %{"key" => "charge", "compensate" => %{"operation" => "fixture.draft", "input" => %{"amount" => 5}}}
+              ]
+            }} = Loom.Client.journal(c.app, c.id, "draft")
+
+    assert {:error, %{status: 422, response: %{"error" => %{"code" => "invalid_compensation"}}}} =
+             W.journal_begin(c.worker, %{
+               call
+               | "key" => "other",
+                 "compensate" => %{undo | "operation" => "not.registered"}
+             })
+  end
+
   test "a remote worker spawns a child and joins it after yielding", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)

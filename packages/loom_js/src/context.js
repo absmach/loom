@@ -215,12 +215,25 @@ export class Context {
    * wait pauses the step without holding this worker (like sleep), and it resumes
    * and asks again. An error thrown from fn counts as a failure of the dependency;
    * a StepFailure is the code's own decision and does not.
+   *
+   * `compensate: { operation, version, input? }` registers this call's undo (a saga
+   * step): if the run ends failed, cancelled or rejected after the call completed
+   * (or with its outcome uncertain), a compensation run calls that operation,
+   * newest undo first, with step input { workflow_id, step_id, call, status,
+   * input, output, run_input }.
    */
-  async step(key, effect, fn, { input, reconcile, cache, circuitBreaker, waitMs = 10_000 } = {}) {
+  async step(key, effect, fn, { input, reconcile, cache, circuitBreaker, waitMs = 10_000, compensate } = {}) {
     if (!EFFECTS.includes(effect)) throw new TypeError(`unknown effect ${JSON.stringify(effect)}`);
     if (this.beforeStep) await this.beforeStep(key);
     const fields = { key, effect, input: input ?? null };
     if (cache) fields.cache = { ttl_ms: cache.ttlMs ?? cache.ttl_ms, ...(cache.name ? { name: cache.name } : {}) };
+    if (compensate) {
+      fields.compensate = {
+        operation: compensate.operation,
+        operation_version: compensate.version ?? compensate.operation_version,
+        input: compensate.input ?? null,
+      };
+    }
     const reply = circuitBreaker ? await this.#guarded(fields, circuitBreaker, waitMs) : await this.#begin(fields);
     if (reply.state === "completed") return reply.result ?? null;
     if (reply.state === "failed") throw new StepError(key, reply.result ?? null);

@@ -426,7 +426,8 @@ validate_definition(Definition, Options) ->
             case [E || {error, _} = E <- [loom_rate_limit:check_definition(Definition, Options),
                     loom_step_cache:check_definition(Definition, Options),
                     loom_service_call:check_definition(Definition, Options),
-                    loom_circuit_breaker:check_definition(Definition, Options)]] of
+                    loom_circuit_breaker:check_definition(Definition, Options),
+                    loom_saga:check_definition(Definition, Options)]] of
                 [] -> Ok;
                 [Error | _] -> Error
             end;

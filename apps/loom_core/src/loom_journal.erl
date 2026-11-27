@@ -102,7 +102,13 @@ begin_record(Options, Envelope, #{key := Key, kind := rate_limit_settle, acquire
     end;
 begin_record(Options, Envelope, #{key := Key} = Request) ->
     Breaker = maps:get(circuit_breaker, Request, none), Wait = maps:get(wait_ms, Request, 0),
+    Undo = case maps:get(compensate, Request, null) of
+        null -> none;
+        C -> case loom_saga:request(C, Options) of {ok, Given} -> Given; error -> invalid end
+    end,
     case {valid_key(Key), normalize(Request), guard(Breaker, Wait)} of
+        {true, {ok, Kind, _, _, _}, true} when Undo =:= invalid; Undo =/= none, Kind =/= call ->
+            err(invalid_compensation);
         {true, {ok, Kind, Effect, Input, Pause}, true} when Breaker =:= none; Kind =:= call ->
             case digest(Input) of
                 {ok, Digest} ->
@@ -117,6 +123,7 @@ begin_record(Options, Envelope, #{key := Key} = Request) ->
                                     none -> begin_current(Store, Envelope, E, Key, Spec, Policy);
                                     _ -> guarded(Options, Store, Envelope, E, Key, Spec, Policy, Breaker, Wait)
                                 end,
+                                ok = compensated(Store, Envelope, Key, Undo),
                                 idempotency(Reply, Kind, Envelope, Key);
                             Error -> Error
                         end
@@ -301,6 +308,16 @@ begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
 
 guard(none, _) -> true;
 guard(Name, Wait) -> valid_key(Name) andalso is_integer(Wait) andalso Wait >= 0 andalso Wait =< 60000.
+
+%% A call with an undo (loom_saga) keeps it on its entry while the entry is
+%% open, so a completed or uncertain call is compensated if the run fails.
+compensated(_, _, _, none) -> ok;
+compensated(Store, Envelope, Key, Undo) ->
+    Id = id(Envelope, Key),
+    case loom_store:get(Store, journal_entries, Id) of
+        {ok, #journal_entry{data = #{status := open} = D}} -> put(Store, Id, D#{compensate => Undo});
+        _ -> ok
+    end.
 
 %% A call guarded by a circuit breaker (loom_circuit_breaker): only a call about
 %% to run asks the breaker; a recorded or cached result is returned as usual.
@@ -750,7 +767,7 @@ projection(#journal_entry{data = D}) ->
     maps:with([key, kind, effect, status, attempt_id, generation, began_at_unix_ms,
         finished_at_unix_ms, result, receipt_ref, reused_count, deadline_unix_ms, signal_name, wait_outcome,
         response, responded_at_unix_ms, rewound_from, limiter, limit_key, units, granted, settled_units, cached_from,
-        circuit_breaker], D).
+        circuit_breaker, compensate], D).
 
 %% The attempt must be the step's live running attempt under an active run.
 current(Store, Options, #{workflow_id := W, task_id := T, attempt_id := A, generation := G} = Envelope) ->

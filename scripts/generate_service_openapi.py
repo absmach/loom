@@ -396,10 +396,13 @@ def generate():
                   # call: reuse a result recorded by another run for the same input.
                   "cache": obj({"ttl_ms": integer(1000, 2592000000), "name": ID}, ["name"]),
                   # call: hold it while this circuit breaker is open (reply state retry or yield).
-                  "circuit_breaker": string(128, 1)},
+                  "circuit_breaker": string(128, 1),
+                  # call: its saga undo, run by the compensation run if the run does not finish.
+                  "compensate": obj({"operation": string(128, 1), "operation_version": string(128, 1),
+                                     "input": JSON_VALUE}, ["input"])},
                  ["kind", "effect", "input", "duration_ms", "until_unix_ms", "signal_name", "timeout_ms", "child",
                   "keys", "event_type", "filter", "limiter", "limit_key", "units", "wait_ms", "acquired_key", "cache",
-                  "circuit_breaker"]), role="worker")
+                  "circuit_breaker", "compensate"]), role="worker")
     paths["/v1/worker/journal_begin"]["post"]["x-client-module"] = "Loom.Client.Worker"
     add("worker_journal_commit", "post", "/v1/worker/journal_commit",
         body=obj({**worker_identity, "key": ID, "outcome": enum("completed", "failed", "uncertain"), "result": JSON_VALUE,

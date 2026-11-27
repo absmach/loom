@@ -74,6 +74,8 @@ run(State) ->
 
 attempt(#notification{type = run_failure_handler} = N, State) ->
     record(N, failure_handler(N, maps:get(project_options, maps:get(options, State))), State);
+attempt(#notification{type = run_compensation} = N, State) ->
+    record(N, loom_saga:start(N, maps:get(project_options, maps:get(options, State))), State);
 attempt(N, State) ->
     Options = maps:get(options, State),
     Adapter = maps:get(adapter, Options, loom_notification_adapter_log),
@@ -108,16 +110,18 @@ failure_handler(#notification{project_id = Id}, Options) ->
         {ok, P} ->
             W = loom_workflow:metadata(P),
             Statuses = maps:get(statuses, W),
-            Failed = [#{<<"step_id">> => T#task.title, <<"output">> => loom_workflow:output(T)}
-                || T = #task{} <- loom_store:workflow_records(Store, tasks, Id),
-                   maps:get(T#task.id, Statuses, none) =:= failed],
+            Tasks = loom_store:workflow_records(Store, tasks, Id),
+            Steps = fun(Status) -> [#{<<"step_id">> => T#task.title, <<"output">> => loom_workflow:output(T)}
+                || T = #task{} <- lists:keysort(#task.title, Tasks), maps:get(T#task.id, Statuses, none) =:= Status] end,
+            Failed = Steps(failed),
             CommandId = <<"on-failure-", (binary:encode_hex(crypto:hash(sha256, term_to_binary(Id)), lowercase))/binary>>,
             Definition = maps:get(definition, W),
             Command = #{schema_version => 1, command_id => CommandId, host_run_id => CommandId,
                 definition => maps:get(on_failure, Definition),
                 input => #{<<"failed_run">> => #{<<"workflow_id">> => Id, <<"name">> => maps:get(name, Definition),
                     <<"host_run_id">> => maps:get(host_run_id, maps:get(submission, W)),
-                    <<"input">> => maps:get(input, maps:get(submission, W)), <<"failed_steps">> => Failed}}},
+                    <<"input">> => maps:get(input, maps:get(submission, W)), <<"failed_steps">> => Failed,
+                    <<"completed_steps">> => Steps(completed)}}},
             {loom_service, Registry, _} = maps:get(job_sup, Options),
             case loom_control:submit_scheduled(Registry, Options#{handles_failure_of => Id}, maps:get(context, W), Command) of
                 {ok, #{workflow_id := Handler}} -> {ok, #{receipt_ref => Handler}};
