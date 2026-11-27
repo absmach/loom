@@ -132,11 +132,13 @@ class JournaledModel(Model):
     ``rate_limits`` are shared limits (``RateLimit``) every call takes units from first.
     ``cache_ttl_ms`` reuses a response another run in the same scope recorded for the
     same model, instructions, input and tools within that time (see ``Context.step``).
+    ``circuit_breaker`` names the instance's circuit breaker guarding the provider:
+    while it is open calls wait or pause the step (see ``Context.step``).
     """
 
     def __init__(self, ctx: Context, model: Model, *, effect: str = "billable", prefix: str = "model",
                  key: Optional[Callable[[int], str]] = None, rate_limits: Sequence[RateLimit] = (),
-                 cache_ttl_ms: Optional[int] = None):
+                 cache_ttl_ms: Optional[int] = None, circuit_breaker: Optional[str] = None):
         self.ctx = ctx
         self.model = model
         self.effect = effect
@@ -144,6 +146,7 @@ class JournaledModel(Model):
         self.key = key
         self.rate_limits = list(rate_limits)
         self.cache = {"ttl_ms": cache_ttl_ms} if cache_ttl_ms else None
+        self.circuit_breaker = circuit_breaker
 
     async def _acquire(self, key: str, call: Dict[str, Any]) -> None:
         # In a thread, like step_async; a long wait raises Yield and pauses the step.
@@ -206,7 +209,7 @@ class JournaledModel(Model):
 
         recorded = await self.ctx.step_async(
             key, self.effect, call, input=self._input(system_instructions, input, tools, output_schema, handoffs, kwargs),
-            cache=self.cache)
+            cache=self.cache, circuit_breaker=self.circuit_breaker)
         await self._settle(key, recorded["usage"])
         return ModelResponse(output=_OUTPUT.validate_python(recorded["output"]),
                              usage=deserialize_usage(recorded["usage"]),
@@ -239,7 +242,7 @@ class JournaledModel(Model):
 
         task = asyncio.ensure_future(self.ctx.step_async(
             key, self.effect, call, input=self._input(system_instructions, input, tools, output_schema, handoffs, kwargs),
-            cache=self.cache))
+            cache=self.cache, circuit_breaker=self.circuit_breaker))
         try:
             while not task.done() or not events.empty():
                 getter = asyncio.ensure_future(events.get())

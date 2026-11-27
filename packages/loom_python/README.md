@@ -237,6 +237,11 @@ def support(ctx):
   tools ([cross-run cache](../../docs/execution-primitives.md#cross-run-cache));
   `ctx.step(..., cache={"ttl_ms": ms})` does the same for any read-only or billable
   call.
+- `circuit_breaker="openai"` on `JournaledModelProvider` or `JournaledModel` guards
+  every model call with the instance's [circuit
+  breaker](../../docs/execution-primitives.md#circuit-breakers): while it is open,
+  calls wait (or pause the step) instead of failing. `ctx.step(...,
+  circuit_breaker=name, wait_ms=ms)` does the same for any call.
 
 `ctx.step_async` is the same journal step for any asyncio code. Run concurrent model
 calls with distinct `prefix` values. Each recorded value is at most 64 KiB of JSON.

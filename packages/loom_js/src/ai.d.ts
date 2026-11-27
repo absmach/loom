@@ -15,6 +15,8 @@ export interface JournalModelOptions {
   rateLimit?: ModelRateLimit | ModelRateLimit[];
   /** Reuse a response another run recorded for the same model and parameters. */
   cache?: { ttlMs: number; name?: string };
+  /** The instance's circuit breaker guarding the provider (see ctx.step). */
+  circuitBreaker?: string;
 }
 
 export interface ModelRateLimit {

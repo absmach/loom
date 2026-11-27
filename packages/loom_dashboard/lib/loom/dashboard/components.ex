@@ -3099,6 +3099,10 @@ defmodule Loom.Dashboard.Components do
       when is_list(limiters),
       do: "Waiting for shared rate limits to refill: #{Enum.join(limiters, ", ")}"
 
+  def event_description(%{type: "operation_circuit_open", data: %{"circuit_breakers" => names}})
+      when is_list(names),
+      do: "Waiting for an open circuit breaker: #{Enum.join(names, ", ")}"
+
   def event_description(%{type: "step_cache_hit", data: %{"cached_from" => from}}),
     do: "Completed from the cross-run cache (recorded by #{from})"
 

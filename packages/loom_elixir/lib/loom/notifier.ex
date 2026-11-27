@@ -6,7 +6,12 @@ defmodule Loom.Notifier do
   `Loom.Alerts` adapter. Otherwise configure an instance with
   `notification: %{types: [...], adapter: MyApp.Notifier, adapter_options: %{}}`.
   Types are `:run_failed`, `:run_suspended`, `:run_completed`, `:run_cancelled`,
-  `:run_rejected`, `:approval_needed`, `:budget_blocked` and `:run_stalled`.
+  `:run_rejected`, `:approval_needed`, `:budget_blocked`, `:run_stalled` and
+  `:circuit_opened`.
+
+  `:circuit_opened` is recorded when a circuit breaker opens, for the run whose
+  failure opened it, with `circuit_breaker: %{name:, failures:, trips:,
+  opened_at_unix_ms:, retry_at_unix_ms:}` in the package.
 
   `:run_stalled` needs thresholds, `stalled: %{approval_ms: ..., signal_ms: ...,
   run_ms: ..., check_ms: ...}` (each at least 1,000; give at least one): a gate

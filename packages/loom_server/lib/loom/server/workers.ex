@@ -75,6 +75,7 @@ defmodule Loom.Server.Workers do
     "units" => :units,
     "acquired_key" => :acquired_key,
     "cache" => :cache,
+    "circuit_breaker" => :circuit_breaker,
     "error" => :error
   }
   @outcomes %{

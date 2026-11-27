@@ -208,13 +208,20 @@ export class Context {
    * scope recorded for the same input within ttlMs without calling fn, and stores
    * this one for later runs: for read_only and billable calls, such as model calls
    * with identical prompts.
+   *
+   * `circuitBreaker: name` guards the call with the instance's circuit breaker:
+   * while it is open fn does not run. This waits in the worker up to `waitMs`
+   * (default 10,000, at most 60,000) for it to let the call through; a longer
+   * wait pauses the step without holding this worker (like sleep), and it resumes
+   * and asks again. An error thrown from fn counts as a failure of the dependency;
+   * a StepFailure is the code's own decision and does not.
    */
-  async step(key, effect, fn, { input, reconcile, cache } = {}) {
+  async step(key, effect, fn, { input, reconcile, cache, circuitBreaker, waitMs = 10_000 } = {}) {
     if (!EFFECTS.includes(effect)) throw new TypeError(`unknown effect ${JSON.stringify(effect)}`);
     if (this.beforeStep) await this.beforeStep(key);
     const fields = { key, effect, input: input ?? null };
     if (cache) fields.cache = { ttl_ms: cache.ttlMs ?? cache.ttl_ms, ...(cache.name ? { name: cache.name } : {}) };
-    const reply = await this.#begin(fields);
+    const reply = circuitBreaker ? await this.#guarded(fields, circuitBreaker, waitMs) : await this.#begin(fields);
     if (reply.state === "completed") return reply.result ?? null;
     if (reply.state === "failed") throw new StepError(key, reply.result ?? null);
     if (reply.state === "uncertain") throw new EffectUncertain(key, reply.result ?? null);
@@ -248,6 +255,26 @@ export class Context {
     }
     await this.#commit(key, "completed", result);
     return result ?? null;
+  }
+
+  // An open circuit breaker answers `retry` (wait here, then ask again within
+  // waitMs) or `yield` (end the attempt; the step resumes and asks again).
+  async #guarded(fields, breaker, waitMs) {
+    const until = Date.now() + waitMs;
+    for (;;) {
+      const wait = Math.max(0, Math.min(60_000, until - Date.now()));
+      const reply = await this.#pause({ ...fields, circuit_breaker: breaker, wait_ms: wait });
+      if (reply.state !== "retry") return reply;
+      await this.#delay(reply.retry_after_ms);
+    }
+  }
+
+  #delay(ms) {
+    return new Promise((resolve, reject) => {
+      if (this.signal?.aborted) return reject(this.signal.reason);
+      const timer = setTimeout(resolve, ms);
+      this.signal?.addEventListener("abort", () => { clearTimeout(timer); reject(this.signal.reason); }, { once: true });
+    });
   }
 
   /**

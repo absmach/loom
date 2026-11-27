@@ -26,6 +26,7 @@ defmodule Loom.Server.RemoteJournalTest do
        storage: Loom.ServerTestStorage.storage(),
        authorization: %{module: Policy, options: %{}},
        rate_limits: %{"tpm" => %{limit: 10, period_ms: 60_000}},
+       circuit_breakers: %{"model" => %{failure_threshold: 1, open_ms: 30_000}},
        operations: %{{"fixture.draft", "1"} => entry}}
     )
 
@@ -264,6 +265,40 @@ defmodule Loom.Server.RemoteJournalTest do
 
     assert {:error, %{status: 422, response: %{"error" => %{"code" => "rate_limiter_not_configured"}}}} =
              W.journal_begin(c.worker, %{take | "key" => "other", "limiter" => "nope"})
+  end
+
+  test "a remote worker's guarded call waits while its circuit breaker is open", c do
+    ops = %{c.app | token: "ops"}
+    pause = %{"command_id" => "pause", "circuit_breaker" => "model", "state" => "open", "reason" => "incident"}
+    assert {:error, %{status: 403}} = Loom.Client.set_circuit_breaker(c.app, pause)
+    assert {:ok, %{"previous" => "auto", "current" => "open"}} = Loom.Client.set_circuit_breaker(ops, pause)
+    assert {:ok, %{"command_id" => "pause"}} = Loom.Client.circuit_breaker_result(ops, "pause")
+
+    assert {:ok, %{"circuit_breakers" => [%{"name" => "model", "state" => "open", "override" => "open"}]}} =
+             Loom.Client.circuit_breakers(c.app)
+
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+    call = Map.merge(first, %{"key" => "model", "effect" => "billable", "input" => %{}, "circuit_breaker" => "model"})
+
+    # Within the worker's wait it is told to retry; with none, the step pauses.
+    assert {:ok, %{"state" => "retry", "retry_after_ms" => 60_000}} =
+             W.journal_begin(c.worker, Map.put(call, "wait_ms", 60_000))
+
+    assert {:ok, %{"state" => "yield"}} = W.journal_begin(c.worker, Map.put(call, "wait_ms", 0))
+
+    # Back to auto: the next call is the probe, and its success closes the breaker.
+    resume = %{pause | "command_id" => "resume", "state" => "auto"}
+    assert {:ok, %{"current" => "auto"}} = Loom.Client.set_circuit_breaker(ops, resume)
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, call)
+
+    assert {:ok, %{"circuit_breakers" => [%{"state" => "half_open", "probes_in_flight" => 1}]}} =
+             Loom.Client.circuit_breakers(c.app)
+
+    assert {:ok, _} =
+             W.journal_commit(c.worker, Map.merge(first, %{"key" => "model", "outcome" => "completed", "result" => %{}}))
+
+    assert {:ok, %{"circuit_breakers" => [%{"state" => "closed"}]}} = Loom.Client.circuit_breakers(c.app)
   end
 
   test "a remote worker's cached call is reused by a later call with the same input", c do

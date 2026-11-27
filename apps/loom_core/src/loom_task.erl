@@ -32,7 +32,8 @@ handle_event(enter, _, Status, D = #{task := T, options := O, owner := Owner}) -
                 {{ok, Next}, undefined} -> ok;
                 _ -> persist(Next, D)
             end
-        end)
+        end),
+        loom_circuit_breaker:flush()
     end,
     loom_signal:arm(Next, O),
     loom_retry:arm(Next, O),
@@ -174,6 +175,7 @@ transition({call, From}, Status, D = #{task := T, options := O}) ->
     %% Commit here so the scheduler cannot dispatch or settle against stale intent.
     Next = T#task{status = Status},
     loom_store:transaction(loom_services:store(O), fun() -> persist(Next, D) end),
+    loom_circuit_breaker:flush(),
     {next_state, Status, D#{task => Next, committed => true}, [{reply, From, ok}]};
 transition(cast, Status, D) -> {next_state, Status, D}.
 reply({call, From}, D) -> {keep_state, D, [{reply, From, ok}]};
@@ -242,7 +244,7 @@ pause(yielded, Recorded, #{task := T, options := O}) ->
     case loom_journal:waiting_entry(loom_services:store(O), T) of
         #journal_entry{data = #{kind := Kind} = E} ->
             Yield = maps:with([key, kind, deadline_unix_ms, signal_name], E),
-            {case Kind of sleep -> sleeping; rate_limit -> sleeping; wait -> waiting_signal; join -> waiting_children end,
+            {case Kind of sleep -> sleeping; rate_limit -> sleeping; circuit -> sleeping; wait -> waiting_signal; join -> waiting_children end,
                 Recorded#{yielded => Yield}};
         none -> {failed, Recorded#{yielded => none}}
     end;
@@ -266,6 +268,7 @@ wait_or_resume(Type, D = #{task := T, options := O}) ->
                 {waiting_signal, Waiting}
         end
     end),
+    loom_circuit_breaker:flush(),
     Next = maps:without([writes], D#{task => Done, committed => true}),
     case Type of
         {call, From} -> {next_state, Status, Next, [{reply, From, ok}]};
@@ -334,6 +337,10 @@ persist(T, #{options := O} = D) ->
     case loom_store:get(Store, projects, T#task.project_id) of
         {ok, P = #project{planning_context = #{workflow := W}}} ->
             cache_result(Store, P, T, maps:get(execution, D, undefined)),
+            case maps:get(execution, D, undefined) of
+                undefined -> ok;
+                Outcome -> loom_circuit_breaker:observe(O, Store, P, T, Outcome)
+            end,
             Statuses = (maps:get(statuses, W))#{T#task.id => T#task.status},
             {Event, Audit} = case lists:reverse(T#task.execution_history) of
                 [#{skipped := Condition} | _] when T#task.status =:= skipped ->

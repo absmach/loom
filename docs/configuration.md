@@ -102,6 +102,7 @@ command contracts. Common options are:
 | `notification` | Durable workflow notifications: `types`, host `adapter` (a `Loom.Notifier`), `adapter_options`, and optional `max_attempts`, `retry_delay_ms`, `timeout_ms`, `poll_ms`. Nothing is recorded unless `types` is set. |
 | `services` | Workflows exposed to other teams' runs by name: `scope` (`application`, `resource`, `tenant` as a string or `:caller`), `actor` and `definition`. See [service calls](execution-primitives.md#service-calls-across-teams). |
 | `rate_limits` | Shared rate limiters by name: `limit`, `period_ms`, optional `partition` (`:instance` or `:tenant`) and `max_keys`. Steps and journaled code draw from them; operator changes (`Loom.set_rate_limit/3`) replace them once stored. See [shared rate limits](execution-primitives.md#shared-rate-limits). |
+| `circuit_breakers` | Circuit breakers by name: optional `failure_threshold`, `window_ms`, `open_ms`, `max_open_ms`, `probes`, `probe_timeout_ms` and `when_open` (`:wait` or `:fail`). Steps and journaled calls that name one wait (or fail) while it is open; operators force it open or closed with `Loom.set_circuit_breaker/3`. See [circuit breakers](execution-primitives.md#circuit-breakers). |
 
 Keep operation versions and receipt verification compatible with retained attempts.
 Startup capacity defaults do not overwrite already persisted operator changes.

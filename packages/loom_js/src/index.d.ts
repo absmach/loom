@@ -77,6 +77,7 @@ export class Client {
   /** Ask the running step's code (ctx.onQuery) for live state; nothing is recorded. */
   query(runId: string, name: string, args?: Json, options?: { timeoutMs?: number }): Promise<Json>;
   rateLimits(): Promise<{ limiters: RateLimiter[] }>;
+  circuitBreakers(): Promise<{ circuit_breakers: CircuitBreaker[] }>;
   /** A run read token for a browser; call it on your backend. */
   createReadToken(runId: string, options?: { ttlSeconds?: number }): Promise<{ token: string; workflow_id: string; expires_at_unix_ms: number }>;
   /** Message the key's active run, or start it with this submission (no command_id). */
@@ -179,6 +180,10 @@ export class Context {
       reconcile?: (call: { idempotencyKey: string | null }) => ReconcileAnswer | Promise<ReconcileAnswer>;
       /** Reuse a result another run recorded for the same input (read_only and billable only). */
       cache?: { ttlMs: number; name?: string };
+      /** Hold the call while this circuit breaker is open: wait up to waitMs, then pause the step. */
+      circuitBreaker?: string;
+      /** In-worker wait for an open circuit breaker (default 10000, at most 60000). */
+      waitMs?: number;
     },
   ): Promise<T>;
   emit(channel: string, data: Json): Promise<number>;
@@ -208,6 +213,20 @@ export class Context {
   ): Promise<{ received: boolean; event: { id: string; type: string; payload: Json } | null }>;
   spawn(key: string, name: string, input?: Json): Promise<string>;
   join(key: string, spawnKeys: string[]): Promise<Record<string, { status: string; workflow_id: string; output: Json }>>;
+}
+
+export interface CircuitBreaker {
+  name: string;
+  state: "closed" | "open" | "half_open";
+  automatic_state: "closed" | "open" | "half_open";
+  override: "auto" | "open" | "closed";
+  recent_failures: number;
+  probes_in_flight: number;
+  opened_count: number;
+  changed_at_unix_ms: number | null;
+  opened_at_unix_ms?: number;
+  retry_at_unix_ms?: number;
+  config: { failure_threshold: number; window_ms: number; open_ms: number; max_open_ms: number; probes: number; probe_timeout_ms: number; when_open: "wait" | "fail" };
 }
 
 export interface RateLimiter {

@@ -72,6 +72,16 @@ defmodule Loom.Client do
   def rate_limit_result(client, command_id),
     do: request(client, :get, "/v1/rate-limits/commands/#{URI.encode_www_form(command_id)}")
 
+  @doc "Circuit breakers and their state (see `Loom.circuit_breakers/2`)."
+  def circuit_breakers(client), do: request(client, :get, "/v1/circuit-breakers")
+
+  @doc "Force a circuit breaker open or closed, or back to auto (see `Loom.set_circuit_breaker/3`)."
+  def set_circuit_breaker(client, command), do: request(client, :post, "/v1/circuit-breakers", command)
+
+  @doc "The creating actor's receipt for one `set_circuit_breaker/2` command."
+  def circuit_breaker_result(client, command_id),
+    do: request(client, :get, "/v1/circuit-breakers/commands/#{URI.encode_www_form(command_id)}")
+
   def set_worker_build(client, command),
     do: request(client, :post, "/v1/admin/worker-build", command)
 

@@ -41,6 +41,8 @@ export function uncertainToolResult(error) {
  *   cache      { ttlMs, name? }: reuse a response another run in the same scope
  *              recorded for the same model and parameters (see ctx.step); for
  *              deterministic calls, such as temperature 0 or embeddings-like prompts.
+ *   circuitBreaker  Name of the instance's circuit breaker guarding the provider:
+ *              while it is open calls wait or pause the step (see ctx.step).
  */
 export function journaledModel(ctx, model, options = {}) {
   const middleware = journalMiddleware(ctx, options);
@@ -61,8 +63,8 @@ export function journaledModel(ctx, model, options = {}) {
 }
 
 /** The same journaling as a middleware for `wrapLanguageModel({ model, middleware })`. */
-export function journalMiddleware(ctx, { effect = "billable", prefix = "model", key, keepRaw = false, rateLimit, cache, specificationVersion = "v4" } = {}) {
-  const stepOptions = (input) => (cache ? { input, cache } : { input });
+export function journalMiddleware(ctx, { effect = "billable", prefix = "model", key, keepRaw = false, rateLimit, cache, circuitBreaker, specificationVersion = "v4" } = {}) {
+  const stepOptions = (input) => ({ input, ...(cache ? { cache } : {}), ...(circuitBreaker ? { circuitBreaker } : {}) });
   const limits = rateLimit ? [rateLimit].flat() : [];
   const rateKey = (k, limit) => `${k}/rate/${limit.limiter}`;
   // Take every limit's units before the call (a long wait pauses the step).

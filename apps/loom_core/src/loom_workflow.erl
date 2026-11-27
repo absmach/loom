@@ -288,9 +288,14 @@ snapshot(Project, Options) ->
             _ -> Conditioned0
         end,
         %% A step whose attempt waits for its shared rate limits says since when.
-        Limited0 = case maps:find(Id, maps:get(rate_waits, W, #{})) of
+        Limited00 = case maps:find(Id, maps:get(rate_waits, W, #{})) of
             {ok, RateWait} -> Conditioned#{rate_limited => RateWait};
             error -> Conditioned
+        end,
+        %% Or for an open circuit breaker.
+        Limited0 = case maps:find(Id, maps:get(circuit_waits, W, #{})) of
+            {ok, CircuitWait} -> Limited00#{circuit_open => CircuitWait};
+            error -> Limited00
         end,
         %% A step completed from the cross-run cache names the run it came from.
         Limited = case maps:find(Id, TaskMap) of

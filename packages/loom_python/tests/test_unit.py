@@ -167,6 +167,23 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(settle.calls[0][1], {**IDENTITY, "key": "tokens:settle", "kind": "rate_limit_settle",
                                               "acquired_key": "tokens", "units": 1})
 
+    def test_circuit_breaker_step_retries_in_the_worker_then_yields(self):
+        client = FakeClient([{"state": "retry", "retry_after_ms": 5},
+                             {"state": "new", "idempotency_key": "k"},
+                             {},
+                             {"state": "yield"}])
+        ctx = Context(client, IDENTITY, {})
+        ran = []
+        self.assertEqual(ctx.step("model", "billable", lambda: ran.append(1) or {"answer": 42},
+                                  circuit_breaker="openai", wait_ms=1000), {"answer": 42})
+        first, second, commit = (body for _, body in client.calls)
+        self.assertEqual(first["circuit_breaker"], "openai")
+        self.assertTrue(second["wait_ms"] <= first["wait_ms"] <= 1000)
+        self.assertEqual(commit["outcome"], "completed")
+        with self.assertRaises(Yield):
+            ctx.step("other", "billable", lambda: ran.append(1), circuit_breaker="openai", wait_ms=0)
+        self.assertEqual(ran, [1])
+
     def test_receive_returns_a_message_or_none(self):
         message = {"message_id": "a", "sequence": 1, "value": "hi", "sent_at_unix_ms": 5}
         client = FakeClient([{"state": "completed", "result": message}, {"state": "completed", "result": None}])

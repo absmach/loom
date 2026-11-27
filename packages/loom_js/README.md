@@ -93,6 +93,7 @@ await worker.run({ signal: stop.signal });   // idle discovery waits for new wor
 | `ctx.step(key, effect, fn, { input })` | Runs `fn` (sync or async) once and records its JSON result; later attempts get the recorded result. `effect` is `read_only`, `billable`, `idempotent_mutation` or `uncertain_mutation`. Throw `new StepFailure(result)` inside `fn` to record a failure (rejects with `StepError`). |
 | `ctx.sleep(key, durationMs)` | Pauses the step without holding the worker. |
 | `ctx.sleepUntil(key, date)` | Pauses until a `Date` or Unix milliseconds; the time is recorded, so replays match. |
+| `ctx.step(key, effect, fn, { circuitBreaker, waitMs })` | Holds the call while the instance's [circuit breaker](../../docs/execution-primitives.md#circuit-breakers) is open: waits in the worker up to `waitMs` (default 10 s), then pauses the step and asks again when it resumes. An error thrown from `fn` counts as a failure of the dependency. |
 | `ctx.rateLimit(key, limiter, { units, limitKey, waitMs })` | Takes units from a [shared rate limiter](../../docs/execution-primitives.md#shared-rate-limits) before a call, such as a model request counted in tokens; waits in the worker up to `waitMs` (default 10 s), then pauses the step until they refill. Resolves `{ units, remaining }`; replays reuse the grant. |
 | `ctx.settleRateLimit(acquiredKey, usedUnits)` | Refunds or charges the difference between acquired and used units, once. |
 | `ctx.log(level, message, fields)` | Appends a structured log line to the run's output stream (channel `log`). |
@@ -325,6 +326,11 @@ async function research(ctx) {
   cache](../../docs/execution-primitives.md#cross-run-cache)); use it for
   deterministic calls. `ctx.step(key, effect, fn, { input, cache: { ttlMs } })` does
   the same for any read-only or billable call.
+- **Circuit breaker.** `circuitBreaker: "openai"` guards every model call with the
+  instance's [circuit breaker](../../docs/execution-primitives.md#circuit-breakers):
+  while the provider is failing and the breaker is open, calls wait (or pause the
+  step) instead of failing. `ctx.step(key, effect, fn, { circuitBreaker, waitMs })`
+  does the same for any call.
 
 `journalMiddleware(ctx, options)` is the same journaling as middleware for
 `wrapLanguageModel({ model, middleware })`, to combine with other middleware.

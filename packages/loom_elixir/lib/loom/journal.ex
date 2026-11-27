@@ -252,7 +252,9 @@ defmodule Loom.Journal do
       wait_ms: Keyword.get(opts, :wait_ms, 10_000)
     }
 
-    request = if request.limit_key in [nil, :null], do: Map.delete(request, :limit_key), else: request
+    request =
+      if request.limit_key in [nil, :null], do: Map.delete(request, :limit_key), else: request
+
     acquire(options, request, System.monotonic_time(:millisecond) + request.wait_ms)
   end
 
@@ -349,15 +351,37 @@ defmodule Loom.Journal do
   running `fun`: for `:read_only` and `:billable` calls, such as model calls with
   identical prompts. A completed result is stored for later runs. Calls share a
   cache by operation (or by `name:`); `Loom.clear_step_cache/3` empties one.
+
+  `circuit_breaker: name` guards the call with the instance's circuit breaker
+  (`circuit_breakers:` instance option): while it is open the call does not run.
+  This process waits up to `wait_ms:` (0–60,000, default 10,000) for it to let the
+  call through; a longer wait ends the attempt like `sleep/3`, and the step
+  resumes and asks again. A raised exception while the call runs counts as a
+  failure of the dependency; a returned `{:error, _}` is the code's own decision
+  and does not.
   """
   def step(options, key, effect, input, fun, opts)
       when (is_function(fun, 0) or is_function(fun, 1)) and is_list(opts) do
     case Map.get(options, :loom_journal) do
       journal when is_function(journal, 1) ->
         request = %{action: :begin_entry, key: key, effect: effect, input: input}
-        request = if opts[:cache], do: Map.put(request, :cache, Map.new(opts[:cache])), else: request
 
-        case journal.(request) do
+        request =
+          if opts[:cache], do: Map.put(request, :cache, Map.new(opts[:cache])), else: request
+
+        request =
+          case opts[:circuit_breaker] do
+            nil ->
+              request
+
+            name ->
+              Map.merge(request, %{
+                circuit_breaker: name,
+                wait_ms: Keyword.get(opts, :wait_ms, 10_000)
+              })
+          end
+
+        case guarded(journal, request) do
           {:ok, %{state: :completed, result: result}} -> {:ok, result}
           {:ok, %{state: :failed, result: result}} -> {:error, result}
           {:ok, %{state: :uncertain, result: result}} -> {:error, result}
@@ -368,6 +392,28 @@ defmodule Loom.Journal do
 
       _ ->
         {:error, %{schema_version: 1, code: :journal_not_enabled}}
+    end
+  end
+
+  # An open circuit breaker answers `retry` (wait here, then ask again within
+  # `wait_ms`) or `yield` (end the attempt; the step resumes and asks again).
+  defp guarded(journal, %{circuit_breaker: _} = request),
+    do: guarded(journal, request, System.monotonic_time(:millisecond) + request.wait_ms)
+
+  defp guarded(journal, request), do: journal.(request)
+
+  defp guarded(journal, request, until) do
+    case journal.(request) do
+      {:ok, %{state: :retry, retry_after_ms: ms}} ->
+        left = until - System.monotonic_time(:millisecond)
+        Process.sleep(min(ms, max(left, 0)))
+        guarded(journal, %{request | wait_ms: max(left - ms, 0)}, until)
+
+      {:ok, %{state: :yield}} ->
+        throw({:loom_journal_yield, request.key})
+
+      reply ->
+        reply
     end
   end
 

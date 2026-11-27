@@ -399,6 +399,110 @@ concurrent acquisitions never exceed a limit, across nodes sharing a PostgreSQL
 store too. A provider can still reject a call (another client may share the
 account): treat its 429 as a definite failure with `retry_after_ms`.
 
+## Circuit breakers
+
+When a model provider or an API goes down, every run that calls it fails, retries
+on its own, and fails again: attempts, budget and the provider's patience are
+spent on a dependency that cannot answer. A circuit breaker watches the
+dependency's failures across every run of the instance. Once they pass a
+threshold it opens, and work that uses it waits instead of failing. After a pause
+one probe goes through; its success closes the breaker and everything resumes.
+
+```elixir
+{Loom,
+ id: "agents",
+ circuit_breakers: %{
+   "openai" => %{failure_threshold: 5, window_ms: 60_000, open_ms: 30_000, max_open_ms: 600_000},
+   "payments" => %{failure_threshold: 3, open_ms: 60_000, when_open: :fail}
+ },
+ ...}
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `failure_threshold` | 5 | Failures (1–1,000) within `window_ms` with no success between them that open the breaker |
+| `window_ms` | 60,000 | How far back failures count (1 s–24 h) |
+| `open_ms` | 30,000 | How long it stays open before a probe (1 s–24 h) |
+| `max_open_ms` | `open_ms` | A failed probe opens it again for twice as long each time, up to this |
+| `probes` | 1 | Attempts (1–16) let through at once while half open |
+| `probe_timeout_ms` | 60,000 | A probe that never reports frees its slot after this |
+| `when_open` | `:wait` | `:fail` fails a step at once with reason `circuit_open` instead of waiting |
+
+At most 64 breakers can be configured.
+
+**On a step.** An operation step names the breaker of the dependency it calls:
+
+```elixir
+Loom.Workflow.operation(d, "charge", "shop.charge", "1", circuit_breaker: "payments")
+```
+
+While the breaker is open the step stays `ready` with no attempt, so it uses no
+attempt, budget or rate-limit units, and is admitted when the breaker half-opens.
+Its projection shows `circuit_open: %{since_unix_ms, circuit_breakers}` and the run
+records one `operation_circuit_open` event. With `when_open: :fail` the step fails
+with reason `circuit_open` instead. Submission rejects a breaker the instance does
+not configure (`unknown_circuit_breaker`).
+
+**On a journaled call.** Agent steps call a provider many times inside one step;
+guard each call:
+
+```js
+const reply = await ctx.step(`model-${turn}`, "billable", () => callModel(messages),
+  { circuitBreaker: "openai" });
+```
+
+`circuitBreaker` (`circuit_breaker=` in Python, `StepOptions.CircuitBreaker` in Go,
+`circuit_breaker:` on `Loom.Journal.step/6`) is checked only by a call about to
+run: a recorded or cached result is returned as usual. While the breaker is open
+the worker waits up to `waitMs` (default 10 s, at most 60 s) and asks again; for a
+longer wait the step pauses like a sleep under `<key>#circuit` without holding the
+worker, and asks again when it resumes. The AI adapters take the same option for
+every model call: `journaledModel(ctx, model, { circuitBreaker: "openai" })` and
+`JournaledModel(ctx, model, circuit_breaker="openai")`. On the wire,
+`journal_begin` carries `circuit_breaker` and `wait_ms`, and replies `retry` with
+`retry_after_ms` or `yield` while the call must wait; with `when_open: :fail` it
+is refused with `circuit_open` (HTTP 409).
+
+**What counts.** A failure is an attempt that failed definitely without
+`retryable: false`, whose code threw (`executor_failed`) or that outlived its step
+timeout; for a guarded call, such an attempt ending while the call was open. A
+completed attempt, or a guarded call committed as completed, is a success.
+Cancellations, lost workers, unresolved effects, attempts never started, capacity
+or budget refusals and failures the code recorded for a call (`StepFailure`, or
+`{:error, _}` in Elixir) count for neither: they say nothing about the
+dependency's health.
+
+**States.** `closed` lets everything through. `open` holds everything until
+`open_ms` has passed. `half_open` lets `probes` attempts through: a probe's success
+closes the breaker and every waiting step is asked again at once; its failure
+opens it again for twice as long (up to `max_open_ms`). With
+`notification: %{types: [:circuit_opened, ...]}`, a breaker opening records a
+`circuit_opened` notification for the run whose failure opened it, with
+`circuit_breaker: %{name, failures, trips, opened_at_unix_ms, retry_at_unix_ms}`;
+`Loom.Alerts` sends it to Slack, PagerDuty, webhooks or email like any other.
+
+**Reading and forcing breakers.** `Loom.circuit_breakers/2` (`GET
+/v1/circuit-breakers`, `client.circuitBreakers()`, `:observe_circuit_breakers`)
+lists each breaker's effective `state`, `automatic_state`, `override`,
+`recent_failures`, `probes_in_flight`, `opened_count` and `config`, and while not
+closed `opened_at_unix_ms` and `retry_at_unix_ms`. During an incident an operator
+can pause a dependency everywhere, or let everything through:
+
+```elixir
+{:ok, _} = Loom.set_circuit_breaker(instance, context, %{command_id: "inc-42",
+  circuit_breaker: "payments", state: :open, reason: "Provider incident INC-42"})
+```
+
+`state` is `:open`, `:closed` or `:auto` (`:manage_circuit_breakers`; HTTP `POST
+/v1/circuit-breakers` with an operator credential). Returning a forced-open
+breaker to `:auto` lets one probe through before it closes. Waiting steps are asked
+again at once. An exact replay returns its receipt (`Loom.circuit_breaker_result/3`,
+`GET /v1/circuit-breakers/commands/:id`) with `previous` and `current`.
+
+Each breaker is one storage row, written under the store's writer lock with the
+attempt outcome that changes it, so every node sharing a PostgreSQL store sees
+one state.
+
 ## Cross-run cache
 
 Agents and pipelines often repeat the same expensive call: the same prompt to a

@@ -329,6 +329,26 @@ func TestRateLimitGrantsYieldsAndSettles(t *testing.T) {
 	}
 }
 
+func TestStepGuardedByACircuitBreaker(t *testing.T) {
+	f, client := setup(t)
+	f.pauses["held"] = map[string]any{"state": "yield"}
+	c := attempt(t, client, "a1")
+	if v, err := Step(c, "model", Billable, func(StepInfo) (int, error) { return 1, nil },
+		StepOptions{CircuitBreaker: "openai"}); err != nil || v != 1 {
+		t.Fatalf("got %v, %v", v, err)
+	}
+	ran := false
+	var y *Yield
+	if _, err := Step(c, "held", Billable, func(StepInfo) (int, error) { ran = true; return 1, nil },
+		StepOptions{CircuitBreaker: "openai"}); !errors.As(err, &y) || ran || c.Yielded() != "held" {
+		t.Fatalf("got %v (ran %v)", err, ran)
+	}
+	body := f.bodies["journal_begin"]
+	if body["circuit_breaker"] != "openai" || body["wait_ms"] == nil {
+		t.Fatalf("sent %v", body)
+	}
+}
+
 func TestStepSendsItsCacheRequest(t *testing.T) {
 	f, client := setup(t)
 	c := attempt(t, client, "a1")

@@ -486,13 +486,14 @@ defmodule Loom.Server.Router do
   end
 
   defp dispatch(%{method: "GET", path_info: ["v1", resource]} = conn, config, p, _)
-       when resource in ["executors", "resources", "telemetry", "rate-limits"] do
+       when resource in ["executors", "resources", "telemetry", "rate-limits", "circuit-breakers"] do
     function =
       %{
         "executors" => :executors,
         "resources" => :resources,
         "telemetry" => :telemetry,
-        "rate-limits" => :rate_limits
+        "rate-limits" => :rate_limits,
+        "circuit-breakers" => :circuit_breakers
       }[resource]
 
     query(conn, :none, fn _ ->
@@ -1003,6 +1004,28 @@ defmodule Loom.Server.Router do
     end
   end
 
+  defp dispatch(%{method: "POST", path_info: ["v1", "circuit-breakers"]} = conn, config, p, body) do
+    case Access.check(p, :set_circuit_breaker) do
+      :ok ->
+        command(conn, body, :set_circuit_breaker, %{}, &Loom.set_circuit_breaker(config.instance, p.context, &1))
+
+      error ->
+        result(conn, error)
+    end
+  end
+
+  defp dispatch(
+         %{method: "GET", path_info: ["v1", "circuit-breakers", "commands", id]} = conn,
+         config,
+         p,
+         _
+       ) do
+    query(conn, :none, fn _ ->
+      with :ok <- Access.check(p, :circuit_breaker_result),
+           do: Loom.circuit_breaker_result(config.instance, p.context, id)
+    end)
+  end
+
   defp dispatch(
          %{method: "GET", path_info: ["v1", "rate-limits", "commands", id]} = conn,
          config,
@@ -1310,6 +1333,7 @@ defmodule Loom.Server.Router do
                :runtime_conflict,
                :schedule_overlap,
                :definition_paused,
+               :circuit_open,
                :flow_limit_reached,
                :flow_queue_full,
                :flow_backlog_full,

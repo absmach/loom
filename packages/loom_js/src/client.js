@@ -177,6 +177,15 @@ export class Client {
   }
 
   /**
+   * The instance's circuit breakers: { circuit_breakers: [{ name, state ("closed",
+   * "open" or "half_open"), automatic_state, override, recent_failures,
+   * probes_in_flight, opened_count, config, opened_at_unix_ms?, retry_at_unix_ms? }] }.
+   */
+  circuitBreakers() {
+    return this.get("/v1/circuit-breakers");
+  }
+
+  /**
    * Run a finished run again from one step: { command_id, step_id, host_run_id?, journal? }.
    * That step and every step after it run again; the others keep their results, and
    * with journal "reuse" (the default) unchanged recorded calls are reused.

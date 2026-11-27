@@ -315,6 +315,14 @@ type StepOptions struct {
 	// within TTL (1 s to 30 days) without running fn, and stores this one: for
 	// ReadOnly and Billable calls, such as model calls with identical prompts.
 	Cache *CacheOptions
+	// CircuitBreaker guards the call with the instance's circuit breaker of this
+	// name: while it is open fn does not run. Step waits in the worker up to Wait
+	// (default 10 s, at most 60 s) for it to let the call through; a longer wait
+	// pauses the step (like Sleep), and it resumes and asks again. An error other
+	// than *StepFailure from fn counts as a failure of the dependency.
+	CircuitBreaker string
+	// Wait bounds the in-worker wait for an open CircuitBreaker; nil means 10 s.
+	Wait *time.Duration
 }
 
 // CacheOptions name a cross-run cache; Name defaults to the operation's.
@@ -340,7 +348,13 @@ func Step[T any](c *Context, key string, effect Effect, fn func(StepInfo) (T, er
 		}
 		fields["cache"] = cache
 	}
-	r, err := c.begin(fields)
+	var r *reply
+	var err error
+	if o.CircuitBreaker != "" {
+		r, err = c.guarded(fields, o.CircuitBreaker, o.Wait)
+	} else {
+		r, err = c.begin(fields)
+	}
 	if err != nil {
 		return zero, err
 	}
@@ -438,6 +452,32 @@ type RateLimitGrant struct {
 // this worker (like Sleep, returning a *Yield), and the step resumes and asks
 // again once they will have refilled. Later attempts get the recorded grant back
 // without taking units again, so journal the guarded call after it.
+// guarded begins a call held by an open circuit breaker: the reply "retry" waits
+// here and asks again within wait; "yield" ends the attempt.
+func (c *Context) guarded(fields map[string]any, breaker string, waitFor *time.Duration) (*reply, error) {
+	wait := 10 * time.Second
+	if waitFor != nil {
+		wait = *waitFor
+	}
+	until := time.Now().Add(wait)
+	for {
+		left := min(time.Until(until), time.Minute)
+		ask := map[string]any{"circuit_breaker": breaker, "wait_ms": max(int64(0), left.Milliseconds())}
+		for k, v := range fields {
+			ask[k] = v
+		}
+		r, err := c.pause(ask)
+		if err != nil || r.State != "retry" {
+			return r, err
+		}
+		select {
+		case <-time.After(time.Duration(r.RetryAfterMs) * time.Millisecond):
+		case <-c.ctx.Done():
+			return nil, c.ctx.Err()
+		}
+	}
+}
+
 func (c *Context) RateLimit(key, limiter string, opts RateLimitOptions) (RateLimitGrant, error) {
 	units := opts.Units
 	if units == 0 {

@@ -341,6 +341,26 @@ test("rateLimit waits in the worker for a short retry, yields for a long one and
   assert.deepEqual(settle.calls[0][1], { ...IDENTITY, key: "tokens:settle", kind: "rate_limit_settle", acquired_key: "tokens", units: 1 });
 });
 
+test("a step guarded by a circuit breaker waits for a short retry and yields for a long one", async () => {
+  const client = new FakeClient([
+    { state: "retry", retry_after_ms: 5 },
+    { state: "new", idempotency_key: "k" },
+    {},
+    { state: "yield" },
+  ]);
+  const ctx = new Context(client, IDENTITY, {});
+  let ran = 0;
+  const call = () => { ran += 1; return { answer: 42 }; };
+  assert.deepEqual(await ctx.step("model", "billable", call, { input: { p: 1 }, circuitBreaker: "openai", waitMs: 1000 }), { answer: 42 });
+  const [first, second, commit] = client.calls.map(([, body]) => body);
+  assert.equal(first.circuit_breaker, "openai");
+  assert.ok(first.wait_ms <= 1000 && second.wait_ms <= first.wait_ms);
+  assert.equal(commit.outcome, "completed");
+  await assert.rejects(ctx.step("other", "billable", call, { circuitBreaker: "openai", waitMs: 0 }), isYield);
+  assert.equal(ctx.yielded, "other");
+  assert.equal(ran, 1);
+});
+
 test("receive returns a queued message, null when none, and yields to wait", async () => {
   const message = { message_id: "a", sequence: 1, value: "hi", sent_at_unix_ms: 5 };
   const client = new FakeClient([{ state: "completed", result: message }, { state: "completed", result: null }, { state: "yield" }]);

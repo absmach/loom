@@ -50,9 +50,11 @@ idle(Instance) ->
     end.
 
 %% A run waiting on time alone: some step sleeps, backs off or waits for its rate
-%% limits to refill, and none is ready, running or waiting on anything else.
+%% limits to refill or a circuit breaker to reopen, and none is ready, running or
+%% waiting on anything else.
 timed(P, Tasks) ->
-    Throttled = maps:get(rate_waits, loom_workflow:metadata(P), #{}),
+    W = loom_workflow:metadata(P),
+    Throttled = maps:merge(maps:get(rate_waits, W, #{}), maps:get(circuit_waits, W, #{})),
     Statuses = [case T#task.status =:= ready andalso maps:is_key(T#task.id, Throttled) of
         true -> rate_waiting;
         false -> T#task.status

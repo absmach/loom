@@ -160,7 +160,8 @@ class Context:
 
     def step(self, key: str, effect: str, fn: Callable[..., Any], input: Any = None,
              reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]] = None,
-             cache: Optional[Dict[str, Any]] = None) -> Any:
+             cache: Optional[Dict[str, Any]] = None, circuit_breaker: Optional[str] = None,
+             wait_ms: int = 10_000) -> Any:
         """Run ``fn`` once for this step, or return its recorded result.
 
         ``fn`` returns the JSON result; a one-argument ``fn`` receives the entry's
@@ -179,8 +180,15 @@ class Context:
         run in the same scope recorded for the same input within ``ms`` without running
         ``fn``, and stores this one for later runs: for ``read_only`` and ``billable``
         calls, such as model calls with identical prompts.
+
+        ``circuit_breaker=name`` guards the call with the instance's circuit breaker:
+        while it is open ``fn`` does not run. This waits in the worker up to
+        ``wait_ms`` (default 10,000, at most 60,000) for it to let the call through; a
+        longer wait pauses the step without holding this worker (like ``sleep``), and
+        it resumes and asks again. An exception raised by ``fn`` counts as a failure
+        of the dependency; a ``StepFailure`` is the code's own decision and does not.
         """
-        state, value = self._open(key, effect, input, reconcile, cache)
+        state, value = self._open(key, effect, input, reconcile, cache, circuit_breaker, wait_ms)
         if state == "done":
             return value
         try:
@@ -195,11 +203,13 @@ class Context:
 
     async def step_async(self, key: str, effect: str, fn: Callable[..., Any], input: Any = None,
                          reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]] = None,
-                         cache: Optional[Dict[str, Any]] = None) -> Any:
+                         cache: Optional[Dict[str, Any]] = None, circuit_breaker: Optional[str] = None,
+                         wait_ms: int = 10_000) -> Any:
         """``step`` for async code: ``fn`` is an async function (no argument, or the
         idempotency key). The journal requests run in a thread, so the event loop
         keeps running; use it from agent frameworks built on asyncio."""
-        state, value = await asyncio.to_thread(self._open, key, effect, input, reconcile, cache)
+        state, value = await asyncio.to_thread(self._open, key, effect, input, reconcile, cache,
+                                               circuit_breaker, wait_ms)
         if state == "done":
             return value
         try:
@@ -212,7 +222,8 @@ class Context:
 
     def _open(self, key: str, effect: str, input: Any,
               reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]],
-              cache: Optional[Dict[str, Any]] = None) -> Tuple[str, Any]:
+              cache: Optional[Dict[str, Any]] = None, circuit_breaker: Optional[str] = None,
+              wait_ms: int = 10_000) -> Tuple[str, Any]:
         """Begin an entry: ``("done", result)`` when it is recorded or a reconcile check
         settled it, else ``("run", idempotency_key)``."""
         if effect not in EFFECTS:
@@ -222,7 +233,7 @@ class Context:
         fields: Dict[str, Any] = {"key": key, "effect": effect, "input": input}
         if cache:
             fields["cache"] = dict(cache)
-        reply = self._begin(fields)
+        reply = self._guarded(fields, circuit_breaker, wait_ms) if circuit_breaker else self._begin(fields)
         state = reply["state"]
         if state == "completed":
             return "done", reply.get("result")
@@ -401,6 +412,18 @@ class Context:
     def join(self, key: str, spawn_keys: List[str]) -> Dict[str, Any]:
         """Wait for spawned children; returns ``{spawn_key: {"status", "workflow_id", "output"}}``."""
         return self._pause({"key": key, "kind": "join", "keys": list(spawn_keys)}).get("result")
+
+    def _guarded(self, fields: Dict[str, Any], breaker: str, wait_ms: int) -> Dict[str, Any]:
+        """An open circuit breaker answers ``retry`` (wait here, then ask again within
+        ``wait_ms``) or ``yield`` (end the attempt; the step resumes and asks again)."""
+        until = time.monotonic() + wait_ms / 1000
+        while True:
+            wait = max(0, min(60_000, int((until - time.monotonic()) * 1000)))
+            reply = self._pause({**fields, "circuit_breaker": breaker, "wait_ms": wait})
+            if reply["state"] != "retry":
+                return reply
+            if self.cancelled.wait(reply["retry_after_ms"] / 1000):
+                raise LoomError(0, "cancelled")
 
     def _pause(self, fields: Dict[str, Any]) -> Dict[str, Any]:
         reply = self._begin(fields)

@@ -29,7 +29,7 @@
 -module(loom_rate_limit).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([valid/1, check_definition/2, admit/4, acquire/4, settle/5, list/2,
-    step_requests/3, set/3, result/3, waiting/2, take_units/4]).
+    step_requests/3, set/3, result/3, waiting/2, take_units/4, changed/1]).
 
 -define(MAX_LIMITERS, 64).
 -define(MAX_LIMIT, 1000000000).
@@ -332,6 +332,9 @@ waiting(InstanceId, Join) ->
         _ when Join -> pg:join(loom_remote_wake, {rate_wait, InstanceId}, self());
         _ -> pg:leave(loom_remote_wake, {rate_wait, InstanceId}, self()), ok
     end.
+
+%% Ask every waiting step again (a limiter or circuit breaker changed).
+changed(InstanceId) -> wake(InstanceId).
 
 wake(InstanceId) ->
     case whereis(loom_remote_wake) of

@@ -27,6 +27,9 @@ step_descriptor(operation) -> object(#{id => id, kind => {enum, [operation]},
     %% from the instance limiter's bucket for `key` (a path into the run input).
     rate_limits => {optional, {list, object(#{limiter => id, key => {optional, {list, {text, 256}, 0, 16}},
         units => {optional, {integer, 1, 1000000000}}}), 1, 8}},
+    %% Circuit breaker (loom_circuit_breaker): while the instance's breaker of this
+    %% name is open, attempts wait at dispatch (or fail, `when_open => fail`).
+    circuit_breaker => {optional, id},
     %% Cross-run cache (loom_step_cache): reuse a recent result for the same input,
     %% or the values at `key` paths in it, for `ttl_ms`. read_only/billable only.
     cache => {optional, object(#{ttl_ms => {integer, 1000, 2592000000},
@@ -133,7 +136,7 @@ validate(Type, Value) ->
                 Ids = [maps:get(workflow_id, T) || T <- Targets],
                 require(length(Ids) =:= length(lists:usort(Ids)), [targets], duplicate_workflow),
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
-            Capacity when Capacity =:= set_capacity; Capacity =:= set_outstanding_capacity; Capacity =:= set_budget; Capacity =:= set_definition_pause; Capacity =:= set_worker_build; Capacity =:= set_rate_limit -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
+            Capacity when Capacity =:= set_capacity; Capacity =:= set_outstanding_capacity; Capacity =:= set_budget; Capacity =:= set_definition_pause; Capacity =:= set_worker_build; Capacity =:= set_rate_limit; Capacity =:= set_circuit_breaker -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             create_event_trigger ->
                 topology(maps:get(definition, Value)),
                 conditions_valid(maps:get(filter, Value, []), [filter]),
@@ -390,6 +393,10 @@ schema(set_rate_limit) -> object(#{schema_version => version, command_id => id,
     partition => {optional, {enum, [instance, tenant]}}, max_keys => {optional, {integer, 1, 4096}},
     remove => {optional, {enum, [true, false]}}});
 schema(rate_limit_result) -> object(#{schema_version => version, command_id => id});
+%% Force one circuit breaker open or closed, or return it to automatic (loom_circuit_breaker).
+schema(set_circuit_breaker) -> object(#{schema_version => version, command_id => id,
+    circuit_breaker => id, state => {enum, [open, closed, auto]}, reason => {text, 4096}});
+schema(circuit_breaker_result) -> object(#{schema_version => version, command_id => id});
 %% A query answered by the code of a running step (loom_run_query).
 schema(run_query) -> object(#{schema_version => version, workflow_id => id, name => id,
     args => {optional, json}, timeout_ms => {optional, {integer, 100, 30000}}});

@@ -101,8 +101,9 @@ begin_record(Options, Envelope, #{key := Key, kind := rate_limit_settle, acquire
             end)
     end;
 begin_record(Options, Envelope, #{key := Key} = Request) ->
-    case {valid_key(Key), normalize(Request)} of
-        {true, {ok, Kind, Effect, Input, Pause}} ->
+    Breaker = maps:get(circuit_breaker, Request, none), Wait = maps:get(wait_ms, Request, 0),
+    case {valid_key(Key), normalize(Request), guard(Breaker, Wait)} of
+        {true, {ok, Kind, Effect, Input, Pause}, true} when Breaker =:= none; Kind =:= call ->
             case digest(Input) of
                 {ok, Digest} ->
                     %% The deterministic child identity makes a repeated
@@ -111,15 +112,18 @@ begin_record(Options, Envelope, #{key := Key} = Request) ->
                     loom_store:transaction(Store, fun() ->
                         case current(Store, Options, Envelope) of
                             {ok, E} ->
-                                Reply = begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause},
-                                    recovery(Options, Envelope)),
+                                Spec = {Kind, Effect, Digest, Pause}, Policy = recovery(Options, Envelope),
+                                Reply = case Breaker of
+                                    none -> begin_current(Store, Envelope, E, Key, Spec, Policy);
+                                    _ -> guarded(Options, Store, Envelope, E, Key, Spec, Policy, Breaker, Wait)
+                                end,
                                 idempotency(Reply, Kind, Envelope, Key);
                             Error -> Error
                         end
                     end);
                 Error -> Error
             end;
-        {true, {error, Code}} -> err(Code);
+        {true, {error, Code}, _} -> err(Code);
         _ -> err(invalid_request)
     end;
 begin_record(_, _, _) -> err(invalid_request).
@@ -293,6 +297,60 @@ begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
         {ok, #journal_entry{data = D = #{effect := Effect, input_digest := Digest}}} when map_get(kind, D) =:= Kind ->
             resolve(Store, Id, D, Attempt, E#execution.attempt, Policy);
         {ok, _} -> err(journal_divergence)
+    end.
+
+guard(none, _) -> true;
+guard(Name, Wait) -> valid_key(Name) andalso is_integer(Wait) andalso Wait >= 0 andalso Wait =< 60000.
+
+%% A call guarded by a circuit breaker (loom_circuit_breaker): only a call about
+%% to run asks the breaker; a recorded or cached result is returned as usual.
+%% While the breaker is open the entry is left as it was and the reply is
+%% `retry` with `retry_after_ms` when that is within the caller's `wait_ms` (it
+%% waits and asks again), else the step pauses like a sleep under `<key>#circuit`
+%% and asks again when it resumes. With `when_open => fail` the call is refused
+%% with `circuit_open`.
+guarded(Options, Store, Envelope, E, Key, Spec, Policy, Breaker, Wait) ->
+    Id = id(Envelope, Key),
+    Before = loom_store:get(Store, journal_entries, Id),
+    case begin_current(Store, Envelope, E, Key, Spec, Policy) of
+        {ok, #{state := new}} = Reply ->
+            #{workflow_id := W, task_id := T} = Envelope,
+            case loom_circuit_breaker:acquire(Options, Store, Breaker, {W, T, Key}) of
+                ok ->
+                    {ok, #journal_entry{data = D}} = loom_store:get(Store, journal_entries, Id),
+                    put(Store, Id, D#{circuit_breaker => Breaker}),
+                    Reply;
+                Refused ->
+                    case Before of
+                        {error, not_found} -> ok = loom_store:delete(Store, journal_entries, Id);
+                        {ok, Previous} -> ok = loom_store:put(Store, journal_entries, Previous)
+                    end,
+                    case Refused of
+                        {wait, Ms} when Ms =< Wait -> {ok, #{state => retry, retry_after_ms => Ms}};
+                        {wait, Ms} -> circuit_pause(Store, Envelope, E, Key, Breaker, Ms);
+                        {fail, _} -> err(circuit_open);
+                        {error, Code} -> err(Code)
+                    end
+            end;
+        Reply -> Reply
+    end.
+
+circuit_pause(Store, Envelope, E, Key, Breaker, Ms) ->
+    PauseKey = <<Key/binary, "#circuit">>, Id = id(Envelope, PauseKey), Now = loom_clock:now_ms(),
+    Fits = case loom_store:get(Store, journal_entries, Id) of
+        {ok, _} -> true;
+        _ -> length(entries(Store, Envelope)) < ?MAX_ENTRIES
+    end,
+    case {Fits, yields(Store, Envelope) < ?MAX_YIELDS} of
+        {false, _} -> err(journal_limit_reached);
+        {_, false} -> err(journal_yield_limit);
+        _ ->
+            {ok, Digest} = digest(#{<<"circuit_breaker">> => Breaker}),
+            Base = #{version => 1, key => PauseKey, kind => circuit, effect => read_only, input_digest => Digest,
+                attempt_id => E#execution.id, generation => E#execution.attempt, began_at_unix_ms => Now,
+                finished_at_unix_ms => null, result => null, receipt_ref => null, reused_count => 0,
+                circuit_breaker => Breaker},
+            wait_entry(Store, Envelope, Id, Base, #{duration_ms => Ms}, Now)
     end.
 
 %% A copy from the run this one was rewound from (loom_rewind) that this run has
@@ -607,18 +665,20 @@ commit(Options, Envelope, #{key := Key, outcome := Outcome} = Request)
     case {valid_key(Key), bounded(Result), Receipt =:= null orelse valid_key(Receipt)} of
         {true, {ok, Size}, true} ->
             Store = loom_services:store(Options),
-            loom_store:transaction(Store, fun() ->
+            Reply = loom_store:transaction(Store, fun() ->
                 case current(Store, Options, Envelope) of
-                    {ok, E} -> commit_current(Store, Envelope, E, Key, Outcome, Result, Receipt, Size);
+                    {ok, E} -> commit_current(Options, Store, Envelope, E, Key, Outcome, Result, Receipt, Size);
                     Error -> Error
                 end
-            end);
+            end),
+            loom_circuit_breaker:flush(),
+            Reply;
         {_, {error, _} = Error, _} -> Error;
         _ -> err(invalid_request)
     end;
 commit(_, _, _) -> err(invalid_request).
 
-commit_current(Store, Envelope, E, Key, Outcome, Result, Receipt, Size) ->
+commit_current(Options, Store, Envelope, E, Key, Outcome, Result, Receipt, Size) ->
     Id = id(Envelope, Key), Attempt = E#execution.id,
     case loom_store:get(Store, journal_entries, Id) of
         %% Only an effect handed to this attempt as unknown can be recorded uncertain.
@@ -634,6 +694,12 @@ commit_current(Store, Envelope, E, Key, Outcome, Result, Receipt, Size) ->
                         {completed, #{cache := #{namespace := Namespace, ttl_ms := Ttl}, input_digest := Digest}} ->
                             loom_step_cache:store(Store, maps:get(scope, Envelope), Namespace, Digest, Result, Ttl,
                                 #{workflow_id => maps:get(workflow_id, Envelope), task_id => maps:get(task_id, Envelope), key => Key});
+                        _ -> ok
+                    end,
+                    case D of
+                        #{circuit_breaker := Breaker} ->
+                            #{workflow_id := W, task_id := T} = Envelope,
+                            loom_circuit_breaker:called(Options, Store, Breaker, {call, W, T, Key}, Outcome);
                         _ -> ok
                     end,
                     {ok, #{state => Outcome}};
@@ -683,7 +749,8 @@ list(_, _, _) -> err(invalid_request).
 projection(#journal_entry{data = D}) ->
     maps:with([key, kind, effect, status, attempt_id, generation, began_at_unix_ms,
         finished_at_unix_ms, result, receipt_ref, reused_count, deadline_unix_ms, signal_name, wait_outcome,
-        response, responded_at_unix_ms, rewound_from, limiter, limit_key, units, granted, settled_units, cached_from], D).
+        response, responded_at_unix_ms, rewound_from, limiter, limit_key, units, granted, settled_units, cached_from,
+        circuit_breaker], D).
 
 %% The attempt must be the step's live running attempt under an active run.
 current(Store, Options, #{workflow_id := W, task_id := T, attempt_id := A, generation := G} = Envelope) ->

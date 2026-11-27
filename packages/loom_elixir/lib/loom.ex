@@ -616,6 +616,39 @@ defmodule Loom do
         :loom_rate_limit.result(instance, context, %{schema_version: 1, command_id: command_id})
       end)
 
+  @doc """
+  Read the instance's circuit breakers (`circuit_breakers:` instance option): for
+  each `name`, the effective `state` (`:closed`, `:open` or `:half_open`), the
+  `automatic_state` and `override` (`:auto`, `:open` or `:closed`),
+  `recent_failures`, `probes_in_flight`, `opened_count`, `config`, and while not
+  closed `opened_at_unix_ms` and `retry_at_unix_ms`. Requires
+  `:observe_circuit_breakers`.
+  """
+  @spec circuit_breakers(instance(), context()) :: result()
+  def circuit_breakers(instance, context),
+    do: call(fn -> :loom_circuit_breaker.list(instance, context) end)
+
+  @doc """
+  Force one circuit breaker `:open` (every step and call that uses it waits: the
+  dependency is paused everywhere) or `:closed` (everything goes through whatever
+  fails), or return it to `:auto`, with `:manage_circuit_breakers` authority. The
+  command has `command_id`, `circuit_breaker`, `state` and a nonblank `reason`.
+  Returning a forced-open breaker to `:auto` lets one probe through before it
+  closes. Waiting steps are asked again at once. An exact replay returns the
+  original receipt (`previous`, `current`).
+  """
+  @spec set_circuit_breaker(instance(), context(), map()) :: result()
+  def set_circuit_breaker(instance, context, command),
+    do: call(fn -> :loom_circuit_breaker.set(instance, context, Map.put_new(command, :schema_version, 1)) end)
+
+  @doc "The creating actor's receipt for one `set_circuit_breaker/3` command (`:observe_circuit_breakers`)."
+  @spec circuit_breaker_result(instance(), context(), binary()) :: result()
+  def circuit_breaker_result(instance, context, command_id),
+    do:
+      call(fn ->
+        :loom_circuit_breaker.result(instance, context, %{schema_version: 1, command_id: command_id})
+      end)
+
   @doc "Correct a verified usage total with host-authorized evidence, retaining the original receipt."
   @spec correct_usage(instance(), context(), map()) :: result()
   def correct_usage(instance, context, command),

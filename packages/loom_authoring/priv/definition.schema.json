@@ -354,6 +354,12 @@
                     ],
                     "type": "object"
                   },
+                  "circuit_breaker": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string",
+                    "x-max-utf8-bytes": 256
+                  },
                   "dependencies": {
                     "items": {
                       "maxLength": 256,
@@ -2009,6 +2015,12 @@
                   "ttl_ms"
                 ],
                 "type": "object"
+              },
+              "circuit_breaker": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string",
+                "x-max-utf8-bytes": 256
               },
               "dependencies": {
                 "items": {

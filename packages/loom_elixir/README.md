@@ -1295,6 +1295,31 @@ never takes units twice. `Loom.rate_limits(instance, context)` reads every limit
 and its busiest buckets, and `Loom.set_rate_limit/3` changes, adds or removes one
 at runtime. See [shared rate limits](../../docs/execution-primitives.md#shared-rate-limits).
 
+## Circuit breakers
+
+A circuit breaker stops every run from hammering a dependency that keeps failing:
+
+```elixir
+{Loom, id: "agents", circuit_breakers: %{
+  "llm" => %{failure_threshold: 5, window_ms: 60_000, open_ms: 30_000, max_open_ms: 600_000}
+}, ...}
+
+Loom.Workflow.operation(d, "draft", "llm.draft", "1", circuit_breaker: "llm")
+
+# Inside a journaled operation, guard each call:
+{:ok, reply} = Loom.Journal.step(options, "model-1", :billable, :null,
+  fn -> {:ok, MyLLM.call(prompt)} end, circuit_breaker: "llm")
+```
+
+After `failure_threshold` failures within `window_ms` the breaker opens: steps
+wait at dispatch (projection `circuit_open`) and guarded calls wait or pause the
+step, spending no attempts or budget, until `open_ms` has passed. Then one probe
+goes through; its success closes the breaker, its failure opens it again for twice
+as long, up to `max_open_ms`. `Loom.circuit_breakers/2` reads them,
+`Loom.set_circuit_breaker/3` forces one open (pausing that dependency everywhere),
+closed or back to auto, and the `:circuit_opened` notification type reports an
+opening. See [circuit breakers](../../docs/execution-primitives.md#circuit-breakers).
+
 ## Service calls across teams
 
 `Loom.Workflow.service/4` adds a step that runs a workflow another team exposes

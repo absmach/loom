@@ -105,6 +105,12 @@ defmodule Loom.Server.Command do
           {:max_keys, :optional},
           {:remove, :optional}
         ],
+    set_circuit_breaker: [
+      :command_id,
+      :circuit_breaker,
+      {:state, {:enum, [:open, :closed, :auto]}},
+      :reason
+    ],
     trigger_schedule: @revision ++ [:reason],
     backfill_schedule: @revision ++ [:start_at_unix_ms, :end_before_unix_ms, :reason]
   }

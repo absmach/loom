@@ -53,7 +53,7 @@ defmodule Loom.Alerts do
   @behaviour Loom.Notifier
   require Logger
 
-  @types ~w(run_failed run_suspended run_completed run_cancelled run_rejected approval_needed budget_blocked run_stalled)a
+  @types ~w(run_failed run_suspended run_completed run_cancelled run_rejected approval_needed budget_blocked run_stalled circuit_opened)a
   @pagerduty "https://events.pagerduty.com/v2/enqueue"
 
   @doc """
@@ -243,6 +243,7 @@ defmodule Loom.Alerts do
       :approval_needed -> "Approval needed: #{run}"
       :budget_blocked -> "Budget blocked: #{run}"
       :run_stalled -> "Run stalled, #{stall_text(p)}: #{run}"
+      :circuit_opened -> "Circuit breaker #{circuit_name(p)} opened after failures of #{run}"
     end
   end
 
@@ -257,6 +258,9 @@ defmodule Loom.Alerts do
   end
 
   defp stall_text(_), do: "no progress"
+
+  defp circuit_name(%{circuit_breaker: %{name: name}}), do: name
+  defp circuit_name(_), do: "(unknown)"
 
   defp duration(ms) when ms >= 86_400_000,
     do: "#{div(ms, 86_400_000)}d #{div(rem(ms, 86_400_000), 3_600_000)}h"
