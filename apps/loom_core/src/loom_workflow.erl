@@ -346,7 +346,8 @@ snapshot(Project, Options) ->
 expires_at(Project) ->
     W = metadata(Project),
     case maps:find(ttl_ms, maps:get(submission, W)) of
-        {ok, Ttl} -> maps:get(created_at, W) + Ttl;
+        %% A delayed run's TTL counts from its start time.
+        {ok, Ttl} -> max(maps:get(created_at, W), maps:get(start_at_unix_ms, W, 0)) + Ttl;
         error -> null
     end.
 
@@ -366,6 +367,8 @@ summary(Project) ->
         tags => maps:get(tags, maps:get(submission, W), []),
         worker_build => maps:get(worker_build, W, null),
         expires_at_unix_ms => expires_at(Project),
+        %% A delayed submission's start time (loom_delay), or null.
+        start_at_unix_ms => maps:get(start_at_unix_ms, W, null),
         %% When the command ID stops deduplicating (`idempotency_window_ms`), or null.
         idempotency_expires_at_unix_ms => case maps:find(idempotency_window_ms, maps:get(submission, W)) of
             {ok, Window} -> maps:get(created_at, W) + Window;

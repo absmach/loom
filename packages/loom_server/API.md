@@ -149,6 +149,17 @@ run and a different body is 409 `idempotency_conflict`; after it, the same
 without a window). A windowed `command_id` and the same one without a window are
 separate identities.
 
+### Delayed start
+
+A submission with `start_at_unix_ms` (a UTC instant) or `delay_ms` (1 ms to one
+year from submission; not both, 422 otherwise) is stored `held` and starts
+nothing until then; runs report `start_at_unix_ms` (null without one). At that
+time it is admitted as if submitted then: a paused definition holds it, flow
+control queues it by its key, otherwise it starts, its deadline counted from that
+start. `ttl_ms` counts from the start time. Cancel works while it waits, and a
+start time already past starts it at once. List waiting runs with `status=held`.
+For a recurring or calendar start, use a schedule instead.
+
 ### Run TTL
 
 A submission may carry `ttl_ms` (1,000 ms to 30 days). If the run is still held,

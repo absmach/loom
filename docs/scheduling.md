@@ -1,5 +1,9 @@
 # Timezone scheduling
 
+To start one run later, submit it with `start_at_unix_ms` or `delay_ms` instead
+([delayed start](../packages/loom_server/API.md#delayed-start)); schedules are for
+recurring and calendar-based runs.
+
 Create recurring workflows with fixed UTC intervals or numeric five-field cron
 expressions evaluated in an IANA timezone, or a one-off run at an absolute UTC
 instant (`once: true`, `Loom.Schedule.once/6`). All use the existing schedule

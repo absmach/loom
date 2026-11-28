@@ -442,6 +442,14 @@ defmodule Loom do
   or another command, for example a per-user key that should run at most once an
   hour. The run reports `idempotency_expires_at_unix_ms`. A windowed command ID
   and the same command ID without a window are separate identities.
+
+  `start_at_unix_ms` (an instant) or `delay_ms` (from submission, at most a year;
+  not both) starts the run later: until then it is `held` and runs nothing, and
+  it reports `start_at_unix_ms`. At that time it goes through admission as if
+  submitted then: a paused definition holds it, flow control queues it by its
+  key, otherwise it starts, with its deadline counted from that start. A `ttl_ms`
+  counts from the start time. It can be cancelled while it waits, survives
+  restarts, and a start time already past starts it now.
   """
   @spec submit(instance(), context(), map()) :: result()
   def submit(instance, context, command),

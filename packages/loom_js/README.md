@@ -37,7 +37,7 @@ await loom.signal(workflow_id, { command_id: "approve-42", expected_revision: ru
 
 | Method | Route |
 | --- | --- |
-| `submit(body)` | `POST /v1/runs`; `idempotency_window_ms` makes `command_id` deduplicate only for that long ([idempotency window](../loom_server/API.md#idempotency-window)) |
+| `submit(body)` | `POST /v1/runs`; `idempotency_window_ms` makes `command_id` deduplicate only for that long ([idempotency window](../loom_server/API.md#idempotency-window)); `start_at_unix_ms` or `delay_ms` [starts it later](../loom_server/API.md#delayed-start) |
 | `submitMany(runs)` | `POST /v1/runs/bulk` |
 | `getRun(id)`, `listRuns(query)` | `GET /v1/runs/{id}`, `GET /v1/runs`; `query.where` takes [search conditions](../../docs/execution-primitives.md#searching-runs-by-metadata-and-input) on metadata and input |
 | `signal(id, body)`, `cancel(id, body)` | `POST /v1/runs/{id}/signals`, `/cancel` |

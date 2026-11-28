@@ -122,10 +122,12 @@ admit(Instance, Options, Context, Command) ->
         {ok, _} ->
             case authorize_unpaused(Options, Context, Command) of
                 Decision when Decision =:= ok; Decision =:= hold ->
-                    start_with(Options, Context, Command, held(Decision, Options, Context, Command,
+                    %% A delayed start holds the run first; its admission happens then.
+                    start_with(Options, Context, Command, loom_delay:wrap(Options, Command,
+                        held(Decision, Options, Context, Command,
                         loom_flow:wrap(Options, Context, Command, fun(Project) ->
                             loom_instance:start_project(Instance, Project, loom_workflow:tasks(Project))
-                        end)));
+                        end))));
                 Error -> Error
             end;
         Error -> Error
@@ -453,9 +455,10 @@ authorize_unpaused(Options, Context, Command) ->
         Error -> Error
     end.
 
-%% A run is held either by a definition pause or by flow control.
+%% A run is held by a delayed start, a definition pause or flow control.
 cancel_held(Prepared, Options, Audit) ->
     case maps:get(hold, loom_workflow:metadata(Prepared)) of
+        #{kind := delay} -> loom_delay:cancel_held(Prepared, Options, Audit);
         #{kind := flow} -> loom_flow:cancel_held(Prepared, Options, Audit);
         _ -> loom_definition_pause:cancel_held(Prepared, Options, Audit)
     end.

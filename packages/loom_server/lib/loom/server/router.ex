@@ -1246,7 +1246,9 @@ defmodule Loom.Server.Router do
              "priority",
              "tags",
              "ttl_ms",
-             "idempotency_window_ms"
+             "idempotency_window_ms",
+             "start_at_unix_ms",
+             "delay_ms"
            ]),
          key = {body["workflow"], body["version"]},
          true <- key in p.workflows,
@@ -1257,14 +1259,15 @@ defmodule Loom.Server.Router do
          {:ok, priority} <- priority(body),
          {:ok, tags} <- tags(body),
          {:ok, ttl} <- ttl(body),
-         {:ok, window} <- window(body) do
+         {:ok, window} <- window(body),
+         {:ok, delay} <- delay(body) do
       command =
         Loom.Workflow.submission(
           definition,
           body["command_id"],
           body["host_run_id"],
           input,
-          priority ++ tags ++ ttl ++ window
+          priority ++ tags ++ ttl ++ window ++ delay
         )
 
       command = if session, do: Map.put(command, :session, session), else: command
@@ -1304,6 +1307,18 @@ defmodule Loom.Server.Router do
 
   defp window(%{"idempotency_window_ms" => _}), do: {:error, :invalid_request}
   defp window(_), do: {:ok, []}
+
+  # A later start; the engine checks bounds and that only one is given.
+  defp delay(body) do
+    Enum.reduce_while([start_at_unix_ms: "start_at_unix_ms", delay_ms: "delay_ms"], {:ok, []}, fn
+      {key, name}, {:ok, acc} ->
+        case Map.fetch(body, name) do
+          {:ok, ms} when is_integer(ms) -> {:cont, {:ok, [{key, ms} | acc]}}
+          {:ok, _} -> {:halt, {:error, :invalid_request}}
+          :error -> {:cont, {:ok, acc}}
+        end
+    end)
+  end
 
   defp session(%{"session" => value}), do: Command.object(value, [:namespace, :id])
   defp session(_), do: {:ok, nil}

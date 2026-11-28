@@ -43,6 +43,7 @@ flush(Message) ->
 handle_info(retry_schedules, {Registry, Options} = State) ->
     case loom_recovery:check(Options,execute) of
         ok -> loom_retry_schedule:run_due(Registry, Options),loom_schedule:run_due(Registry, Options),
+            loom_delay:release_due(Registry, Options),
             loom_definition_pause:release_due(Registry, Options),
             loom_event_batch:flush_due(Registry, Options),
             flow(Registry, Options);

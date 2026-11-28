@@ -269,7 +269,8 @@ defmodule Loom.Workflow do
   a definition pause that long after submission. `idempotency_window_ms:` (1 s to
   365 days) makes the command ID deduplicate only that long after its run was
   created: within the window the same command returns that run, and afterwards it
-  starts a new one (see `Loom.submit/3`).
+  starts a new one (see `Loom.submit/3`). `start_at_unix_ms:` or `delay_ms:` (at
+  most a year, not both) stores the run `held` until then; see `Loom.submit/3`.
   """
   def submission(workflow, command_id, host_run_id, input, options \\ []) do
     %{
@@ -280,7 +281,16 @@ defmodule Loom.Workflow do
       input: input
     }
     |> Map.merge(
-      Map.new(Keyword.take(options, [:priority, :tags, :ttl_ms, :idempotency_window_ms]))
+      Map.new(
+        Keyword.take(options, [
+          :priority,
+          :tags,
+          :ttl_ms,
+          :idempotency_window_ms,
+          :start_at_unix_ms,
+          :delay_ms
+        ])
+      )
     )
   end
 

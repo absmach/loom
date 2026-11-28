@@ -25,7 +25,7 @@
 
 -export([budget_totals/2, held_count/1, correction_receipt_used/2, fold_costs/3]).
 
--export([due_retries/3, reconciliation_page/3, pending_notifications/2, journal_entries/3,
+-export([due_retries/3, due_runs/4, reconciliation_page/3, pending_notifications/2, journal_entries/3,
     stream_page/4, stream_stats/2]).
 
 -export([workflow_attempt_timings/3]).
@@ -54,9 +54,14 @@ workflow_scope_matches(H, Scope, Ids) ->
 
 %% Discovery only. Finish the read before command authorization/dispatch or
 %% recovery mutations; candidates are revalidated by the normal command paths.
+%% Runs due by now in due order: scheduled retries (any status but held) and,
+%% with `due_runs(H, held, ...)`, delayed starts. One kind never starves the other.
 due_retries({loom_store_pg, _} = H, Now, Limit) -> loom_store_pg:due_retries(H, Now, Limit);
-due_retries(H, Now, Limit) when is_integer(Now), is_integer(Limit), Limit > 0, Limit =< 1000 ->
-    Ordered = lists:sort([{At, P#project.id, P} || P <- list(H, projects),
+due_retries(H, Now, Limit) -> due(H, fun(S) -> S =/= held end, Now, Limit).
+due_runs({loom_store_pg, _} = H, Status, Now, Limit) -> loom_store_pg:due_runs(H, Status, Now, Limit);
+due_runs(H, Status, Now, Limit) -> due(H, fun(S) -> S =:= Status end, Now, Limit).
+due(H, Keep, Now, Limit) when is_integer(Now), is_integer(Limit), Limit > 0, Limit =< 1000 ->
+    Ordered = lists:sort([{At, P#project.id, P} || P = #project{status = S} <- list(H, projects), Keep(S),
         At <- [loom_store_pending:retry_at(P)], is_integer(At), At =< Now]),
     [P || {_, _, P} <- lists:sublist(Ordered, Limit)].
 %% A run's output stream after a sequence, and its {count, last sequence, bytes}.

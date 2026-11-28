@@ -366,6 +366,36 @@ defmodule Loom.Server.ControlTest do
           )
   end
 
+  test "a delayed submission is held until its start over HTTP", t do
+    name = "delayed-#{System.unique_integer([:positive])}"
+    body = %{submission(name) | "workflow" => "simple"} |> Map.put("delay_ms", 600_000)
+    assert {:ok, %{"workflow_id" => id}} = Loom.Client.submit(t.client, body)
+    assert {:ok, %{"workflow_id" => ^id}} = Loom.Client.submit(t.client, body)
+    {:ok, run} = Loom.Client.get(t.client, id)
+    assert run["status"] == "held"
+    assert run["start_at_unix_ms"] == run["created_at_unix_ms"] + 600_000
+
+    for bad <- [
+          Map.put(body, "start_at_unix_ms", 1),
+          %{body | "delay_ms" => 0},
+          %{body | "delay_ms" => "soon"}
+        ],
+        do:
+          assert(
+            {:error, %{status: 422}} =
+              Loom.Client.submit(t.client, %{bad | "command_id" => name <> "-bad"})
+          )
+
+    {:ok, _} =
+      Loom.Client.cancel(t.client, id, %{
+        "command_id" => "stop",
+        "expected_revision" => run["revision"],
+        "reason" => "not needed"
+      })
+
+    assert {:ok, %{"status" => "cancelled"}} = Loom.Client.get(t.client, id)
+  end
+
   test "a rewind corrects a step's input over HTTP", t do
     name = "corrected-#{System.unique_integer([:positive])}"
 

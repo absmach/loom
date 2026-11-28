@@ -53,8 +53,10 @@ SUBMIT = obj({"command_id": ID, "workflow": ID, "version": ID, "host_run_id": ID
               "input": JSON_VALUE, "session": SESSION, "expected_definition_digest": string(64, 64),
               "priority": enum("low", "normal", "high", "critical"),
               "tags": array(string(64), 1, 16), "ttl_ms": integer(1000, 2592000000),
-              "idempotency_window_ms": integer(1000, 31536000000)},
-             ["session", "expected_definition_digest", "priority", "tags", "ttl_ms", "idempotency_window_ms"])
+              "idempotency_window_ms": integer(1000, 31536000000),
+              "start_at_unix_ms": integer(), "delay_ms": integer(1, 31536000000)},
+             ["session", "expected_definition_digest", "priority", "tags", "ttl_ms", "idempotency_window_ms",
+              "start_at_unix_ms", "delay_ms"])
 STATUS = enum("running", "waiting_for_approval", "paused", "cancelling", "completed", "failed", "rejected", "cancelled", "suspended", "held")
 PAGE = {"limit": integer(1, 100), "cursor": string(1024)}
 # A path and one operator, or an any_of / all_of group (components/schemas/Condition).

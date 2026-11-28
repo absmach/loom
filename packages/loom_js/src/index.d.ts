@@ -38,6 +38,9 @@ export interface Submission {
   ttl_ms?: number;
   /** The command_id deduplicates only this long after its run was created (1 s to 365 days). */
   idempotency_window_ms?: number;
+  /** Start later: at this instant, or after delay_ms (at most a year); not both. */
+  start_at_unix_ms?: number;
+  delay_ms?: number;
 }
 
 export type BulkItem =

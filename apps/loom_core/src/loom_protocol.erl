@@ -198,7 +198,10 @@ validate(Type, Value) ->
                 require((maps:get(status, Value) =:= reported) =:= (Counters =/= []), [counters], invalid_counters);
             measurement_query -> unique_metric_names(maps:get(metrics, Value));
             definition -> topology(Value);
-            submission -> topology(maps:get(definition, Value));
+            submission ->
+                topology(maps:get(definition, Value)),
+                require(not (maps:is_key(start_at_unix_ms, Value) andalso maps:is_key(delay_ms, Value)),
+                    [delay_ms], start_at_and_delay);
             workflow_list -> time_range(Value), list_cursor(Value), search_valid(Value);
             workflow_aggregate -> time_range(Value), search_valid(Value);
             rewind ->
@@ -515,6 +518,10 @@ schema(submission) -> object(#{schema_version => version, command_id => id,
     %% The command ID deduplicates only this long after its run was created; a
     %% later submission under it starts a new run. At most a year.
     idempotency_window_ms => {optional, {integer, 1000, 31536000000}},
+    %% Start later (loom_delay): at an absolute instant or after a delay from
+    %% submission, at most a year; not both.
+    start_at_unix_ms => {optional, {integer, 0, ?MAX_INTEGER}},
+    delay_ms => {optional, {integer, 1, 31536000000}},
     parent_run => {optional, object(#{workflow_id => id, step_id => id, attempt_id => id,
         span_id => {optional, id}})}});
 schema(question_answer) -> object(#{schema_version => version, command_id => id,

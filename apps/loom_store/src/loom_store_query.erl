@@ -52,7 +52,7 @@ encode(E=#execution{result=R},Version) ->
 
 %% Run links and summary fields that postdate the positional format.
 links() -> [worker_build,continued_from,handles_failure_of,compensates,compensation,
-    replayed_from,rewound_from,schedule,called_by,pause,started_by].
+    replayed_from,rewound_from,schedule,called_by,pause,started_by,start_at_unix_ms].
 extended(W) ->
     lists:any(fun(K)->is_map_key(K,W) end,[hold|links()]) orelse
         lists:any(fun(K)->is_map_key(K,maps:get(submission,W,#{})) end,[session,tags,ttl_ms,idempotency_window_ms]).
