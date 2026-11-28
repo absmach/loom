@@ -545,6 +545,10 @@ class RunClientTest(unittest.TestCase):
         self.assertEqual(calls[-1][2]["value"], {"enc": 1})
         self.assertEqual(c.submit_many([{"command_id": "a", "workflow": "w", "version": "1"}]),
                          [{"status": "accepted"}])
+        c.resolve_step("w1", "hold", "skipped", "not needed", "r1")
+        self.assertEqual(calls[-1], ("POST", "/v1/runs/w1/resolve-step",
+                                     {"command_id": "r1", "step_id": "hold", "outcome": "skipped",
+                                      "reason": "not needed"}))
 
 
 class BulkClientTest(unittest.TestCase):

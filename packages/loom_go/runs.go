@@ -289,6 +289,20 @@ func (c *Client) Pause(ctx context.Context, id, commandID, reason string) (map[s
 	return c.command(ctx, "/v1/runs/"+escape(id)+"/pause", map[string]any{"command_id": commandID, "reason": reason})
 }
 
+// ResolveStep completes (outcome "completed", with output) or skips (outcome
+// "skipped") a step that waits with no attempt running; its dependents proceed.
+func (c *Client) ResolveStep(ctx context.Context, id, stepID, outcome string, output any, reason, commandID string) (map[string]any, error) {
+	body := map[string]any{"command_id": commandID, "step_id": stepID, "outcome": outcome, "reason": reason}
+	if outcome == "completed" {
+		v, err := c.encode(output)
+		if err != nil {
+			return nil, err
+		}
+		body["output"] = v
+	}
+	return c.command(ctx, "/v1/runs/"+escape(id)+"/resolve-step", body)
+}
+
 // Unpause lets a paused run go on.
 func (c *Client) Unpause(ctx context.Context, id, commandID, reason string) (map[string]any, error) {
 	return c.command(ctx, "/v1/runs/"+escape(id)+"/unpause", map[string]any{"command_id": commandID, "reason": reason})

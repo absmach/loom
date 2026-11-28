@@ -116,6 +116,7 @@ run, err := app.WaitFor(ctx, id) // until it finishes, or ctx ends
 | `Events`, `Journal`, `Stream` | A run's events, a journaled step's entries, its output stream |
 | `Signal`, `Cancel`, `Resume` | At the run's current revision, read again if the run moved on meanwhile |
 | `Pause`, `Unpause`, `Rewind`, `Replay` | Control a run |
+| `ResolveStep` | [Complete or skip a stuck step](../../docs/execution-primitives.md#completing-or-skipping-a-stuck-step) |
 | `SendMessage`, `MessageWithStart`, `Query`, `SendRequest`, `UpdateMetadata` | Talk to a running run |
 | `BulkSelect`, `BulkPreview`, `BulkResult` | Act on the runs a search selects |
 | `CreateReadToken`, `CompleteWaitpoint`, `PublishEvent` | Browser tokens, waitpoints, events |

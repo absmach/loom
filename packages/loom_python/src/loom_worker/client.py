@@ -263,6 +263,16 @@ class Client:
         return self.post(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/pause",
                          {"command_id": command_id, "reason": reason})
 
+    def resolve_step(self, run_id: str, step_id: str, outcome: str, reason: str, command_id: str,
+                     output: Any = None) -> Any:
+        """Complete (``outcome="completed"``, with ``output``) or skip
+        (``"skipped"``) a step that waits with no attempt running; its dependents
+        proceed. Raises LoomError ``step_not_resolvable`` otherwise."""
+        body = {"command_id": command_id, "step_id": step_id, "outcome": outcome, "reason": reason}
+        if outcome == "completed":
+            body["output"] = self._encode(output)
+        return self.post(f"/v1/runs/{self._id(run_id)}/resolve-step", body)
+
     def unpause(self, run_id: str, command_id: str, reason: str) -> Any:
         """Unpause a paused run; its steps resume without repeating recorded calls."""
         return self.post(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/unpause",

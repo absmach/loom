@@ -40,6 +40,7 @@ await loom.signal(workflow_id, { command_id: "approve-42", expected_revision: ru
 | `submit(body)` | `POST /v1/runs`; `idempotency_window_ms` makes `command_id` deduplicate only for that long ([idempotency window](../loom_server/API.md#idempotency-window)); `start_at_unix_ms` or `delay_ms` [starts it later](../loom_server/API.md#delayed-start) |
 | `submitMany(runs)` | `POST /v1/runs/bulk` |
 | `getRun(id)`, `listRuns(query)` | `GET /v1/runs/{id}`, `GET /v1/runs`; `query.where` takes [search conditions](../../docs/execution-primitives.md#searching-runs-by-metadata-and-input) on metadata and input |
+| `resolveStep(id, { command_id, step_id, outcome, output?, reason })` | `POST /v1/runs/{id}/resolve-step`: [complete or skip a stuck step](../../docs/execution-primitives.md#completing-or-skipping-a-stuck-step) |
 | `signal(id, body)`, `cancel(id, body)`, `resume(id, body)` | `POST /v1/runs/{id}/signals`, `/cancel`, `/resume`; without `expected_revision` they act on the run's current revision (read again if the run moved on meanwhile) |
 | `waitFor(id, { statuses?, timeoutMs? })` | Reads the run until it finishes (or reaches one of `statuses`) |
 | `events(id, { afterSequence, limit, types })`, `journal(id, stepId)` | `GET /v1/runs/{id}/events`, `/steps/{step}/journal` |

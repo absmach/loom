@@ -92,6 +92,27 @@ handle_event({call, From}, {signal_commit, Value, Project, Statuses, Audit}, wai
         {ok, Saved, Next} -> {next_state, completed, D#{task => Next, committed => true}, [{reply, From, {ok, Saved}}]};
         Error -> {keep_state, D, [{reply, From, Error}]}
     end;
+%% An operator resolves a waiting step (loom_workflow resolve_step): completed
+%% with the given output, or skipped. A yielded journaled step's attempt has
+%% ended, so nothing is running; its open wait entry stays as it was.
+handle_event({call, From}, {resolve_commit, Outcome, Output, Project, Statuses, Audit}, Status,
+        D = #{task := T, options := O})
+        when Status =:= waiting_signal; Status =:= sleeping; Status =:= waiting_children ->
+    Resolved = #{resolved => #{outcome => Outcome, actor_id => maps:get(<<"actor_id">>, Audit),
+        reason => maps:get(<<"reason">>, Audit), at_unix_ms => loom_clock:now_ms()}},
+    Entry = case Outcome of
+        completed -> Resolved#{operation_result => #{outcome => completed, output => Output}};
+        skipped -> Resolved#{skipped => resolved}
+    end,
+    Next = T#task{status = Outcome, execution_history = T#task.execution_history ++ [Entry]},
+    try loom_workflow:save(Project, Statuses, O, workflow_step_resolved, Audit, [{tasks, Next}]) of
+        Saved -> {next_state, Outcome, D#{task => Next, committed => true}, [{reply, From, {ok, Saved}}]}
+    catch
+        error:stale_revision -> {keep_state, D, [{reply, From, {error, stale_revision}}]};
+        error:{transaction_aborted, {stale_revision, _}} -> {keep_state, D, [{reply, From, {error, stale_revision}}]}
+    end;
+handle_event({call, From}, {resolve_commit, _, _, _, _, _}, _, D) ->
+    {keep_state, D, [{reply, From, loom_workflow:error_result(step_not_resolvable)}]};
 handle_event({call, From}, {join_ready, Results}, waiting_children, D = #{task := T, options := O}) ->
     case loom_journal:resolve_waiting(loom_services:store(O), T, Results, #{}) of
         {ok, Entry} ->

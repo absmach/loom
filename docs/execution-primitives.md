@@ -988,6 +988,35 @@ refused with `run_paused`, unpausing a running one with `run_not_paused`; policy
 actions `pause` and `unpause`. The signal name `loom:unpause` is reserved for the
 engine.
 
+## Completing or skipping a stuck step
+
+A step can wait for something that will never come: a lost approval message, a
+signal nobody will send, a sleep set far too long, children that cannot finish.
+`Loom.resolve_step/3` (`POST /v1/runs/:id/resolve-step`, `resolve_step` in the
+clients, **Complete or skip step** on the dashboard) lets an operator settle it so
+the run goes on:
+
+```elixir
+Loom.resolve_step(i, context, %{command_id: "unstick-1", workflow_id: run,
+  step_id: "approval", outcome: :completed, output: %{"approved" => true},
+  reason: "approved by phone"})
+```
+
+- **Which steps:** one that waits with no attempt running: a wait step, a sleep, a
+  join on children, or a journaled step that yielded at one of them, in an active
+  or paused run (a paused run's next steps wait for the unpause). Anything else is
+  `step_not_resolvable`: a running step, one not ready yet, a gate (decide it
+  instead), a child or service step, a finished one.
+- **Outcome:** `completed` records `output` (JSON, within `max_output_bytes`) as
+  the step's output, which its dependents receive; `skipped` settles it with a null
+  output, as a `run_if` skip does. A yielded journaled step ends there; it does not
+  run again.
+- **Record:** the step's history has `resolved` (outcome, actor, reason, time) and
+  the run's events `workflow_step_resolved`. The reason is required.
+- **Authority:** policy action `resolve_step`: it replaces the step's own evidence
+  with an operator's, so grant it like other operator commands. `expected_revision`
+  is optional; the same command ID returns the same receipt.
+
 ## Bulk actions on a search
 
 `Loom.bulk_select/3` (`POST /v1/bulk/select`, `bulk_select` in the clients) acts on

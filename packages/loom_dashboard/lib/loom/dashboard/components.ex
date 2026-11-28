@@ -2903,6 +2903,34 @@ defmodule Loom.Dashboard.Components do
             rows="2"
             readonly={not is_nil(@pending.prepared)}
           >{if @pending.prepared, do: @pending.prepared.reason, else: ""}</textarea>
+          <fieldset :if={@pending.action == :resolve_step} class="loom-resolve-step">
+            <label for="resolve-outcome">Outcome</label>
+            <select
+              id="resolve-outcome"
+              name="action[outcome]"
+              disabled={not is_nil(@pending.prepared)}
+            >
+              <option value="completed">Completed, with this output</option>
+              <option value="skipped">Skipped</option>
+            </select>
+            <label for="resolve-output">Output (JSON; empty for null)</label>
+            <textarea
+              id="resolve-output"
+              name="action[output]"
+              maxlength="65536"
+              rows="3"
+              readonly={not is_nil(@pending.prepared)}
+            ></textarea>
+            <label for="resolve-reason">Reason</label>
+            <textarea
+              id="resolve-reason"
+              name="action[reason]"
+              required
+              maxlength="4096"
+              rows="2"
+              readonly={not is_nil(@pending.prepared)}
+            >{if @pending.prepared, do: @pending.prepared.reason, else: ""}</textarea>
+          </fieldset>
           <label :if={@pending.action == :rewind} for="rewind-input">
             Corrected input for this step (JSON, optional)
           </label>
@@ -2993,6 +3021,10 @@ defmodule Loom.Dashboard.Components do
     do:
       "Run this finished run again as a new run, from this step: it and every step after it run again, the others keep their results. Give a corrected input for the step if the original was wrong. The original run is unchanged."
 
+  defp action_explanation(:resolve_step),
+    do:
+      "Complete this waiting step with an output you give, or skip it, so the steps after it proceed. Use it when what the step waits for will not come; the run records who did it and why."
+
   defp action_explanation(:cancel),
     do: "Stop admitting new work for this run. An active external effect may remain uncertain."
 
@@ -3014,9 +3046,11 @@ defmodule Loom.Dashboard.Components do
   defp action_label(:pause), do: "Pause run"
   defp action_label(:unpause), do: "Unpause run"
   defp action_label(:rewind), do: "Rewind from this step"
+  defp action_label(:resolve_step), do: "Complete or skip step"
   defp action_word(:pause), do: "pause"
   defp action_word(:unpause), do: "unpause"
   defp action_word(:rewind), do: "rewind"
+  defp action_word(:resolve_step), do: "resolution"
 
   defp action_word(:schedule_retry), do: "retry schedule"
   defp action_word(:cancel_retry), do: "schedule cancellation"

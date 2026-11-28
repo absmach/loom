@@ -595,6 +595,50 @@ defmodule Loom.Server.RemoteJournalTest do
     eventually(fn -> match?({:ok, %{"status" => "completed"}}, Loom.Client.get(c.app, c.id)) end)
   end
 
+  test "an operator completes a remote step stuck at a wait", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+
+    wait =
+      Map.merge(first, %{
+        "key" => "hold",
+        "kind" => "wait",
+        "signal_name" => "go",
+        "timeout_ms" => 600_000
+      })
+
+    assert {:ok, %{"state" => "yield"}} = W.journal_begin(c.worker, wait)
+    assert {:ok, _} = W.complete(c.worker, yielded(first, "hold"))
+
+    eventually(fn ->
+      match?(
+        {:ok, %{"steps" => [%{"status" => "waiting_signal"}]}},
+        Loom.Client.get(c.app, c.id)
+      )
+    end)
+
+    body = %{
+      "command_id" => "unstick",
+      "step_id" => "draft",
+      "outcome" => "completed",
+      "output" => %{"by" => "operator"},
+      "reason" => "the signal was lost"
+    }
+
+    assert {:ok, %{"accepted" => true}} = Loom.Client.resolve_step(c.app, c.id, body)
+    eventually(fn -> match?({:ok, %{"status" => "completed"}}, Loom.Client.get(c.app, c.id)) end)
+    {:ok, run} = Loom.Client.get(c.app, c.id)
+    assert hd(run["steps"])["output"] == %{"by" => "operator"}
+
+    assert {:error, %{status: 422, response: %{"error" => %{"code" => code}}}} =
+             Loom.Client.resolve_step(c.app, c.id, %{body | "command_id" => "again"})
+
+    assert code == "workflow_not_active"
+
+    assert {:error, %{status: 422}} =
+             Loom.Client.resolve_step(c.app, c.id, %{body | "outcome" => "maybe"})
+  end
+
   test "a remote worker's call output is checked against its output_schema", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)

@@ -202,6 +202,10 @@ defmodule Loom.Client do
   @doc "Unpause a paused run. See `Loom.unpause/3`."
   def unpause(client, id, command), do: request(client, :post, path(id) <> "/unpause", command)
 
+  @doc "Complete or skip a stuck step. See `Loom.resolve_step/3`."
+  def resolve_step(client, id, command),
+    do: request(client, :post, path(id) <> "/resolve-step", command)
+
   def decide_gate(client, id, command),
     do: request(client, :post, path(id) <> "/gate-decisions", command)
 

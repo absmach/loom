@@ -585,6 +585,7 @@ defmodule Loom.Dashboard.Live do
           :pause,
           :unpause,
           :rewind,
+          :resolve_step,
           :reconcile,
           :cancel_effect,
           :resume,
@@ -656,6 +657,7 @@ defmodule Loom.Dashboard.Live do
              pending,
              case params do
                %{"action" => %{"input" => input}} when pending.action == :rewind -> input
+               %{"action" => %{} = form} when pending.action == :resolve_step -> form
                %{"action" => %{"reason" => reason}} -> reason
                _ -> nil
              end
@@ -675,6 +677,9 @@ defmodule Loom.Dashboard.Live do
 
               :rewind ->
                 "Rewound as a new run: #{Map.get(reply, :workflow_id)}. The original is unchanged."
+
+              :resolve_step ->
+                "Step resolved. Its dependents proceed; the run records who resolved it and why."
 
               :schedule_retry ->
                 "Retry scheduled. Authority, evidence and limits will be checked again when it is due."

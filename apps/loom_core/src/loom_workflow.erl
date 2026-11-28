@@ -444,7 +444,7 @@ prepare_fresh(Type, Project, Command, Digest, Options) ->
         loom_admission_hold:cancellable(Project, loom_store:workflow_records(loom_services:store(Options), executions, Project#project.id)))),
     %% Pause and unpause may omit the revision: an operator stopping an agent
     %% should not race the run's own progress.
-    Expected = case Type =:= pause orelse Type =:= unpause of
+    Expected = case Type =:= pause orelse Type =:= unpause orelse Type =:= resolve_step of
         true -> maps:get(expected_revision, Command, maps:get(revision, W));
         false -> maps:get(expected_revision, Command)
     end,
@@ -467,6 +467,23 @@ command_action(cancel, #project{status = held}, _, _) -> {ok, cancel_held};
 command_action(cancel, _, _, _) -> {ok, stop};
 command_action(pause, Project, _, _) ->
     case maps:is_key(pause, metadata(Project)) of true -> error_result(run_paused); false -> {ok, pause} end;
+%% A step waiting with no attempt running: a signal wait, a sleep, a join, or a
+%% journaled step that yielded at one of them.
+command_action(resolve_step, Project, #{step_id := StepId} = Command, _) ->
+    W = metadata(Project),
+    case maps:find(StepId, maps:get(task_ids, W)) of
+        error -> error_result(unknown_step);
+        {ok, TaskId} ->
+            Output = maps:get(output, Command, null),
+            Limit = maps:get(max_output_bytes, maps:get(limits, maps:get(definition, W))),
+            case {lists:member(maps:get(TaskId, maps:get(statuses, W), waiting_dependencies),
+                    [waiting_signal, sleeping, waiting_children]),
+                  iolist_size(json:encode(Output)) =< Limit} of
+                {false, _} -> error_result(step_not_resolvable);
+                {_, false} -> error_result(output_limit_exceeded);
+                {true, true} -> {ok, {resolve, TaskId, maps:get(outcome, Command), Output}}
+            end
+    end;
 command_action(unpause, Project, _, _) ->
     case maps:is_key(pause, metadata(Project)) of true -> {ok, unpause}; false -> error_result(run_not_paused) end;
 command_action(gate_decision, Project, Command, Options) ->

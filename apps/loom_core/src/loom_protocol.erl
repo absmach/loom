@@ -210,6 +210,7 @@ validate(Type, Value) ->
             rewind ->
                 Corrected = [S || #{step_id := S} <- maps:get(step_inputs, Value, [])],
                 require(length(Corrected) =:= length(lists:usort(Corrected)), [step_inputs], duplicate_step);
+            resolve_step -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
             bulk_select ->
                 time_range(maps:get(selection, Value)), search_valid(maps:get(selection, Value)),
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
@@ -579,6 +580,11 @@ schema(cancel) -> object(#{schema_version => version, command_id => id,
 schema(pause) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => {optional, revision}, reason => {text, 4096}});
 schema(unpause) -> schema(pause);
+%% An operator completes (with an output) or skips a step that waits with no
+%% attempt running (loom_task): its dependents proceed. `expected_revision` is optional.
+schema(resolve_step) -> object(#{schema_version => version, command_id => id,
+    workflow_id => id, expected_revision => {optional, revision}, step_id => id,
+    outcome => {enum, [completed, skipped]}, output => {optional, json}, reason => {text, 4096}});
 schema(schedule_retry) ->
     {object, Fields} = schema(retry),
     object(Fields#{not_before_unix_ms => {integer, 1, ?MAX_INTEGER}});

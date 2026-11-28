@@ -581,6 +581,31 @@ defmodule Loom do
   def unpause(instance, context, command),
     do: call(fn -> :loom_control.unpause(instance, context, command) end)
 
+  @doc """
+  Completes or skips a stuck step, for an operator: a step that waits with no
+  attempt running (a signal wait, a sleep, a join, or a journaled step that
+  yielded at one of them) in an active or paused run.
+
+      Loom.resolve_step(i, ctx, %{schema_version: 1, command_id: "unstick-1",
+        workflow_id: run, step_id: "approval", outcome: :completed,
+        output: %{"approved" => true}, reason: "approved by phone"})
+
+  `outcome: :completed` records `output` (JSON, within the definition's
+  `max_output_bytes`) as the step's output; `:skipped` settles it with a null
+  output, as a `run_if` skip does. Its dependents then proceed. The step reports
+  `resolved` (`outcome`, `actor_id`, `reason`, `at_unix_ms`) in its history and
+  the run's events record `workflow_step_resolved`. `expected_revision` is
+  optional. Refused with `step_not_resolvable` for a step that is running,
+  not yet ready, waiting for a gate decision or a child run, or finished;
+  `unknown_step` for a step not in the run. Policy action `resolve_step`.
+  """
+  @spec resolve_step(instance(), context(), map()) :: result()
+  def resolve_step(instance, context, command),
+    do:
+      call(fn ->
+        :loom_control.resolve_step(instance, context, Map.put_new(command, :schema_version, 1))
+      end)
+
   @spec cancel(instance(), context(), map()) :: result()
   def cancel(instance, context, command),
     do: call(fn -> :loom_control.cancel(instance, context, command) end)

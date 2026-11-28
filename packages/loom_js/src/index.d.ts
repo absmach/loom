@@ -95,6 +95,8 @@ export class Client {
   /** expected_revision defaults to the run's current revision. */
   cancel(runId: string, body: { command_id: string; expected_revision?: number; reason: string }): Promise<any>;
   resume(runId: string, body: { command_id: string; expected_revision?: number }): Promise<any>;
+  /** Complete or skip a step that waits with no attempt running. */
+  resolveStep(runId: string, body: { command_id: string; step_id: string; outcome: "completed" | "skipped"; output?: Json; reason: string; expected_revision?: number }): Promise<any>;
   waitFor(runId: string, options?: { statuses?: string[]; timeoutMs?: number; intervalMs?: number }): Promise<any>;
   events(runId: string, options?: { afterSequence?: number; limit?: number; types?: string[] }): Promise<any>;
   journal(runId: string, stepId: string): Promise<any>;

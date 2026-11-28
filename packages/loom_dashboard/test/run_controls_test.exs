@@ -6,7 +6,7 @@ defmodule Loom.Dashboard.RunControlsTest do
   alias Loom.Dashboard.{Actions, Components, SearchBulk}
 
   defmodule Host do
-    def actions(_, _), do: [:cancel, :pause, :unpause, :rewind]
+    def actions(_, _), do: [:cancel, :pause, :unpause, :rewind, :resolve_step]
     def authorize_action(_, _, _), do: :ok
   end
 
@@ -27,6 +27,58 @@ defmodule Loom.Dashboard.RunControlsTest do
     # Only what the host offers.
     assert Actions.available(CancelOnly, %{}, %{status: :running}, step) == [:cancel]
     assert Actions.available(CancelOnly, %{}, %{status: :paused}, step) == [:cancel]
+  end
+
+  test "a waiting step can be completed with an output or skipped" do
+    Code.ensure_loaded!(Host)
+    waiting = %{id: "hold", status: :waiting_signal}
+    assert :resolve_step in Actions.available(Host, %{}, %{status: :running}, waiting)
+    assert :resolve_step in Actions.available(Host, %{}, %{status: :paused}, waiting)
+
+    refute :resolve_step in Actions.available(Host, %{}, %{status: :running}, %{
+             id: "x",
+             status: :running
+           })
+
+    access = %{instance: :i, context: %{}}
+
+    {:ok, pending} =
+      Actions.begin(:resolve_step, %{workflow_id: "w1", name: "flow"}, waiting, access)
+
+    assert {:ok, %{outcome: :completed, output: %{"ok" => 1}, reason: "lost signal"}} =
+             Actions.prepare(Host, access, pending, %{
+               "outcome" => "completed",
+               "output" => ~s({"ok": 1}),
+               "reason" => "lost signal"
+             })
+
+    assert {:ok, skipped} =
+             Actions.prepare(Host, access, pending, %{
+               "outcome" => "skipped",
+               "reason" => "not needed"
+             })
+
+    assert skipped.outcome == :skipped and not Map.has_key?(skipped, :output)
+
+    assert {:error, %{code: :invalid_step_output}} =
+             Actions.prepare(Host, access, pending, %{
+               "outcome" => "completed",
+               "output" => "{x",
+               "reason" => "r"
+             })
+
+    assert {:error, %{code: :reason_required}} =
+             Actions.prepare(Host, access, pending, %{"outcome" => "skipped", "reason" => ""})
+
+    html =
+      render_component(&Components.operator_actions/1,
+        run: %{workflow_id: "w1", revision: 1},
+        selected: waiting,
+        actions: [],
+        pending: Map.put(pending, :run_name, "flow")
+      )
+
+    assert html =~ ~s(name="action[outcome]") and html =~ ~s(name="action[output]")
   end
 
   test "a rewind takes an optional corrected input; pause needs a reason" do

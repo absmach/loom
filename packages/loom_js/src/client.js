@@ -306,6 +306,15 @@ export class Client {
   }
 
   /** Unpause a paused run: { command_id, reason }; its steps resume. */
+  /**
+   * Complete or skip a stuck step: { command_id, step_id, outcome: "completed" | "skipped",
+   * output?, reason }. The step must be waiting with no attempt running.
+   */
+  async resolveStep(runId, body) {
+    const encoded = "output" in body ? { ...body, output: await this.codec.encode(body.output) } : body;
+    return this.post(`/v1/runs/${encodeURIComponent(runId)}/resolve-step`, encoded);
+  }
+
   unpause(runId, body) {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/unpause`, body);
   }

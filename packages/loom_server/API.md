@@ -79,6 +79,16 @@ as a new run, with the original input unless one is given; priority, tags and se
 carry over and the new run reports `replayed_from`. It needs read access to the
 original and submit authority; the same `command_id` returns the same run.
 
+### Resolve a stuck step
+
+`POST /v1/runs/:run/resolve-step` with `command_id`, `step_id`, `outcome`
+(`"completed"` or `"skipped"`), optional `output` (JSON) and `expected_revision`, and
+a nonblank `reason` completes or skips a step that waits with no attempt running
+(a wait, sleep, join, or a journaled step yielded at one); its dependents proceed.
+Errors: `step_not_resolvable` and `unknown_step` (422), `workflow_not_active` (422)
+for a finished run, `output_limit_exceeded` (422). See
+[completing or skipping a stuck step](../../docs/execution-primitives.md#completing-or-skipping-a-stuck-step).
+
 ### Run rewind
 
 `POST /v1/runs/:run/rewind` with `command_id`, `step_id` and optional `host_run_id`,

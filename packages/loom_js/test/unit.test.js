@@ -221,6 +221,14 @@ test("the client builds run paths and queries", async () => {
   assert.deepEqual(calls[2].body, { request_id: "q", step_id: "s", name: "n", value: 1, timeout_ms: 100 });
 });
 
+test("resolveStep posts the outcome, output and reason", async () => {
+  const { impl, calls } = fakeFetch([{ body: { accepted: true } }]);
+  const client = new Client({ url: "http://loom", token: "t", fetch: impl });
+  await client.resolveStep("r/1", { command_id: "c", step_id: "hold", outcome: "completed", output: { ok: 1 }, reason: "lost" });
+  assert.equal(calls[0].url, "http://loom/v1/runs/r%2F1/resolve-step");
+  assert.deepEqual(calls[0].body, { command_id: "c", step_id: "hold", outcome: "completed", output: { ok: 1 }, reason: "lost" });
+});
+
 test("cancel and signal read the current revision when none is named", async () => {
   const { impl, calls } = fakeFetch([{ body: { revision: 4 } }, { body: {} }, { body: {} }]);
   const client = new Client({ url: "http://loom", token: "t", fetch: impl });

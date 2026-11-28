@@ -178,6 +178,9 @@ def generate():
     add("cancel", "post", run + "/cancel", body=obj({**REV, "reason": string(4096)}))
     for name in ["pause", "unpause"]:
         add(name, "post", run + "/" + name, body=obj({**REV, "reason": string(4096)}, optional=("expected_revision",)))
+    add("resolve_step", "post", run + "/resolve-step", body=obj({**REV, "step_id": ID,
+        "outcome": enum("completed", "skipped"), "output": JSON_VALUE, "reason": string(4096)},
+        optional=("expected_revision", "output")))
     add("decide_gate", "post", run + "/gate-decisions", body=obj({**REV, "gate_id": ID,
         "candidate_digest": string(64, 64), "evidence_digest": string(64, 64), "policy_version": ID,
         "decision": enum("approve", "reject"), "receipt_ref": ID}))

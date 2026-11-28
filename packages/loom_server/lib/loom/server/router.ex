@@ -43,7 +43,8 @@ defmodule Loom.Server.Router do
     "schedule-retry" => :schedule_retry,
     "cancel-retry" => :cancel_retry,
     "pause" => :pause,
-    "unpause" => :unpause
+    "unpause" => :unpause,
+    "resolve-step" => :resolve_step
   }
 
   @impl true

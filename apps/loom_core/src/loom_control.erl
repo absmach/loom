@@ -1,6 +1,6 @@
 %% Native Control API. Host-built context and commands are separate arguments.
 -module(loom_control).
--export([pause/3, unpause/3, signal/3, replay/3, rewind/3, rewind_with/4, recover_build/3, bulk_select/3]).
+-export([pause/3, unpause/3, resolve_step/3, signal/3, replay/3, rewind/3, rewind_with/4, recover_build/3, bulk_select/3]).
 -export([cancel_child/4]).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([report_attempt/3]).
@@ -217,6 +217,7 @@ signal(Instance, Context, Command) -> loom_api:command(fun() -> command(signal, 
 cancel_call(Instance, Context, Command) -> command(cancel, Instance, Context, Command).
 pause(Instance, Context, Command) -> loom_api:command(fun() -> command(pause, Instance, Context, Command) end).
 unpause(Instance, Context, Command) -> loom_api:command(fun() -> command(unpause, Instance, Context, Command) end).
+resolve_step(Instance, Context, Command) -> loom_api:command(fun() -> command(resolve_step, Instance, Context, Command) end).
 command(Type, Instance, Context, Command) ->
     case loom_workflow:boundary(Type, Context, Command) of
         ok ->

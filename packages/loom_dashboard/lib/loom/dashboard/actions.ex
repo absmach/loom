@@ -26,12 +26,18 @@ defmodule Loom.Dashboard.Actions do
 
     usage = if usage_pending?(evidence) and :reconcile in offered, do: [:reconcile], else: []
 
+    # A step waiting with no attempt running can be completed or skipped by hand.
+    resolvable =
+      if is_map(selected) and selected.status in [:waiting_signal, :sleeping, :waiting_children],
+        do: [:resolve_step],
+        else: []
+
     cond do
       run.status in [:running, :waiting_for_approval] ->
-        Enum.filter(legal ++ [:pause], &(&1 in offered)) ++ usage
+        Enum.filter(legal ++ [:pause] ++ resolvable, &(&1 in offered)) ++ usage
 
       run.status == :paused ->
-        Enum.filter([:unpause, :cancel], &(&1 in offered))
+        Enum.filter([:unpause, :cancel] ++ resolvable, &(&1 in offered))
 
       run.status in [:completed, :failed, :cancelled, :rejected] and is_map(selected) ->
         Enum.filter([:rewind], &(&1 in offered)) ++ usage
@@ -69,6 +75,7 @@ defmodule Loom.Dashboard.Actions do
               :pause,
               :unpause,
               :rewind,
+              :resolve_step,
               :reconcile,
               :cancel_effect,
               :resume,
@@ -136,6 +143,17 @@ defmodule Loom.Dashboard.Actions do
              step_id: selected.id
            }}
 
+        :resolve_step ->
+          {:ok,
+           %{
+             schema_version: 1,
+             command_id: id,
+             workflow_id: run.workflow_id,
+             step_id: selected.id,
+             outcome: :completed,
+             reason: ""
+           }}
+
         decision when decision in [:approve, :reject] ->
           with {:ok, command} <-
                  Loom.Workflow.decision(run, selected.id, id, decision, "pending-host-receipt") do
@@ -169,6 +187,7 @@ defmodule Loom.Dashboard.Actions do
                :pause,
                :unpause,
                :rewind,
+               :resolve_step,
                :reconcile,
                :cancel_effect,
                :resume,
@@ -207,8 +226,24 @@ defmodule Loom.Dashboard.Actions do
   defp reason(%{action: action}, _) when action in [:cancel, :pause, :unpause],
     do: {:error, %{code: missing_reason(action)}}
 
-  defp missing_reason(:cancel), do: :invalid_reason
-  defp missing_reason(_), do: :reason_required
+  # Resolving a step: the outcome, an output (JSON) for a completed one, a reason.
+  defp reason(%{action: :resolve_step, command: command}, %{} = form) do
+    text = String.trim(Map.get(form, "reason", ""))
+    raw = String.trim(Map.get(form, "output", ""))
+
+    with outcome when outcome in ["completed", "skipped"] <- Map.get(form, "outcome"),
+         true <- (String.valid?(text) and byte_size(text) in 1..4096) or :reason,
+         {:ok, output} <- output(outcome, raw) do
+      command = %{command | outcome: String.to_existing_atom(outcome), reason: text}
+      {:ok, if(outcome == "completed", do: Map.put(command, :output, output), else: command)}
+    else
+      :reason -> {:error, %{code: :reason_required}}
+      {:error, _} = error -> error
+      _ -> {:error, %{code: :invalid_step_output}}
+    end
+  end
+
+  defp reason(%{action: :resolve_step}, _), do: {:error, %{code: :reason_required}}
 
   # A rewind's form field is an optional corrected input for its step, as JSON.
   defp reason(%{action: :rewind, command: command}, input) when is_binary(input) do
@@ -231,6 +266,21 @@ defmodule Loom.Dashboard.Actions do
   end
 
   defp reason(%{command: command}, _), do: {:ok, command}
+
+  defp missing_reason(:cancel), do: :invalid_reason
+  defp missing_reason(_), do: :reason_required
+
+  defp output("skipped", _), do: {:ok, :null}
+  defp output(_, ""), do: {:ok, :null}
+
+  defp output(_, raw) when byte_size(raw) <= 65_536 do
+    case Jason.decode(raw) do
+      {:ok, value} -> {:ok, value}
+      _ -> {:error, %{code: :invalid_step_output}}
+    end
+  end
+
+  defp output(_, _), do: {:error, %{code: :invalid_step_output}}
 
   defp recoverable?(%{status: :uncertain, reconciliation: check}, action) do
     supported =
@@ -283,6 +333,9 @@ defmodule Loom.Dashboard.Actions do
 
   def dispatch(access, :rewind, command),
     do: Loom.rewind(access.instance, access.context, command)
+
+  def dispatch(access, :resolve_step, command),
+    do: Loom.resolve_step(access.instance, access.context, command)
 
   def dispatch(access, _, command), do: Loom.decide_gate(access.instance, access.context, command)
 
@@ -374,6 +427,15 @@ defmodule Loom.Dashboard.Actions do
     do: "The corrected input must be valid JSON, or left empty to keep the recorded one."
 
   def error(:run_paused), do: "This run is already paused."
+
+  def error(:step_not_resolvable),
+    do:
+      "This step is no longer waiting. Only a step waiting with no attempt running can be resolved."
+
+  def error(:invalid_step_output),
+    do:
+      "Choose completed or skipped; a completed step's output must be valid JSON (or empty for null)."
+
   def error(:run_not_paused), do: "This run is no longer paused."
   def error(:run_not_finished), do: "Only a finished run can be rewound."
 

@@ -122,8 +122,10 @@ units(Store, P, Writes, Options) ->
     end,
     Run = maps:get(input, maps:get(submission, W)),
     Registry = maps:get(operations, Options, #{}),
+    %% Finish times share milliseconds; a step after its dependencies is newer.
+    Depth = depths(Steps),
     Unit = fun(StepId, Key, Status, Input, Output, Spec, At, Order) ->
-        {At, Order, Spec, #{<<"workflow_id">> => Id, <<"step_id">> => StepId, <<"call">> => Key,
+        {{At, maps:get(StepId, Depth, 0), Order}, Spec, #{<<"workflow_id">> => Id, <<"step_id">> => StepId, <<"call">> => Key,
             <<"status">> => atom_to_binary(Status), <<"input">> => Input, <<"output">> => Output,
             <<"run_input">> => Run}}
     end,
@@ -134,7 +136,7 @@ units(Store, P, Writes, Options) ->
             {#{compensate := C}, true, {ok, T}} ->
                 Output = case Status of completed -> loom_workflow:output(T); _ -> null end,
                 [Unit(StepId, null, Status, maps:get(input, C, maps:get(input, Step, null)), Output,
-                    maps:without([input], C), Finished(TaskId), 1)];
+                    maps:without([input], C), Finished(TaskId), {1, 0})];
             _ -> []
         end,
         Calls = case Step of
@@ -143,7 +145,8 @@ units(Store, P, Writes, Options) ->
                     true ->
                         [Unit(StepId, Key, S, maps:get(input, C, null),
                             case S of completed -> maps:get(result, D, null); _ -> null end,
-                            maps:without([input], C), maps:get(finished_at_unix_ms, D, 0), 0)
+                            maps:without([input], C), maps:get(finished_at_unix_ms, D, 0),
+                            {0, maps:get(began_at_unix_ms, D, 0)})
                          || #journal_entry{id = {_, _, Key}, data = #{compensate := C, status := S} = D}
                                 <- loom_store:journal_entries(Store, Id, TaskId),
                             lists:member(S, [completed, uncertain])];
@@ -153,8 +156,21 @@ units(Store, P, Writes, Options) ->
         end,
         Calls ++ Own
     end || {StepId, TaskId} <- lists:sort(maps:to_list(Ids)), maps:is_key(StepId, Steps)]),
-    [{Spec, Input} || {_, _, Spec, Input} <- lists:reverse(lists:sort(
-        fun({A1, O1, _, I1}, {A2, O2, _, I2}) -> {A1, O1, I1} =< {A2, O2, I2} end, Units))].
+    [{Spec, Input} || {_, Spec, Input} <- lists:reverse(lists:sort(
+        fun({K1, _, I1}, {K2, _, I2}) -> {K1, I1} =< {K2, I2} end, Units))].
+
+%% Each step's depth in the dependency graph: 0 without dependencies.
+depths(Steps) ->
+    lists:foldl(fun(Id, Acc) -> element(2, depth(Id, Steps, Acc)) end, #{}, maps:keys(Steps)).
+depth(Id, Steps, Acc) ->
+    case maps:find(Id, Acc) of
+        {ok, D} -> {D, Acc};
+        error ->
+            Deps = [Dep || Dep <- maps:get(dependencies, maps:get(Id, Steps, #{}), []), maps:is_key(Dep, Steps)],
+            {Ds, Acc1} = lists:mapfoldl(fun(Dep, A) -> depth(Dep, Steps, A) end, Acc, Deps),
+            D = case Ds of [] -> 0; _ -> 1 + lists:max(Ds) end,
+            {D, Acc1#{Id => D}}
+    end.
 
 %% Delivery of `run_compensation`: start the compensation run as the run's owner.
 start(#notification{project_id = Id}, Options) ->

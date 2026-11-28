@@ -79,6 +79,54 @@ defmodule DashboardHost.RunControlsTest do
     assert act(view, :rewind, %{input: "{nope"}) =~ "valid JSON"
   end
 
+  test "a step stuck at a wait is completed with an output from its page" do
+    d =
+      Loom.Workflow.new("Controls resolve #{System.unique_integer([:positive])}",
+        definition_version: "1",
+        policy_version: "1",
+        limits: %{
+          max_steps: 4,
+          max_attempts: 1,
+          max_duration_ms: 600_000,
+          max_output_bytes: 4096,
+          max_cost_microunits: 0
+        }
+      )
+      |> Loom.Workflow.wait("hold", "never", 600_000)
+
+    {:ok, %{workflow_id: id}} =
+      Loom.submit(
+        DashboardHost.Loom,
+        DashboardHost.Demo.context(),
+        Loom.Workflow.submission(
+          d,
+          "resolve-#{System.unique_integer([:positive])}",
+          "resolve",
+          %{}
+        )
+      )
+
+    Enum.find_value(1..200, fn _ ->
+      hd(get(id).steps).status == :waiting_signal || (Process.sleep(25) && nil)
+    end)
+
+    {:ok, view, _} = live(build_conn(), "/loom/runs/#{id}?step=hold")
+
+    html =
+      act(view, :resolve_step, %{
+        outcome: "completed",
+        output: ~s({"by": "phone"}),
+        reason: "approved by phone"
+      })
+
+    assert html =~ "Step resolved"
+
+    {:ok, done} =
+      Loom.Testing.await_status(DashboardHost.Loom, DashboardHost.Demo.context(), id, :completed)
+
+    assert hd(done.steps).output == %{"by" => "phone"}
+  end
+
   test "every run a search selects is paused in one reviewed batch" do
     title = "Controls batch #{System.unique_integer([:positive])}"
     runs = for _ <- 1..2, do: waiting(title)
