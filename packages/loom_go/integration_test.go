@@ -3,8 +3,12 @@ package loom
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -150,4 +154,135 @@ func TestIntegrationQuery(t *testing.T) {
 	}
 	close(release)
 	<-handled
+}
+
+// The kill demo in Go: a separate worker process journals plan and two
+// searches, then dies without reporting. Once its lease lapses, a replacement
+// finishes the run, and no recorded call is made again.
+func TestIntegrationKilledWorkerIsReplaced(t *testing.T) {
+	url := os.Getenv("LOOM_URL")
+	if url == "" {
+		t.Skip("LOOM_URL is not set")
+	}
+	if os.Getenv("LOOM_GO_DOOMED_WORKER") != "" {
+		return // the helper process runs TestHelperDoomedWorker instead
+	}
+	ctx := context.Background()
+	app := NewClient(url, "app")
+	log := filepath.Join(t.TempDir(), "calls")
+
+	id := fmt.Sprintf("go-kill-%d", time.Now().UnixNano())
+	var submitted struct {
+		WorkflowID string `json:"workflow_id"`
+	}
+	if err := app.Post(ctx, "/v1/runs", map[string]any{"command_id": id, "workflow": "research", "version": "1",
+		"host_run_id": id, "input": map[string]any{"mode": "go-kill"}}, &submitted); err != nil {
+		t.Fatal(err)
+	}
+	run := submitted.WorkflowID
+
+	doomed := exec.Command(os.Args[0], "-test.run=^TestHelperDoomedWorker$")
+	doomed.Env = append(os.Environ(), "LOOM_GO_DOOMED_WORKER=1", "LOOM_GO_CALL_LOG="+log)
+	err := doomed.Run()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 3 {
+		t.Fatalf("doomed worker: %v", err)
+	}
+	if got := calls(t, log); strings.Join(got, ",") != "plan,search/0,search/1" {
+		t.Fatalf("before the crash: %v", got)
+	}
+
+	worker := &Worker{Client: NewClient(url, "worker"), Name: fmt.Sprintf("go-r-%d", time.Now().UnixNano()), Logger: quiet,
+		Handlers: map[Operation]Handler{{"agent.research", "1"}: killDemo(log, false)}}
+	var done struct {
+		Status string `json:"status"`
+		Steps  []struct {
+			Attempts []struct {
+				Number int `json:"number"`
+				Retry  *struct {
+					Reason string `json:"reason"`
+				} `json:"retry"`
+			} `json:"attempts"`
+		} `json:"steps"`
+	}
+	deadline := time.Now().Add(75 * time.Second) // the lease lapses within 30 s
+	for time.Now().Before(deadline) && done.Status != "completed" {
+		if _, err := worker.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := app.Get(ctx, "/v1/runs/"+run, &done); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if done.Status != "completed" {
+		t.Fatalf("run %s", done.Status)
+	}
+	if got := calls(t, log); strings.Join(got, ",") != "plan,search/0,search/1,answer" {
+		t.Fatalf("calls %v", got)
+	}
+	first := done.Steps[0].Attempts[0]
+	for _, a := range done.Steps[0].Attempts {
+		if a.Number == 1 {
+			first = a
+		}
+	}
+	if first.Retry == nil || first.Retry.Reason != "worker_lost" {
+		t.Fatalf("first attempt retry %+v", first.Retry)
+	}
+}
+
+// Runs only as the helper process of TestIntegrationKilledWorkerIsReplaced.
+func TestHelperDoomedWorker(t *testing.T) {
+	if os.Getenv("LOOM_GO_DOOMED_WORKER") == "" {
+		t.Skip("helper process only")
+	}
+	url := os.Getenv("LOOM_URL")
+	worker := &Worker{Client: NewClient(url, "worker"), Name: "go-doomed", Logger: quiet,
+		Handlers: map[Operation]Handler{{"agent.research", "1"}: killDemo(os.Getenv("LOOM_GO_CALL_LOG"), true)}}
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		_, _ = worker.RunOnce(context.Background())
+		time.Sleep(100 * time.Millisecond)
+	}
+	os.Exit(1) // the handler should have exited the process before this
+}
+
+// plan, two searches and an answer, each logged when it really runs. The
+// doomed worker exits after the searches, as a killed process would.
+func killDemo(log string, die bool) Handler {
+	record := func(name string) {
+		f, err := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err == nil {
+			fmt.Fprintln(f, name)
+			f.Close()
+		}
+	}
+	return func(c *Context) (any, error) {
+		for _, name := range []string{"plan", "search/0", "search/1"} {
+			effect := ReadOnly
+			if name == "plan" {
+				effect = Billable
+			}
+			if _, err := Step(c, name, effect, func(StepInfo) (string, error) { record(name); return name, nil }); err != nil {
+				return nil, err
+			}
+		}
+		if die {
+			os.Exit(3) // Loom only sees the lease lapse
+		}
+		answer, err := Step(c, "answer", Billable, func(StepInfo) (string, error) { record("answer"); return "42", nil })
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"answer": answer}, nil
+	}
+}
+
+func calls(t *testing.T, log string) []string {
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Fields(string(data))
 }

@@ -98,7 +98,7 @@ Loom tests that back the Loom column:
   worker after three calls is replaced and the calls are not repeated" (embedded).
   Remote workers: `test_killed_worker_is_replaced_and_no_call_is_repeated` in
   [test_integration.py](../../packages/loom_python/tests/test_integration.py), which
-  kills a separate worker process. The same demo runs in JavaScript.
+  kills a separate worker process. The same demo runs in JavaScript and Go (`TestIntegrationKilledWorkerIsReplaced`).
 - **B:** journal_test.exs, the reconcile tests: "finds the effect records it without
   repeating the call", "knows the effect never started runs the call", "an effect
   nothing can settle is returned to the code by default, never repeated", plus the

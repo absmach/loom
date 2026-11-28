@@ -149,7 +149,8 @@ defmodule LoomCrashRecoveryTest do
           journaled: true
         },
         {"chat", "1"} => %{module: Chat, options: %{}, effect: :read_only, journaled: true},
-        {"stuck", "1"} => %{module: Stuck, options: options, effect: :read_only, journaled: true}
+        {"stuck", "1"} => %{module: Stuck, options: options, effect: :read_only, journaled: true},
+        {"look", "1"} => %{module: Work, options: options, effect: :read_only}
       }
     ]
 
@@ -537,5 +538,133 @@ defmodule LoomCrashRecoveryTest do
     {:ok, done} = await(i, run, :completed)
     assert {count(c, "quote"), count(c, "charge")} == {1, 1}
     assert %{"service_workflow_id" => _} = Enum.find(done.steps, &(&1.id == "pay")).output
+  end
+
+  test "a backfill accepted just before a restart runs each slot once", c do
+    hour = 3_600_000
+    start = div(System.system_time(:millisecond), hour) * hour - 10 * hour
+    d = new("crash-report") |> work("report")
+
+    command =
+      Loom.Schedule.create(d, "hourly", "create-hourly", %{},
+        interval_ms: hour,
+        start_at_unix_ms: start,
+        misfire: :skip,
+        misfire_grace_ms: 1000,
+        reason: "Hourly report"
+      )
+
+    {:ok, _} = Loom.create_schedule(c.i, @context, command)
+    {:ok, snapshot} = Loom.schedule(c.i, @context, "hourly")
+
+    {:ok, %{slots: 5}} =
+      Loom.backfill_schedule(
+        c.i,
+        @context,
+        Loom.Schedule.backfill(snapshot, "b1", start, start + 5 * hour, "Rebuild")
+      )
+
+    i = restart(c.spec)
+
+    history = fn ->
+      {:ok, %{occurrences: o}} = Loom.schedule_history(i, @context, "hourly")
+      o
+    end
+
+    eventually(fn ->
+      length(history.()) == 5 and Enum.all?(history.(), &(&1.status == :accepted))
+    end)
+
+    for %{workflow_id: run} <- history.(), do: {:ok, _} = await(i, run, :completed)
+    slots = Enum.map(history.(), & &1.scheduled_for_unix_ms)
+    assert slots == Enum.map(0..4, &(start + &1 * hour))
+    assert count(c, "report") == 5
+  end
+
+  test "a held run past its ttl still expires after a restart", c do
+    {:ok, current} = Loom.definition_pause(c.i, @context, "crash-ttl")
+
+    {:ok, _} =
+      Loom.set_definition_pause(c.i, @context, %{
+        command_id: "pause",
+        name: "crash-ttl",
+        expected_revision: current.revision,
+        paused: true,
+        reason: "maintenance"
+      })
+
+    d = new("crash-ttl") |> work("never")
+
+    {:ok, %{workflow_id: run}} =
+      Loom.submit(c.i, @context, Loom.Workflow.submission(d, "ttl", "ttl", %{}, ttl_ms: 1_500))
+
+    i = restart(c.spec)
+    {:ok, done} = await(i, run, :cancelled)
+    assert done.expired
+    assert count(c, "never") == 0
+  end
+
+  test "a rewind accepted just before a restart reruns only the chosen steps", c do
+    d = new("crash-rewind") |> work("a") |> work("b", ["a"]) |> work("c", ["b"])
+    run = submit(c.i, d, "rewind")
+    {:ok, _} = await(c.i, run, :completed)
+
+    {:ok, %{workflow_id: again}} =
+      Loom.rewind(c.i, @context, %{
+        schema_version: 1,
+        command_id: "again",
+        workflow_id: run,
+        step_id: "b"
+      })
+
+    i = restart(c.spec)
+    {:ok, _} = await(i, again, :completed)
+    assert {count(c, "a"), count(c, "b"), count(c, "c")} == {1, 2, 2}
+
+    assert {:ok, %{workflow_id: ^again}} =
+             Loom.rewind(i, @context, %{
+               schema_version: 1,
+               command_id: "again",
+               workflow_id: run,
+               step_id: "b"
+             })
+  end
+
+  test "a cached step result is served after a restart", c do
+    d =
+      new("crash-cache")
+      |> Loom.Workflow.operation("look", "look", "1",
+        input: %{"name" => "look"},
+        cache: %{ttl_ms: 60_000}
+      )
+
+    {:ok, _} = await(c.i, submit(c.i, d, "cache-1"), :completed)
+
+    i = restart(c.spec)
+    {:ok, done} = await(i, submit(i, d, "cache-2"), :completed)
+    assert count(c, "look") == 1
+    assert %{cached_from: %{workflow_id: _}} = hd(done.steps)
+  end
+
+  test "a bulk cancel just before a restart keeps its result and cancels every run", c do
+    d = new("crash-bulk") |> Loom.Workflow.wait("hold", "go", 600_000)
+    runs = for n <- 1..5, do: submit(c.i, d, "bulk-#{n}")
+
+    snapshots =
+      for run <- runs do
+        eventually(fn -> step_status(c.i, run, "hold") == :waiting_signal end)
+        {:ok, s} = Loom.get(c.i, @context, run)
+        s
+      end
+
+    command = Loom.Workflow.bulk_cancellation(snapshots, "bulk-stop", "maintenance")
+    {:ok, result} = Loom.bulk_cancel(c.i, @context, command)
+
+    i = restart(c.spec)
+    for run <- runs, do: {:ok, _} = await(i, run, :cancelled)
+    assert {:ok, after_restart} = Loom.bulk_result(i, @context, "bulk-stop")
+    assert after_restart.counts == result.counts or after_restart.status == :complete
+    assert {:ok, replay} = Loom.bulk_cancel(i, @context, command)
+    assert replay.command_id == "bulk-stop"
   end
 end
