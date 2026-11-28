@@ -475,6 +475,65 @@ defmodule LoomHTTPTest do
     _ = c
   end
 
+  test "an https destination checks that the certificate names its host", c do
+    named = fn name ->
+      ec() ++
+        [extensions: [{:Extension, {2, 5, 29, 17}, false, [dNSName: String.to_charlist(name)]}]]
+    end
+
+    operations =
+      for name <- ["localhost", "other.example"], into: %{} do
+        certs =
+          :public_key.pkix_test_data(%{
+            server_chain: %{root: ec(), intermediates: [], peer: named.(name)},
+            client_chain: %{root: ec(), intermediates: [], peer: ec()}
+          })
+
+        {port, responder} = Responder.start(self(), certs.server_config)
+        on_exit(fn -> Process.exit(responder, :kill) end)
+
+        # Only the private CA is added: the host name check stays Loom's default.
+        {{"https." <> name, "1"},
+         Loom.HTTP.operation(
+           base_url: "https://localhost:#{port}",
+           allow: [{"GET", "/s"}],
+           ssl: [cacerts: certs.client_config[:cacerts]]
+         )}
+      end
+
+    i =
+      start_supervised!(
+        {Loom,
+         id: Loom.PostgresTestStorage.id(),
+         storage: Loom.PostgresTestStorage.storage(),
+         authorization: %{module: Policy, options: %{}},
+         operations: operations},
+        id: :named_tls
+      )
+
+    run = fn destination, id ->
+      d = new("named") |> Loom.Workflow.http("call", destination, method: "GET", path: "/s")
+
+      {:ok, %{workflow_id: run}} =
+        Loom.submit(i, @context, Loom.Workflow.submission(d, id, id, %{}))
+
+      run
+    end
+
+    ok = run.("https.localhost", "n1")
+    assert_receive {:http, %{target: "/s"}, from}, 5_000
+    send(from, {200, [], "named"})
+    {:ok, done} = Loom.Testing.await_status(i, @context, ok, :completed, timeout: 10_000)
+    assert step(done, "call").output["body"] == "named"
+
+    # A certificate for another name fails the handshake; nothing is sent.
+    wrong = run.("https.other.example", "n2")
+    {:ok, failed} = Loom.Testing.await_status(i, @context, wrong, :failed, timeout: 10_000)
+    assert step(failed, "call").output == %{"error" => "connect_failed"}
+    refute_received {:http, _, _}
+    _ = c
+  end
+
   test "destinations are checked when the host registers them", c do
     assert c.billing.effect == :idempotent_mutation
     assert c.mailer.effect == :uncertain_mutation

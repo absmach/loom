@@ -133,7 +133,9 @@ bulk_retry_vm() ->
     ok = loom_pg_test_instance:vm_start(),
     ok = filelib:ensure_dir(filename:join(Dir, "manifest")),
     case Mode of "restore" -> ok = loom_pg_test_instance:restore(filename:join(Dir, "bulk.backup")); _ -> ok end,
-    with_instance(#{id => <<"bulk-retry-crash">>, storage => postgres_test}, fun(I, Policy) ->
+    %% The scenario is a restart that suspends the run: explicit recovery, not
+    %% the automatic default that reattaches it.
+    with_instance(#{id => <<"bulk-retry-crash">>, storage => postgres_test, restart_recovery => explicit}, fun(I, Policy) ->
         case Mode of
             "commit" ->
                 {C, Id} = bulk_retry_gap(I, Policy),
