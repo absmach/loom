@@ -19,9 +19,21 @@ initialize(Options) ->
                 Setting = #{version => 1, revision => 0, max_workers => maps:get(max_workers, Options, 4)},
                 ok = loom_store:put(Store, capacity_controls, #capacity_control{id = local_workers, data = Setting}),
                 {ok, Setting};
-            {ok, #capacity_control{data = Setting}} -> valid_setting(Setting)
+            {ok, #capacity_control{data = Setting}} ->
+                stored_differs(Options, Setting),
+                valid_setting(Setting)
         end
     end).
+
+%% A startup value seeds the setting once; later it changes only by command.
+%% Say so when the host's configuration no longer matches what is stored.
+stored_differs(Options, #{max_workers := Stored}) ->
+    case maps:get(max_workers, Options, 4) of
+        Stored -> ok;
+        Configured -> logger:warning("loom: instance ~ts keeps its stored max_workers ~p; the configured ~p "
+            "only seeds a new instance. Change it with a command.", [maps:get(instance_id, Options, <<"?">>), Stored, Configured])
+    end;
+stored_differs(_, _) -> ok.
 
 valid_setting(#{version := 1, revision := R, max_workers := N} = Setting)
         when is_integer(R), R >= 0, R =< 9007199254740991, is_integer(N), N >= 0, N =< 1024 ->

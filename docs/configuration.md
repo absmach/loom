@@ -108,7 +108,11 @@ command contracts. Common options are:
 | `remote` | Remote dispatch: `max_outstanding`, `lease_ms` (3 s to 10 min, default 30 s), `cancel_grace_ms`, and `recovery: :reattach` to resume runs whose remote attempts are all still live without any replacement (required by [high availability](high-availability.md)). |
 
 Keep operation versions and receipt verification compatible with retained attempts.
-Startup capacity defaults do not overwrite already persisted operator changes.
+Startup values for `budget_microunits`, `capacity.max_workers` and
+`capacity.max_outstanding` seed a new instance once. After that the stored setting
+wins, even if no operator ever changed it: change it with `set_budget`,
+`set_capacity` or `set_outstanding_capacity` (a warning is logged at startup when
+the configuration no longer matches).
 A new setting does not reset attempts, recover unknown effects or replenish budgets.
 
 ## Dashboard example environment

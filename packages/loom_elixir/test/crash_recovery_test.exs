@@ -99,6 +99,29 @@ defmodule LoomCrashRecoveryTest do
     end
   end
 
+  # A paid step: reports 10 microunits of verified usage.
+  defmodule Paid do
+    @behaviour Loom.Operation
+    def execute(envelope, %{counts: counts}) do
+      :ets.update_counter(counts, "paid", 1, {"paid", 0})
+
+      Loom.Operation.result(envelope, :completed, %{},
+        usage_microunits: 10,
+        receipt_ref: "verified-usage"
+      )
+    end
+  end
+
+  # A notification receiver that is down for its first `down` deliveries.
+  defmodule Receiver do
+    @behaviour Loom.Notifier
+    def notify(package, %{owner: owner, counts: counts, down: down}) do
+      calls = :ets.update_counter(counts, :deliveries, 1, {:deliveries, 0})
+      send(owner, {:notified, package.notification_id, package.attempt})
+      if calls <= down, do: {:error, :receiver_down}, else: {:ok, %{receipt_ref: "rcpt-#{calls}"}}
+    end
+  end
+
   @context %{
     schema_version: 1,
     scope: %{application: "sdk", tenant: "t", resource: "crash"},
@@ -666,5 +689,74 @@ defmodule LoomCrashRecoveryTest do
     assert after_restart.counts == result.counts or after_restart.status == :complete
     assert {:ok, replay} = Loom.bulk_cancel(i, @context, command)
     assert replay.command_id == "bulk-stop"
+  end
+
+  test "a notification that failed before a restart is delivered once after it", c do
+    notification = %{
+      types: [:run_failed],
+      adapter: Receiver,
+      adapter_options: %{owner: self(), counts: c.counts, down: 1},
+      retry_delay_ms: 1_500
+    }
+
+    spec = c.spec ++ [notification: notification]
+    i = restart(spec)
+    run = submit(i, new("crash-notify") |> work("bad"), "notify", %{"fail" => "bad"})
+    assert_receive {:notified, id, 1}, 5_000
+    eventually(fn -> match?(%{retried: 1}, Loom.Notifier.status(i)) end)
+
+    # The receiver was down; the retry is due after the restart.
+    i = restart(spec)
+    assert_receive {:notified, ^id, 2}, 10_000
+    refute_receive {:notified, _, _}, 2_000
+    assert %{delivered: 1} = Loom.Notifier.status(i)
+    {:ok, %{status: :failed}} = Loom.get(i, @context, run)
+  end
+
+  test "spend recorded before a restart still counts against the budget", c do
+    paid = %{
+      module: Paid,
+      options: %{counts: c.counts},
+      effect: :read_only,
+      reserve_microunits: 10
+    }
+
+    # A budget seeds a new instance once (later boot values do not change it),
+    # so this instance has it from its first start.
+    spec =
+      Keyword.update!(c.spec, :operations, &Map.put(&1, {"paid", "1"}, paid))
+      |> Keyword.put(:id, Loom.PostgresTestStorage.id())
+      |> Kernel.++(budget_microunits: 20)
+
+    i = restart(spec)
+
+    d =
+      Loom.Workflow.new("crash-paid",
+        definition_version: "1",
+        policy_version: "1",
+        limits: %{@limits | max_cost_microunits: 100}
+      )
+      |> Loom.Workflow.operation("pay", "paid", "1")
+
+    for n <- 1..2, do: {:ok, _} = await(i, submit(i, d, "paid-#{n}"), :completed)
+
+    i = restart(spec)
+    {:ok, denied} = await(i, submit(i, d, "paid-3"), :failed)
+
+    assert [%{budget: %{status: :denied, reason: :instance_budget_exhausted}}] =
+             hd(denied.steps).attempts
+
+    assert count(c, "paid") == 2
+  end
+
+  test "a budget added to the configuration later is not applied, and the host is told", c do
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        i = restart(c.spec ++ [budget_microunits: 20])
+        {:ok, budget} = Loom.budget(i, @context)
+        refute budget.enabled
+      end)
+
+    assert log =~ "keeps its stored budget_microunits"
   end
 end

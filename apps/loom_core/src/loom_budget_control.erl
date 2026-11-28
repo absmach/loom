@@ -14,9 +14,21 @@ initialize(Options) ->
                 ok = loom_store:put(Store, capacity_controls,
                     #capacity_control{id = operation_budget, data = Setting}),
                 {ok, Setting};
-            {ok, #capacity_control{data = Setting}} -> valid_setting(Setting)
+            {ok, #capacity_control{data = Setting}} ->
+                stored_differs(Options, Setting),
+                valid_setting(Setting)
         end
     end).
+
+%% A startup value seeds the setting once; later it changes only by command.
+%% Say so when the host's configuration no longer matches what is stored.
+stored_differs(Options, #{budget_microunits := Stored}) ->
+    case maps:get(budget_microunits, Options, undefined) of
+        Stored -> ok;
+        Configured -> logger:warning("loom: instance ~ts keeps its stored budget_microunits ~p; the configured ~p "
+            "only seeds a new instance. Change it with a command.", [maps:get(instance_id, Options, <<"?">>), Stored, Configured])
+    end;
+stored_differs(_, _) -> ok.
 
 valid_setting(#{version := 1, revision := R, budget_microunits := N} = Setting)
         when is_integer(R), R >= 0, R =< 9007199254740991,
