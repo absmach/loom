@@ -222,9 +222,18 @@ normalize(#{kind := event, event_type := Type, timeout_ms := T} = R)
                   event => #{type => Type, filter => Filter}}};
         _ -> error
     end;
+%% A detached spawn starts a top-level run that outlives this one; it is part of
+%% the entry's identity, so an attempt that changes it diverges.
 normalize(#{kind := spawn, child := Name} = R) when is_binary(Name) ->
     Input = maps:get(input, R, null),
-    {ok, spawn, idempotent_mutation, #{<<"child">> => Name, <<"input">> => Input}, #{child => Name, input => Input}};
+    case maps:get(detached, R, false) of
+        false ->
+            {ok, spawn, idempotent_mutation, #{<<"child">> => Name, <<"input">> => Input}, #{child => Name, input => Input}};
+        true ->
+            {ok, spawn, idempotent_mutation, #{<<"child">> => Name, <<"input">> => Input, <<"detached">> => true},
+                #{child => Name, input => Input, detached => true}};
+        _ -> error
+    end;
 normalize(#{kind := join, keys := Keys}) when is_list(Keys), length(Keys) >= 1, length(Keys) =< 64 ->
     case lists:all(fun valid_key/1, Keys) andalso length(lists:usort(Keys)) =:= length(Keys) of
         true -> {ok, join, read_only, Keys, #{keys => Keys}};
@@ -326,7 +335,8 @@ begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
                     case Pause of
                         none -> put(Store, Id, Base#{status => open}), {ok, #{state => new}};
                         #{cache := Cache} -> cached_call(Store, Envelope, Id, Base, Cache, Digest);
-                        #{child := Name, input := Input} -> spawn_entry(Store, Envelope, E, Id, Base, Name, Input);
+                        #{child := Name, input := Input} = Spawn ->
+                            spawn_entry(Store, Envelope, E, Id, Base, Name, Input, maps:get(detached, Spawn, false));
                         #{continue := Input} -> continue_entry(Store, Envelope, E, Id, Base, Input);
                         #{token := Signal} ->
                             completed_entry(Store, Id, Base, #{<<"token">> => loom_waitpoint:create(Store, Envelope, Signal)});
@@ -533,23 +543,27 @@ wait_entry(Store, Envelope, Id, Base, Pause, Now) ->
     end,
     {ok, #{state => yield}}.
 
-spawn_entry(Store, Envelope, E, Id, Base, Name, Input) ->
+%% A detached run is a top-level run of its own: no nesting depth, deadline or
+%% budget from this run, and not cancelled with it. It counts toward
+%% `max_children` like a child.
+spawn_entry(Store, Envelope, E, Id, Base, Name, Input, Detached) ->
     {ok, P} = loom_store:get(Store, projects, maps:get(workflow_id, Envelope)),
     Step = loom_workflow:step(P, maps:get(task_id, Envelope)),
     Spawn = maps:get(spawn, Step, #{definitions => [], max_children => 0}),
     Known = [D || #{name := N, definition := D} <- maps:get(definitions, Spawn), N =:= Name],
-    Depth = length(loom_call_usage:ancestors(Store, P)),
+    Depth = case Detached of true -> 0; false -> length(loom_call_usage:ancestors(Store, P)) end,
     case {Known, length(spawned_children(Store, Envelope)) < maps:get(max_children, Spawn), Depth < ?MAX_DEPTH} of
         {[], _, _} -> err(spawn_not_declared);
         {_, false, _} -> err(spawn_limit_reached);
         {_, _, false} -> err(child_depth_exceeded);
         {[_], true, true} ->
             W = loom_workflow:metadata(P),
-            CommandId = <<"spawn-", (binary:encode_hex(crypto:hash(sha256, term_to_binary(
+            Prefix = case Detached of true -> <<"detached-">>; false -> <<"spawn-">> end,
+            CommandId = <<Prefix/binary, (binary:encode_hex(crypto:hash(sha256, term_to_binary(
                 {P#project.id, maps:get(task_id, Envelope), maps:get(key, Base)}, [deterministic])), lowercase))/binary>>,
             Child = loom_workflow:id(maps:get(instance_id, W), maps:get(scope, maps:get(context, W)), CommandId),
             D = Base#{status => spawning, child => Name, child_input => Input, command_id => CommandId,
-                child_workflow_id => Child, attempt_id => E#execution.id},
+                child_workflow_id => Child, attempt_id => E#execution.id, detached => Detached},
             put(Store, Id, D),
             {submit, Id, D}
     end.
@@ -568,8 +582,8 @@ continue_entry(Store, Envelope, E, Id, Base, Input) ->
     {submit, Id, D}.
 
 join_entry(Store, Envelope, Id, Base, Keys) ->
-    Spawned = maps:from_list([{K, C} || #journal_entry{data = #{key := K, kind := spawn, status := completed,
-        child_workflow_id := C}} <- entries(Store, Envelope)]),
+    Spawned = maps:from_list([{K, C} || #journal_entry{data = D = #{key := K, kind := spawn, status := completed,
+        child_workflow_id := C}} <- entries(Store, Envelope), maps:get(detached, D, false) =:= false]),
     case lists:all(fun(K) -> maps:is_key(K, Spawned) end, Keys) of
         false -> err(join_unknown_child);
         true ->
@@ -628,6 +642,35 @@ submit_child(Options, Envelope, Id, #{kind := continue, child_input := Input, co
             Settle(completed, #{workflow_id => Next}),
             {ok, #{state => completed, result => #{workflow_id => Next}}};
         {error, #{code := unavailable}} = Error -> Error;
+        {error, #{code := Code}} ->
+            Result = #{<<"reason">> => atom_to_binary(Code)},
+            Settle(failed, Result),
+            {ok, #{state => failed, result => Result}}
+    end;
+submit_child(Options, Envelope, Id, #{child := Name, child_input := Input, command_id := CommandId,
+        detached := true} = D) ->
+    Store = loom_services:store(Options),
+    {ok, P} = loom_store:get(Store, projects, maps:get(workflow_id, Envelope)),
+    Step = loom_workflow:step(P, maps:get(task_id, Envelope)),
+    [Definition] = [Def || #{name := N, definition := Def} <- maps:get(definitions, maps:get(spawn, Step)), N =:= Name],
+    W = loom_workflow:metadata(P), C = maps:get(context, W),
+    Command = (maps:with([priority, tags, session], maps:get(submission, W)))#{schema_version => 1,
+        command_id => CommandId, host_run_id => CommandId, definition => Definition, input => Input},
+    {loom_service, Registry, _} = maps:get(job_sup, Options),
+    Settle = fun(Status, Result) ->
+        loom_store:transaction(Store, fun() -> settle_spawn(Store, Id, Status, Result) end) end,
+    Origin = #{workflow_id => P#project.id, step_id => maps:get(id, Step), key => maps:get(key, D)},
+    Submitted = case loom_authorization:check(Options, child_start, C,
+            #{workflow_id => P#project.id, step => Step, detached => true}) of
+        ok -> loom_control:submit_scheduled(Registry, (maps:merge(Options, maps:with([traceparent], W)))#{
+            started_by => Origin}, C, Command);
+        Error -> Error
+    end,
+    case Submitted of
+        {ok, #{workflow_id := Run}} ->
+            Settle(completed, #{workflow_id => Run}),
+            {ok, #{state => completed, result => #{workflow_id => Run}}};
+        {error, #{code := unavailable}} = Unavailable -> Unavailable;
         {error, #{code := Code}} ->
             Result = #{<<"reason">> => atom_to_binary(Code)},
             Settle(failed, Result),

@@ -687,7 +687,17 @@ func (c *Context) ContinueAs(input any) error {
 
 // Spawn starts a child run of the definition declared as name; returns its ID.
 func (c *Context) Spawn(key, name string, input any) (string, error) {
-	r, err := c.begin(map[string]any{"key": key, "kind": "spawn", "child": name, "input": input})
+	return c.spawn(map[string]any{"key": key, "kind": "spawn", "child": name, "input": input}, key)
+}
+
+// SpawnDetached starts a top-level run of the definition declared as name that
+// outlives this one: it is not cancelled with this run and cannot be joined.
+func (c *Context) SpawnDetached(key, name string, input any) (string, error) {
+	return c.spawn(map[string]any{"key": key, "kind": "spawn", "child": name, "input": input, "detached": true}, key)
+}
+
+func (c *Context) spawn(entry map[string]any, key string) (string, error) {
+	r, err := c.begin(entry)
 	if err != nil {
 		return "", err
 	}

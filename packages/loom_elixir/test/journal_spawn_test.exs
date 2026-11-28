@@ -30,6 +30,45 @@ defmodule LoomJournalSpawnTest do
     end
   end
 
+  # Starts a detached run (and, in "wait" mode, an ordinary child too), then waits,
+  # fails, or reports what a second spawn and a join of it return.
+  defmodule Detacher do
+    @behaviour Loom.Operation
+    def execute(envelope, options) do
+      mode = envelope.input["workflow"]["mode"]
+
+      {:ok, bg} =
+        Loom.Journal.spawn(options, "bg", "blocked", %{"from" => "parent"}, detached: true)
+
+      case mode do
+        "wait" ->
+          {:ok, fg} = Loom.Journal.spawn(options, "fg", "blocked", %{})
+          send(:persistent_term.get(:loom_detach_owner), {:spawned, bg, fg})
+          {:ok, _} = Loom.Journal.wait(options, "hold", "never", 60_000)
+          Loom.Operation.result(envelope, :completed, %{})
+
+        "fail" ->
+          Loom.Operation.result(envelope, :failed, %{"detached" => bg.workflow_id},
+            retryable: false
+          )
+
+        "join" ->
+          {:ok, again} =
+            Loom.Journal.spawn(options, "bg", "blocked", %{"from" => "parent"}, detached: true)
+
+          joined = Loom.Journal.join(options, "all", ["bg"])
+          over = Loom.Journal.spawn(options, "more", "blocked", %{}, detached: true)
+
+          Loom.Operation.result(envelope, :completed, %{
+            "same" => again == bg,
+            "join" => inspect(joined),
+            "over" => inspect(over),
+            "detached" => bg.workflow_id
+          })
+      end
+    end
+  end
+
   defmodule Child do
     @behaviour Loom.Operation
     def execute(envelope, _) do
@@ -68,6 +107,12 @@ defmodule LoomJournalSpawnTest do
              journaled: true
            },
            {"agent.plain", "1"} => %{module: Fanout, options: %{}, effect: :read_only},
+           {"agent.detach", "1"} => %{
+             module: Detacher,
+             options: %{},
+             effect: :read_only,
+             journaled: true
+           },
            {"fixture.child", "1"} => %{module: Child, options: %{}, effect: :read_only}
          }}
       )
@@ -197,6 +242,64 @@ defmodule LoomJournalSpawnTest do
 
     assert [%{status: :yielded}, %{status: :completed}] =
              hd(done.steps).attempts |> Enum.sort_by(& &1.number)
+  end
+
+  # The parent has 5 s; its spawned definition 60 s.
+  defp detacher(max \\ 3) do
+    d = parent([%{name: "blocked", definition: waiting_child()}], "agent.detach", max)
+    %{d | limits: %{d.limits | max_duration_ms: 5_000}}
+  end
+
+  test "a detached run outlives a cancelled parent; an ordinary child does not", %{i: i} do
+    :persistent_term.put(:loom_detach_owner, self())
+    on_exit(fn -> :persistent_term.erase(:loom_detach_owner) end)
+    {:ok, %{workflow_id: run}} = submit(i, detacher(), "detach-wait", %{"mode" => "wait"})
+    assert_receive {:spawned, %{workflow_id: bg}, %{workflow_id: fg}}, 5_000
+
+    # The step yields into its wait; cancel once it is there, at that revision.
+    waiting =
+      Enum.find_value(1..400, fn _ ->
+        {:ok, s} = Loom.get(i, @context, run)
+        (hd(s.steps).status == :waiting_signal && s) || (Process.sleep(25) && nil)
+      end)
+
+    {:ok, _} = Loom.cancel(i, @context, Loom.Workflow.cancellation(waiting, "stop", "done"))
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :cancelled, timeout: 10_000)
+    {:ok, _} = Loom.Testing.await_status(i, @context, fg, :cancelled, timeout: 10_000)
+
+    Process.sleep(200)
+    {:ok, detached} = Loom.get(i, @context, bg)
+    assert detached.status == :running
+    assert detached.started_by == %{workflow_id: run, step_id: "fanout", key: "bg"}
+    assert detached.name == "blocked"
+    {:ok, child} = Loom.get(i, @context, fg)
+    assert child.started_by == :null
+
+    # Its own deadline; an ordinary child is held to the parent's.
+    assert detached.deadline_unix_ms - detached.created_at_unix_ms == 60_000
+    {:ok, parent} = Loom.get(i, @context, run)
+    assert child.deadline_unix_ms <= parent.deadline_unix_ms
+
+    {:ok, %{workflows: listed}} = Loom.list(i, @context, status: :running)
+    assert bg in Enum.map(listed, & &1.workflow_id)
+  end
+
+  test "a detached run outlives a failed parent", %{i: i} do
+    {:ok, %{workflow_id: run}} = submit(i, detacher(), "detach-fail", %{"mode" => "fail"})
+    {:ok, failed} = Loom.Testing.await_status(i, @context, run, :failed, timeout: 10_000)
+    bg = hd(failed.steps).output["detached"]
+    Process.sleep(200)
+    assert {:ok, %{status: :running}} = Loom.get(i, @context, bg)
+  end
+
+  test "a detached run is started once, cannot be joined, and counts as a child", %{i: i} do
+    {:ok, %{workflow_id: run}} = submit(i, detacher(1), "detach-join", %{"mode" => "join"})
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+    output = hd(done.steps).output
+    assert output["same"] == true
+    assert output["join"] =~ "join_unknown_child"
+    assert output["over"] =~ "spawn_limit_reached"
+    assert {:ok, %{status: :running}} = Loom.get(i, @context, output["detached"])
   end
 
   test "spawn needs a journaled operation", %{i: i} do

@@ -418,9 +418,13 @@ class Context:
         """
         self._begin({"key": key, "kind": "respond", "input": value})
 
-    def spawn(self, key: str, name: str, input: Any = None) -> str:
-        """Start a child run of the definition declared as ``name``; returns its workflow ID."""
-        reply = self._begin({"key": key, "kind": "spawn", "child": name, "input": input})
+    def spawn(self, key: str, name: str, input: Any = None, detached: bool = False) -> str:
+        """Start a child run of the definition declared as ``name``; returns its workflow ID.
+        With ``detached=True`` it is a top-level run that outlives this one (not joinable)."""
+        entry = {"key": key, "kind": "spawn", "child": name, "input": input}
+        if detached:
+            entry["detached"] = True
+        reply = self._begin(entry)
         if reply["state"] == "completed":
             return reply["result"]["workflow_id"]
         raise StepError(key, reply.get("result"))

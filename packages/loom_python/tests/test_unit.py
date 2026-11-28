@@ -29,6 +29,15 @@ class ContextTest(unittest.TestCase):
         ctx = Context(FakeClient([{"state": "completed", "result": {"x": 1}}]), IDENTITY, {})
         self.assertEqual(ctx.step("plan", "billable", lambda: self.fail("ran again")), {"x": 1})
 
+    def test_detached_spawn_asks_for_a_top_level_run(self):
+        client = FakeClient([{"state": "completed", "result": {"workflow_id": "bg"}},
+                             {"state": "completed", "result": {"workflow_id": "fg"}}])
+        ctx = Context(client, IDENTITY, {})
+        self.assertEqual(ctx.spawn("bg", "leaf", detached=True), "bg")
+        self.assertEqual(ctx.spawn("fg", "leaf"), "fg")
+        self.assertIs(client.calls[0][1]["detached"], True)
+        self.assertNotIn("detached", client.calls[1][1])
+
     def test_paused_run_ends_the_attempt_at_a_call(self):
         ctx = Context(FakeClient([{"state": "yield"}]), IDENTITY, {})
         with self.assertRaises(Yield):

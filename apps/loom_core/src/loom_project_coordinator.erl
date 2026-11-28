@@ -49,7 +49,14 @@ init({Sup, P, Tasks, O}) ->
     end,
     {ok, #state{project_sup = Sup, project = Project, options = O,
         task_status = maps:get(statuses, W), polling = Polling}}.
-handle_call({workflow_command, Type, Context, Command}, _, State = #state{options = #{profile := embedded}}) ->
+%% Pause and unpause without an expected revision act on whatever the run's
+%% revision is: one that moved on while committing (a step's own progress) is
+%% tried again rather than refused. A refused save committed nothing.
+handle_call({workflow_command, Type, Context, Command}, From, State = #state{options = #{profile := embedded}})
+        when (Type =:= pause orelse Type =:= unpause), not is_map_key(expected_revision, Command) ->
+    unrevised({workflow_command_once, Type, Context, Command}, From, State, 5);
+handle_call({Tag, Type, Context, Command}, _, State = #state{options = #{profile := embedded}})
+        when Tag =:= workflow_command; Tag =:= workflow_command_once ->
     {ok, Current} = loom_store:get(loom_services:store(State#state.options), projects, (State#state.project)#project.id),
     case loom_workflow:prepare_command(Type, Current, Context, Command, State#state.options) of
         {ok, Reply, _, replay} -> {reply, {ok, Reply}, State};
@@ -207,6 +214,12 @@ evaluate_readiness(S = #state{project = #project{status = active}}) ->
         end
     end, S#state.task_pids), S;
 evaluate_readiness(S) -> S.
+
+unrevised(Call, From, State, Tries) ->
+    case handle_call(Call, From, State) of
+        {reply, {error, #{code := stale_revision}}, Same} when Tries > 1 -> unrevised(Call, From, Same, Tries - 1);
+        Reply -> Reply
+    end.
 
 %% Pause and unpause commit through `Save`; a concurrent change of the run
 %% answers stale_revision, as for other commands.

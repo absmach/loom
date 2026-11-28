@@ -54,6 +54,36 @@ separate and do not retroactively create a budget tree. Opt-in remote reattachme
 covers compatible loops, waits and child steps. Local effects retain the existing
 explicit reconciliation rules.
 
+## Runtime children and detached runs
+
+A journaled step can start runs while it executes: `Loom.Journal.spawn(options, key,
+name, input)` (`ctx.spawn` in JavaScript and Python, `c.Spawn` in Go) starts a child of
+a definition the step declares in `spawn: %{definitions: [%{name, definition}],
+max_children: n}`, and `join` waits for children without holding a worker. A child
+shares the parent's scope, deadline and budget, and is cancelled with it.
+
+A **detached run** is started the same way with `detached: true` (`ctx.spawn(key,
+name, input, { detached: true })`, `ctx.spawn(..., detached=True)`,
+`c.SpawnDetached`), for work that must happen even if the step's run is cancelled
+or fails: a cleanup, a notification, a long follow-up job.
+
+```elixir
+{:ok, %{workflow_id: id}} =
+  Loom.Journal.spawn(options, "index", "reindex", %{"doc" => doc_id}, detached: true)
+```
+
+- It is a top-level run: its own deadline and budget from its definition's limits,
+  the scope's current worker build, no nesting depth, and it is not cancelled when
+  the run that started it is cancelled or fails.
+- It reports `started_by` (`{workflow_id, step_id, key}`) and keeps the starting
+  run's scope, actor, priority, tags and session.
+- Its definition must be declared in the step's `spawn`, and it counts toward
+  `max_children`. It cannot be joined (`join_unknown_child`).
+- The spawn is a journal entry: a later attempt gets the same run instead of
+  starting a second one, and `detached` is part of the entry, so changing it under
+  the same key is a `journal_divergence`.
+- It needs `child_start` (the resource has `detached: true`) and `submit` authority.
+
 ## Waitpoint tokens
 
 A journaled step can wait for an external system or a person that holds no Loom

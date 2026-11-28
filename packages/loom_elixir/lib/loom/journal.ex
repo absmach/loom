@@ -184,11 +184,27 @@ defmodule Loom.Journal do
   The child inherits this run's scope, deadline and budget; at most `max_children`
   may be started per step and runtime children nest at most 8 deep. Cancelling this
   run cancels its runtime children.
+
+  With `detached: true` the run is started as a top-level run of its own that
+  outlives this one: it has its own deadline, budget and worker build, is not
+  cancelled with this run, cannot be joined (`join_unknown_child`), and reports
+  `started_by` (`%{workflow_id, step_id, key}`). It is still declared in `spawn`,
+  counts toward `max_children`, inherits this run's scope, actor, priority, tags
+  and session, and needs `child_start` (with `detached: true` in the resource) and
+  `submit` authority. Use it for follow-up work that must happen even if this run
+  is cancelled or fails, such as a cleanup or a notification.
   """
-  def spawn(options, key, name, input \\ :null) do
+  def spawn(options, key, name, input \\ :null, spawn_options \\ []) do
+    entry = %{action: :begin_entry, key: key, kind: :spawn, child: name, input: input}
+
+    entry =
+      if Keyword.get(spawn_options, :detached, false),
+        do: Map.put(entry, :detached, true),
+        else: entry
+
     case Map.get(options, :loom_journal) do
       journal when is_function(journal, 1) ->
-        case journal.(%{action: :begin_entry, key: key, kind: :spawn, child: name, input: input}) do
+        case journal.(entry) do
           {:ok, %{state: :completed, result: result}} -> {:ok, result}
           {:ok, %{state: :failed, result: result}} -> {:error, result}
           error -> error

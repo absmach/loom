@@ -299,8 +299,10 @@ cancel_runtime(P, O) ->
     Store = loom_services:store(O), W = loom_workflow:metadata(P), C = maps:get(context, W),
     {loom_service, Registry, _} = maps:get(job_sup, O),
     Children = [Id || TaskId <- maps:values(maps:get(task_ids, W)),
-        #journal_entry{data = #{kind := spawn, child_workflow_id := Id}} <-
-            loom_store:journal_entries(Store, P#project.id, TaskId)],
+        #journal_entry{data = D = #{kind := spawn, child_workflow_id := Id}} <-
+            loom_store:journal_entries(Store, P#project.id, TaskId),
+        %% A detached run outlives this one.
+        maps:get(detached, D, false) =:= false],
     lists:foreach(fun(Id) ->
         case loom_store:get(Store, projects, Id) of
             {ok, Child = #project{status = active}} ->

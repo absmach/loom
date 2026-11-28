@@ -251,7 +251,8 @@ export class Context {
     type: string,
     options: { match?: Condition[]; timeoutMs: number },
   ): Promise<{ received: boolean; event: { id: string; type: string; payload: Json } | null }>;
-  spawn(key: string, name: string, input?: Json): Promise<string>;
+  /** With { detached: true }, a top-level run that outlives this one (not joinable). */
+  spawn(key: string, name: string, input?: Json, options?: { detached?: boolean }): Promise<string>;
   join(key: string, spawnKeys: string[]): Promise<Record<string, { status: string; workflow_id: string; output: Json }>>;
 }
 

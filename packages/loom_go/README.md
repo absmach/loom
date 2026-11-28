@@ -66,7 +66,7 @@ func research(c *loom.Context) (any, error) {
 | `c.WaitForEvent(key, type, timeout, loom.Equals(path, v)...)` | The next matching published event, or nil on timeout. |
 | `c.Receive(key, timeout)` | The next message sent to the run's inbox, or nil; a zero timeout never waits. |
 | `c.CreateWaitpoint(key, signal)` | A token and URL that deliver `signal` once, without a credential. |
-| `c.Spawn(key, name, input)`, `c.Join(key, spawnKeys...)` | Child runs and their outcomes. |
+| `c.Spawn(key, name, input)`, `c.Join(key, spawnKeys...)` | Child runs and their outcomes. `c.SpawnDetached` starts a [detached run](../../docs/execution-primitives.md#runtime-children-and-detached-runs) that outlives this one. |
 | `c.ContinueAs(input)` | Starts the successor run; return its error from the handler. |
 | `c.SetMetadata(key, value)`, `c.UpdateMetadata(updates...)` | Update the run's metadata that clients read with the run; last write wins, not journaled. |
 | `c.Emit(channel, data)`, `c.Log(level, msg, fields)` | Append to the run's output stream. |

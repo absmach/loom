@@ -595,6 +595,50 @@ defmodule Loom.Server.RemoteJournalTest do
     eventually(fn -> match?({:ok, %{"status" => "completed"}}, Loom.Client.get(c.app, c.id)) end)
   end
 
+  test "a remote worker starts a detached run that outlives the cancelled parent", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+
+    detached =
+      Map.merge(first, %{
+        "key" => "bg",
+        "kind" => "spawn",
+        "child" => "leaf",
+        "input" => %{"n" => 1},
+        "detached" => true
+      })
+
+    assert {:ok, %{"state" => "completed", "result" => %{"workflow_id" => run}}} =
+             W.journal_begin(c.worker, detached)
+
+    # The same key without `detached` is another entry: a divergence.
+    assert {:error, %{response: %{"error" => %{"code" => "journal_divergence"}}}} =
+             W.journal_begin(c.worker, Map.delete(detached, "detached"))
+
+    assert {:error, %{status: 422}} =
+             W.journal_begin(c.worker, %{detached | "key" => "x", "detached" => "yes"})
+
+    join = Map.merge(first, %{"key" => "all", "kind" => "join", "keys" => ["bg"]})
+
+    assert {:error, %{response: %{"error" => %{"code" => "join_unknown_child"}}}} =
+             W.journal_begin(c.worker, join)
+
+    {:ok, parent} = Loom.Client.get(c.app, c.id)
+
+    assert {:ok, _} =
+             Loom.Client.cancel(c.app, c.id, %{
+               "command_id" => "stop",
+               "expected_revision" => parent["revision"],
+               "reason" => "done"
+             })
+
+    eventually(fn -> match?({:ok, %{"status" => "cancelled"}}, Loom.Client.get(c.app, c.id)) end)
+
+    assert {:ok, %{"status" => status, "started_by" => started}} = Loom.Client.get(c.app, run)
+    assert status in ["running", "completed"]
+    assert started == %{"workflow_id" => c.id, "step_id" => "draft", "key" => "bg"}
+  end
+
   test "a remote worker streams entries that applications read as JSON and SSE pages", c do
     first = claim(c, 1)
 

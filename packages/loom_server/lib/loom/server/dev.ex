@@ -148,17 +148,27 @@ defmodule Loom.Server.Dev do
   # `{"base_url", "allow": [["POST", "/v1/x"]], "headers": {"name": "value" |
   # {"env": "VAR", "prefix": "Bearer "}}, "idempotency_header", "effect",
   # "timeout_ms", "max_response_bytes", "response_headers", "allow_http"}`.
-  @http_keys ~w(base_url allow headers idempotency_header effect timeout_ms max_response_bytes response_headers allow_http)
+  @http_keys %{
+    "base_url" => :base_url,
+    "allow" => :allow,
+    "headers" => :headers,
+    "idempotency_header" => :idempotency_header,
+    "effect" => :effect,
+    "timeout_ms" => :timeout_ms,
+    "max_response_bytes" => :max_response_bytes,
+    "response_headers" => :response_headers,
+    "allow_http" => :allow_http
+  }
   defp http(%{"base_url" => _, "allow" => allow} = spec) do
-    unknown = Map.keys(spec) -- @http_keys
+    unknown = Map.keys(spec) -- Map.keys(@http_keys)
     if unknown != [], do: raise(ArgumentError, "unknown http options: #{inspect(unknown)}")
 
     options =
-      Enum.flat_map(spec, fn
-        {"allow", _} -> [allow: Enum.map(allow, fn [m, p] -> {m, p} end)]
-        {"headers", h} -> [headers: Map.new(h, fn {k, v} -> {k, header(v)} end)]
-        {"effect", e} when e in @effects -> [effect: String.to_existing_atom(e)]
-        {key, value} -> [{String.to_existing_atom(key), value}]
+      Enum.map(spec, fn
+        {"allow", _} -> {:allow, Enum.map(allow, fn [m, p] -> {m, p} end)}
+        {"headers", h} -> {:headers, Map.new(h, fn {k, v} -> {k, header(v)} end)}
+        {"effect", e} when e in @effects -> {:effect, String.to_existing_atom(e)}
+        {key, value} -> {Map.fetch!(@http_keys, key), value}
       end)
 
     Loom.HTTP.operation(options)

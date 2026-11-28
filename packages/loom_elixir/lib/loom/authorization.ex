@@ -44,6 +44,9 @@ defmodule Loom.Authorization do
   `:bulk_retry` receives its complete frozen retry batch at the same boundaries;
   each item still needs `:retry` permission and verified retry-safe evidence. Bulk
   authority does not replace the existing admission, dispatch or worker checks.
+  `:child_start` receives `%{workflow_id: parent, step: step}` before a journaled
+  step's `spawn` starts a run, with `detached: true` added for a detached run;
+  the run's submission is then authorized as `:submit`.
   `:bulk_select` receives the complete search-selected batch command (its
   `operation` and `selection`) before the search and before each pending item;
   each item still needs that operation's own permission (`:cancel`, `:pause`,

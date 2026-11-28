@@ -52,6 +52,7 @@ defmodule Loom.Server.Workers do
     "signal_name" => :signal_name,
     "timeout_ms" => :timeout_ms,
     "child" => :child,
+    "detached" => :detached,
     "channel" => :channel,
     "data" => :data,
     "keys" => :keys,

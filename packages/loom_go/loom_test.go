@@ -210,6 +210,19 @@ func TestAPausedRunEndsTheAttemptAtACall(t *testing.T) {
 	}
 }
 
+func TestSpawnDetachedAsksForATopLevelRun(t *testing.T) {
+	f, client := setup(t)
+	f.pauses["bg"] = map[string]any{"state": "completed", "result": map[string]any{"workflow_id": "w2"}}
+	id, err := attempt(t, client, "a1").SpawnDetached("bg", "cleanup", map[string]any{"n": 1})
+	if err != nil || id != "w2" || f.bodies["journal_begin"]["detached"] != true || f.bodies["journal_begin"]["kind"] != "spawn" {
+		t.Fatalf("id %v err %v body %v", id, err, f.bodies["journal_begin"])
+	}
+	f.pauses["fg"] = f.pauses["bg"]
+	if _, err := attempt(t, client, "a2").Spawn("fg", "cleanup", nil); err != nil || f.bodies["journal_begin"]["detached"] != nil {
+		t.Fatalf("plain spawn sent %v (%v)", f.bodies["journal_begin"], err)
+	}
+}
+
 func TestAnUnsettledEffectIsRecordedUncertainAndReturned(t *testing.T) {
 	f, client := setup(t)
 	f.pauses["send"] = map[string]any{"state": "unknown", "idempotency_key": "loom_k", "on_unresolved": "surface"}

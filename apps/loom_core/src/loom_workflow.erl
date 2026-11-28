@@ -47,7 +47,7 @@ build(Options, Context, Command) ->
     #project{id = Id, requested_by = maps:get(id, maps:get(actor, Context)),
         created_at = Now div 1000, planning_context = #{workflow => maps:merge(maps:merge(maps:merge(W, Rewind),
             maps:with([traceparent, orchestrated_parent, orchestrated_step, orchestrated_entry, orchestrated_item,
-                continued_from, handles_failure_of, compensates, replayed_from, schedule, called_by], Options)),
+                continued_from, handles_failure_of, compensates, replayed_from, schedule, called_by, started_by], Options)),
             loom_worker_build:pin(Options, Definition))}}.
 
 hash(Value) ->
@@ -363,6 +363,7 @@ summary(Project) ->
         rewound_from => maps:get(rewound_from, W, null),
         schedule => maps:get(schedule, W, null),
         called_by => maps:get(called_by, W, null),
+        started_by => maps:get(started_by, W, null),
         definition_version => maps:get(definition_version, Definition), policy_version => maps:get(policy_version, Definition),
         revision => maps:get(revision, W), status => Status,
         created_at_unix_ms => maps:get(created_at, W), deadline_unix_ms => maps:get(deadline, W),

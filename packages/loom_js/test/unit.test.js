@@ -69,6 +69,12 @@ test("pauses yield the first time, then return", async () => {
   assert.deepEqual(await timed.wait("w", "go", 10), { signalled: false, value: null });
   const spawned = new Context(new FakeClient([{ state: "completed", result: { workflow_id: "child" } }]), IDENTITY, {});
   assert.equal(await spawned.spawn("s", "leaf", { n: 1 }), "child");
+  const client = new FakeClient([{ state: "completed", result: { workflow_id: "bg" } }, { state: "completed", result: { workflow_id: "fg" } }]);
+  const both = new Context(client, IDENTITY, {});
+  assert.equal(await both.spawn("bg", "leaf", null, { detached: true }), "bg");
+  assert.equal(await both.spawn("fg", "leaf"), "fg");
+  assert.equal(client.calls[0][1].detached, true);
+  assert.equal("detached" in client.calls[1][1], false);
 });
 
 async function complete(handler, replies = []) {

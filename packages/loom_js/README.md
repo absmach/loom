@@ -106,7 +106,7 @@ await worker.run({ signal: stop.signal });   // idle discovery waits for new wor
 | `ctx.onQuery(name, fn)` | Answers `client.query(runId, name, args)` with `fn(args)` while this attempt runs; nothing is recorded. |
 | `ctx.receive(key, { timeoutMs })` | Takes the next message sent to the run (`client.sendMessage`), in order and once: `{ message_id, sequence, value, sent_at_unix_ms }`. Pauses until one arrives, or resolves null after `timeoutMs`; with 0 it never waits. |
 | `ctx.waitForEvent(key, type, { match, timeoutMs })` | Pauses until the next published event of `type` whose payload matches every condition (at most 8, such as `{ path: ["total"], gte: 500 }`; operators are `equals`, `notEquals`, `in`, `notIn`, `gt`, `gte`, `lt`, `lte`, `exists`, `contains`, `startsWith`, see [conditions](../../docs/execution-primitives.md#conditions)); resolves `{ received, event: { id, type, payload } }`. |
-| `ctx.spawn(key, name, input)` | Starts a child run of a definition declared in the step's `spawn`; resolves its workflow ID. |
+| `ctx.spawn(key, name, input, { detached? })` | Starts a child run of a definition declared in the step's `spawn`; resolves its workflow ID. With `detached: true`, a [detached run](../../docs/execution-primitives.md#runtime-children-and-detached-runs) that outlives this one. |
 | `ctx.join(key, spawnKeys)` | Pauses until those children finish; resolves `{ [key]: { status, workflow_id, output } }`. |
 | `ctx.emit(channel, data)` | Appends JSON `data` to the run's output stream; resolves its sequence. |
 | `ctx.respond(key, value)` | Answers the request that resumed the wait recorded under `key`. |

@@ -447,9 +447,12 @@ export class Context {
     await this.#begin({ key, kind: "respond", input: value ?? null });
   }
 
-  /** Start a child run of the definition declared as `name`; resolves with its workflow ID. */
-  async spawn(key, name, input = null) {
-    const reply = await this.#begin({ key, kind: "spawn", child: name, input });
+  /**
+   * Start a child run of the definition declared as `name`; resolves with its workflow ID.
+   * With { detached: true } it is a top-level run that outlives this one (not joinable).
+   */
+  async spawn(key, name, input = null, { detached = false } = {}) {
+    const reply = await this.#begin({ key, kind: "spawn", child: name, input, ...(detached ? { detached: true } : {}) });
     if (reply.state === "completed") return reply.result.workflow_id;
     throw new StepError(key, reply.result ?? null);
   }
