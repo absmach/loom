@@ -667,6 +667,29 @@ type Waitpoint struct {
 	URL   string
 }
 
+// Ask asks a person a question and waits up to timeout (0: 7 days) for the
+// answer, given with Client.Answer or POST /v1/runs/:run/answers: (answer, true),
+// or (nil, false) on timeout. question is any JSON shown to whoever answers;
+// answerSchema (nil for none) is checked by Loom before an answer is accepted.
+// Questions and answers are not encrypted by a payload codec.
+func (c *Context) Ask(key string, question, answerSchema any, timeout time.Duration) (json.RawMessage, bool, error) {
+	if timeout == 0 {
+		timeout = 7 * 24 * time.Hour
+	}
+	fields := map[string]any{"key": key, "kind": "ask", "question": question, "timeout_ms": timeout.Milliseconds()}
+	if answerSchema != nil {
+		fields["answer_schema"] = answerSchema
+	}
+	r, err := c.pause(fields)
+	if err != nil {
+		return nil, false, err
+	}
+	if r.WaitOutcome == "timed_out" {
+		return nil, false, nil
+	}
+	return r.Result, true, nil
+}
+
 // Patched reports whether this step runs code patched under changeID, to change
 // code while runs are in flight: true the first time a step reaches it, unless an
 // earlier attempt already went past this point without the marker (then false,

@@ -268,6 +268,28 @@ test("patched asks for a patch marker and returns its recorded answer", async ()
   assert.deepEqual(client.calls[0][1], { ...IDENTITY, key: "patch:dedupe", kind: "patch" });
 });
 
+test("ask sends the question and schema and returns the answer or a timeout", async () => {
+  const client = new FakeClient([{ state: "completed", result: { ok: true }, wait_outcome: "signalled" },
+    { state: "completed", result: null, wait_outcome: "timed_out" }]);
+  const ctx = new Context(client, IDENTITY, {});
+  const schema = { type: "object" };
+  assert.deepEqual(await ctx.ask("refund", { amount: 5 }, { answerSchema: schema, timeoutMs: 1000 }),
+    { answered: true, answer: { ok: true } });
+  assert.deepEqual(client.calls[0][1],
+    { ...IDENTITY, key: "refund", kind: "ask", question: { amount: 5 }, timeout_ms: 1000, answer_schema: schema });
+  assert.deepEqual(await ctx.ask("note", "Anything?"), { answered: false, answer: null });
+  assert.equal(client.calls[1][1].timeout_ms, 604800000);
+  assert.ok(!("answer_schema" in client.calls[1][1]));
+});
+
+test("answer posts to the run's answers", async () => {
+  const { impl, calls } = fakeFetch([{ body: { accepted: true } }]);
+  const client = new Client({ url: "http://loom", token: "t", fetch: impl });
+  await client.answer("r/1", { command_id: "c", step_id: "agent", answer: { ok: true } });
+  assert.equal(calls[0].url, "http://loom/v1/runs/r%2F1/answers");
+  assert.deepEqual(calls[0].body, { command_id: "c", step_id: "agent", answer: { ok: true } });
+});
+
 test("Yield is an Error so stack traces work, but isYield tells it apart", () => {
   const y = new Yield("k");
   assert.ok(y instanceof Error && isYield(y) && !isYield(new Error("x")));

@@ -14,6 +14,7 @@
 %% is the host's attestation that every external effect goes through entries.
 -module(loom_journal).
 -include_lib("loom_store/include/loom_store.hrl").
+-export([answer_signal/0]).
 -export([pause_signal/0, recovery/2]).
 -export([begin_record/3, finish_begin/3]).
 -export([callback/2, begin_entry/3, commit/3, recoverable/3, list/3, projection/1, journaled/2,
@@ -152,6 +153,9 @@ begin_call(Options, Envelope, #{key := Key} = Request) ->
 %% The signal an unpause delivers to steps that yielded at a paused run's call.
 pause_signal() -> <<"loom:unpause">>.
 
+%% The signal an answer (loom_workflow answer) delivers to a step that asked.
+answer_signal() -> <<"loom:answer">>.
+
 %% A paused run (loom_workflow pause): a call or spawn that would run now
 %% yields instead; a recorded result is still returned.
 run_pause(Store, #{workflow_id := W} = Envelope, Key, Kind) when Kind =:= call; Kind =:= spawn ->
@@ -202,6 +206,18 @@ normalize(#{kind := wait, signal_name := S, timeout_ms := T})
     case valid_key(S) of
         true -> {ok, wait, read_only, #{<<"signal_name">> => S, <<"timeout_ms">> => T}, #{signal_name => S, timeout_ms => T}};
         false -> error
+    end;
+%% Ask a person (loom_workflow answer): a wait for the reserved answer signal
+%% that also records the question and the schema its answer must satisfy.
+normalize(#{kind := ask, question := Q, timeout_ms := T} = R)
+        when is_integer(T), T >= 1, T =< ?MAX_PAUSE_MS ->
+    Schema = maps:get(answer_schema, R, null),
+    case {Schema =:= null orelse loom_input_schema:valid(Schema) =:= ok, bounded(Q)} of
+        {true, {ok, _}} ->
+            {ok, wait, read_only, #{<<"ask">> => Q, <<"answer_schema">> => Schema, <<"timeout_ms">> => T},
+                #{signal_name => answer_signal(), timeout_ms => T, ask => #{question => Q, answer_schema => Schema}}};
+        {false, _} -> {error, invalid_answer_schema};
+        _ -> error
     end;
 %% Receive the next message sent to the run (loom_inbox): at once if one is
 %% queued, else wait up to `timeout_ms`; a zero timeout never waits.
@@ -571,7 +587,8 @@ settle_current(Options, Store, Envelope, E, Key, Digest, Of, Used) ->
 
 wait_entry(Store, Envelope, Id, Base, Pause, Now) ->
     Deadline = min(Now + maps:get(duration_ms, Pause, maps:get(timeout_ms, Pause, 0)), workflow_deadline(Store, Envelope)),
-    put(Store, Id, Base#{status => waiting, deadline_unix_ms => Deadline, signal_name => maps:get(signal_name, Pause, null)}),
+    put(Store, Id, maps:merge(Base#{status => waiting, deadline_unix_ms => Deadline,
+        signal_name => maps:get(signal_name, Pause, null)}, maps:get(ask, Pause, #{}))),
     case Pause of
         #{event := #{type := Type, filter := Filter}} ->
             loom_event_wait:watch_wait(Store, Envelope, maps:get(key, Base), Type, Filter);

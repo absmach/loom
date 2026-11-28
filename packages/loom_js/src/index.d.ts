@@ -95,6 +95,8 @@ export class Client {
   /** expected_revision defaults to the run's current revision. */
   cancel(runId: string, body: { command_id: string; expected_revision?: number; reason: string }): Promise<any>;
   resume(runId: string, body: { command_id: string; expected_revision?: number }): Promise<any>;
+  /** Answer a question a journaled step asked with ctx.ask. */
+  answer(runId: string, body: { command_id: string; step_id: string; key?: string; answer: Json; expected_revision?: number }): Promise<any>;
   /** Complete or skip a step that waits with no attempt running. */
   resolveStep(runId: string, body: { command_id: string; step_id: string; outcome: "completed" | "skipped"; output?: Json; reason: string; expected_revision?: number }): Promise<any>;
   waitFor(runId: string, options?: { statuses?: string[]; timeoutMs?: number; intervalMs?: number }): Promise<any>;
@@ -274,6 +276,8 @@ export class Context {
   spawn(key: string, name: string, input?: Json, options?: { detached?: boolean }): Promise<string>;
   /** Whether this step runs code patched under changeId (false for runs that went past it on old code). */
   patched(changeId: string): Promise<boolean>;
+  /** Ask a person; resolves with their answer, or answered: false after timeoutMs (default 7 days). */
+  ask(key: string, question: Json, options?: { answerSchema?: Json; timeoutMs?: number }): Promise<{ answered: boolean; answer: Json }>;
   join(key: string, spawnKeys: string[]): Promise<Record<string, { status: string; workflow_id: string; output: Json }>>;
 }
 

@@ -68,6 +68,7 @@ worker.run(stop_event)  # idle discovery waits for new work (wait_ms, default 50
 | `ctx.receive(key, timeout_ms)` | Takes the next message sent to the run (`client.send_message(run_id, message_id, value)`, or `client.message_with_start(key, workflow, version, input, message_id, value)` to [start the key's run](../../docs/execution-primitives.md#message-with-start) if none is active), in order and once: `{"message_id", "sequence", "value", "sent_at_unix_ms"}`. Pauses until one arrives, or returns `None` after `timeout_ms`; with 0 it never waits. |
 | `ctx.wait_for_event(key, event_type, timeout_ms, match=[...])` | Pauses until the next published event of that type whose payload matches every condition (at most 8, such as `{"path": ["total"], "gte": 500}`; see [conditions](../../docs/execution-primitives.md#conditions)); returns `(True, {"id", "type", "payload"})` or `(False, None)`. |
 | `ctx.step(key, effect, fn, output_schema=schema)` | Checks the call's completed result against a schema; a mismatch is recorded as the call's failure ([output validation](../../docs/execution-primitives.md#output-validation)). |
+| `ctx.ask(key, question, answer_schema=None, timeout_ms=...)` | Ask a person and wait for the answer: `(answered, answer)` ([asking a person](../../docs/execution-primitives.md#asking-a-person-from-agent-code)). |
 | `ctx.patched(change_id)` | Whether this step runs code patched under `change_id`: False for a run that went past that point on older code ([changing code in flight](../../docs/worker-versioning.md#changing-code-while-runs-are-in-flight)). |
 | `ctx.spawn(key, name, input, detached=False)` | Starts a child run of a definition declared in the step's `spawn`; returns its workflow ID. With `detached=True`, a [detached run](../../docs/execution-primitives.md#runtime-children-and-detached-runs) that outlives this one. |
 | `ctx.join(key, spawn_keys)` | Pauses until those children finish; returns `{key: {"status", "workflow_id", "output"}}`. |
@@ -146,6 +147,7 @@ done = loom.wait_for(run, timeout=300)
 | `events(id, after_sequence, limit, types)`, `journal(id, step_id)`, `follow(id)` | A run's events, a journaled step's entries, its output stream |
 | `signal(id, step_id, signal_name, value, command_id)`, `cancel(id, command_id, reason)`, `resume(id, command_id)` | Without `expected_revision` they act on the run's current revision, read again if the run moved on meanwhile |
 | `replay(id, command_id, input=...)`, `rewind(id, step_id, command_id, step_inputs=...)` | Run it again, whole or from a step |
+| `answer(id, step_id, answer, command_id, key=None)` | [Answer a question](../../docs/execution-primitives.md#asking-a-person-from-agent-code) a step asked |
 | `resolve_step(id, step_id, outcome, reason, command_id, output=None)` | [Complete or skip a stuck step](../../docs/execution-primitives.md#completing-or-skipping-a-stuck-step) |
 | `send_message`, `message_with_start`, `query`, `send_request`, `update_metadata` | Talk to a running run |
 | `create_read_token(id)`, `complete_waitpoint(token, value)`, `publish_event(event_id, type, payload)` | Browser tokens, waitpoints, events |

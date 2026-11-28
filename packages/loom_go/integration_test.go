@@ -97,6 +97,68 @@ func TestIntegrationRunClient(t *testing.T) {
 	}
 }
 
+// A Go worker asks a question; a person answers it through the run client.
+func TestIntegrationAskAnswer(t *testing.T) {
+	url := os.Getenv("LOOM_URL")
+	if url == "" {
+		t.Skip("LOOM_URL is not set")
+	}
+	ctx := context.Background()
+	app := NewClient(url, "app")
+	worker := &Worker{Client: NewClient(url, "worker"), Name: fmt.Sprintf("go-ask-%d", time.Now().UnixNano()), Logger: quiet,
+		Handlers: map[Operation]Handler{{"agent.research", "1"}: func(c *Context) (any, error) {
+			answer, ok, err := c.Ask("refund", map[string]any{"amount": 120},
+				map[string]any{"type": "object", "required": []any{"approved"}}, time.Minute)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"answered": ok, "answer": answer}, nil
+		}}}
+	tag := fmt.Sprintf("go-ask-%d", time.Now().UnixNano())
+	id, err := app.Submit(ctx, Submission{CommandID: tag, Workflow: "research", Version: "1", Input: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var questions []any
+	for deadline := time.Now().Add(10 * time.Second); len(questions) == 0 && time.Now().Before(deadline); {
+		if _, err := worker.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		run, err := app.GetRun(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		questions, _ = run["questions"].([]any)
+		time.Sleep(100 * time.Millisecond)
+	}
+	if len(questions) != 1 || questions[0].(map[string]any)["key"] != "refund" {
+		t.Fatalf("questions %v", questions)
+	}
+	var apiErr *Error
+	if _, err := app.Answer(ctx, id, "agent", "", map[string]any{}, "bad"); !errors.As(err, &apiErr) || apiErr.Code != "answer_schema_mismatch" {
+		t.Fatalf("bad answer %v", err)
+	}
+	if _, err := app.Answer(ctx, id, "agent", "refund", map[string]any{"approved": true}, "yes"); err != nil {
+		t.Fatal(err)
+	}
+	wait, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	done := make(chan Run, 1)
+	go func() { run, _ := app.WaitFor(wait, id); done <- run }()
+	var run Run
+	for run == nil {
+		_, _ = worker.RunOnce(wait)
+		select {
+		case run = <-done:
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	steps, _ := run["steps"].([]any)
+	if run.Status() != "completed" || len(steps) != 1 || fmt.Sprint(steps[0].(map[string]any)["output"]) != "map[answer:map[approved:true] answered:true]" {
+		t.Fatalf("run %v %v", run.Status(), steps)
+	}
+}
+
 // Against a running Loom host (LOOM_URL; see scripts/check_python_worker.py): a Go
 // worker records a step, sleeps, then receives a message sent to the run, across
 // three attempts, and the step's work runs once.

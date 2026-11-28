@@ -1017,6 +1017,50 @@ Loom.resolve_step(i, context, %{command_id: "unstick-1", workflow_id: run,
   with an operator's, so grant it like other operator commands. `expected_revision`
   is optional; the same command ID returns the same receipt.
 
+## Asking a person from agent code
+
+An agent that needs a decision mid-step asks for it in code and waits without
+holding a worker. A person answers with the API, a client or the dashboard; the
+step goes on with the answer:
+
+```python
+answered, answer = ctx.ask("refund", {"action": "refund", "amount": 120},
+                           answer_schema={"type": "object", "required": ["approved"],
+                                          "properties": {"approved": {"type": "boolean"}}},
+                           timeout_ms=86_400_000)
+if answered and answer["approved"]:
+    ctx.step("refund", "idempotent_mutation", lambda: refund(120))
+```
+
+`await ctx.ask(key, question, { answerSchema, timeoutMs })` in JavaScript,
+`c.Ask(key, question, answerSchema, timeout)` in Go and
+`Loom.Journal.ask(options, key, question, answer_schema: ..., timeout_ms: ...)` in
+Elixir do the same.
+
+- **The question:** any JSON (a string, or an object with what the person needs to
+  decide). The run's `questions` lists each open one with its `step_id`, `key`,
+  `question`, `answer_schema`, `asked_at_unix_ms` and `deadline_unix_ms`; the
+  dashboard shows them on the run page as **Waiting for an answer**.
+- **The answer:** `Loom.answer/3` (`POST /v1/runs/:id/answers`, `answer` in the
+  clients, **Answer question** on the dashboard) with `command_id`, `step_id`, an
+  optional `key` (checked against the open question's) and `answer` (JSON). It must
+  satisfy `answer_schema` (the input_schema subset, checked before it is accepted:
+  `answer_schema_mismatch`) and fit `max_output_bytes`. One with no open question
+  is `question_not_waiting`; one after the deadline `wait_expired`.
+- **Timeout:** at most 7 days (the default). When it passes, `ask` returns not
+  answered (`:timeout` in Elixir, `(False, None)` in Python, `answered: false` in
+  JavaScript, `ok == false` in Go) and the code decides what to do.
+- **Recorded:** the answer is the journal entry's result, so a later attempt gets
+  it back without asking again; the question survives restarts. The audit records
+  who answered. The signal name `loom:answer` is reserved: `Loom.signal/3` cannot
+  impersonate an answer.
+- **Authority:** policy action `answer`; grant it to whoever may decide for the
+  agent. `expected_revision` is optional; the same command ID returns the same
+  receipt.
+- **Payload codec:** questions and answers are not encrypted by the SDK's payload
+  codec: people read them and Loom checks them. Put secrets in the step's input
+  instead.
+
 ## Bulk actions on a search
 
 `Loom.bulk_select/3` (`POST /v1/bulk/select`, `bulk_select` in the clients) acts on

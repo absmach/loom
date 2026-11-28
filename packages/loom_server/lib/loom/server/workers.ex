@@ -54,6 +54,8 @@ defmodule Loom.Server.Workers do
     "child" => :child,
     "detached" => :detached,
     "output_schema" => :output_schema,
+    "question" => :question,
+    "answer_schema" => :answer_schema,
     "channel" => :channel,
     "data" => :data,
     "keys" => :keys,
@@ -167,6 +169,8 @@ defmodule Loom.Server.Workers do
     end
   end
 
+  @json_fields [:input, :result, :data, :push, :filter, :updates, :question, :answer_schema]
+
   defp decode(body) do
     native = Map.new(body, fn {k, v} -> {Map.fetch!(@fields, k), v} end)
 
@@ -232,7 +236,8 @@ defmodule Loom.Server.Workers do
                 "receive" => :receive,
                 "rate_limit" => :rate_limit,
                 "rate_limit_settle" => :rate_limit_settle,
-                "patch" => :patch
+                "patch" => :patch,
+                "ask" => :ask
               },
               kind,
               :invalid
@@ -273,7 +278,7 @@ defmodule Loom.Server.Workers do
       end
 
     native =
-      Enum.reduce([:input, :result, :data, :push, :filter, :updates], native, fn field, acc ->
+      Enum.reduce(@json_fields, native, fn field, acc ->
         case Map.fetch(acc, field) do
           {:ok, value} ->
             case Loom.Server.Command.input(value) do

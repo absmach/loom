@@ -407,6 +407,22 @@ export class Context {
   }
 
   /**
+   * Ask a person a question and wait for the answer, given with Loom.answer or
+   * POST /v1/runs/:run/answers. `question` is any JSON shown to whoever answers
+   * (the run's `questions` lists it); an `answerSchema` is checked by Loom before
+   * an answer is accepted. Resolves { answered: true, answer } or, after
+   * `timeoutMs` (default 7 days), { answered: false, answer: null }. Questions and
+   * answers are not encrypted by a payload codec: people read them, Loom checks them.
+   */
+  async ask(key, question, { answerSchema, timeoutMs = 604800000 } = {}) {
+    const fields = { key, kind: "ask", question, timeout_ms: timeoutMs };
+    if (answerSchema !== undefined) fields.answer_schema = answerSchema;
+    const reply = await this.#pause(fields);
+    if (reply.wait_outcome === "timed_out") return { answered: false, answer: null };
+    return { answered: true, answer: reply.result ?? null };
+  }
+
+  /**
    * Whether this step runs code patched under `changeId`, to change code while
    * runs are in flight. True the first time a step reaches it, unless an earlier
    * attempt already went past this point without the marker (then false, so that

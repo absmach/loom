@@ -70,6 +70,13 @@ defmodule Loom.Server.Command do
     resume: @revision,
     pause: [:command_id, {:expected_revision, :optional}, :reason],
     unpause: [:command_id, {:expected_revision, :optional}, :reason],
+    answer: [
+      :command_id,
+      {:expected_revision, :optional},
+      :step_id,
+      {:key, :optional},
+      {:answer, :json}
+    ],
     resolve_step: [
       :command_id,
       {:expected_revision, :optional},

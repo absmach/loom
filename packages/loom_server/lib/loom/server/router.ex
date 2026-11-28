@@ -44,7 +44,8 @@ defmodule Loom.Server.Router do
     "cancel-retry" => :cancel_retry,
     "pause" => :pause,
     "unpause" => :unpause,
-    "resolve-step" => :resolve_step
+    "resolve-step" => :resolve_step,
+    "answers" => :answer
   }
 
   @impl true

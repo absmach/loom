@@ -84,6 +84,48 @@ defmodule Loom.Journal do
   end
 
   @doc """
+  Ask a person and wait for the answer, without holding a worker: for an agent
+  that must not act on its own, such as before sending money or deleting data.
+
+      case Loom.Journal.ask(options, "refund", %{"action" => "refund", "amount" => 120},
+             answer_schema: %{"type" => "object", "required" => ["approved"]}) do
+        {:ok, %{"approved" => true}} -> refund()
+        {:ok, _} -> :declined
+        :timeout -> :escalate
+      end
+
+  The question (JSON) is recorded with the step and listed in the run's
+  `questions` (`step_id`, `key`, `question`, `answer_schema`, `asked_at_unix_ms`,
+  `deadline_unix_ms`) until `Loom.answer/3` answers it; the answer must satisfy
+  `answer_schema:` (the input_schema subset of JSON Schema) when one is given.
+  The attempt ends at the question, like `wait/4`, and the step resumes with the
+  answer on a new attempt; later attempts get the recorded answer back.
+  `timeout_ms:` (default and at most 7 days) returns `:timeout` when nobody
+  answers in time.
+  """
+  def ask(options, key, question, ask_options \\ []) do
+    entry =
+      %{
+        action: :begin_entry,
+        key: key,
+        kind: :ask,
+        question: question,
+        timeout_ms: Keyword.get(ask_options, :timeout_ms, 604_800_000)
+      }
+      |> then(fn e ->
+        case Keyword.get(ask_options, :answer_schema) do
+          nil -> e
+          schema -> Map.put(e, :answer_schema, schema)
+        end
+      end)
+
+    pause(options, entry, fn
+      %{wait_outcome: :timed_out} -> :timeout
+      %{result: value} -> {:ok, value}
+    end)
+  end
+
+  @doc """
   Create a waitpoint token for this step's signal `signal_name`, to hand to an
   external system or a person (for example as a link). Completing it
   (`Loom.complete_waitpoint/3`, or `POST /v1/waitpoints/:token` on a server)

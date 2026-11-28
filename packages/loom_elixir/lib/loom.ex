@@ -582,6 +582,23 @@ defmodule Loom do
     do: call(fn -> :loom_control.unpause(instance, context, command) end)
 
   @doc """
+  Answers a question a journaled step asked (`Loom.Journal.ask/4`):
+  `%{command_id:, workflow_id:, step_id:, answer:}` (optional `key:` when the
+  step asked more than once, and `expected_revision:`). The answer must satisfy
+  the question's `answer_schema` (`answer_schema_mismatch`) and fit the
+  definition's `max_output_bytes`; the step resumes with it. Refused with
+  `question_not_waiting` when the step has no open question (or another key),
+  `wait_expired` after its timeout. The run's events record who answered.
+  Policy action `answer`. The same command ID returns the same receipt.
+  """
+  @spec answer(instance(), context(), map()) :: result()
+  def answer(instance, context, command),
+    do:
+      call(fn ->
+        :loom_control.answer(instance, context, Map.put_new(command, :schema_version, 1))
+      end)
+
+  @doc """
   Completes or skips a stuck step, for an operator: a step that waits with no
   attempt running (a signal wait, a sleep, a join, or a journaled step that
   yielded at one of them) in an active or paused run.

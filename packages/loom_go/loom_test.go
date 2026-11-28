@@ -231,6 +231,24 @@ func TestARefusedOutputIsAStepError(t *testing.T) {
 	}
 }
 
+func TestAskSendsTheQuestionAndReturnsTheAnswer(t *testing.T) {
+	f, client := setup(t)
+	f.pauses["refund"] = map[string]any{"state": "completed", "result": map[string]any{"ok": true}, "wait_outcome": "signalled"}
+	f.pauses["note"] = map[string]any{"state": "completed", "result": nil, "wait_outcome": "timed_out"}
+	c := attempt(t, client, "a1")
+	answer, ok, err := c.Ask("refund", map[string]any{"amount": 5}, map[string]any{"type": "object"}, time.Second)
+	body := f.bodies["journal_begin"]
+	if err != nil || !ok || string(answer) != `{"ok":true}` || body["kind"] != "ask" || body["answer_schema"] == nil || body["timeout_ms"] != float64(1000) {
+		t.Fatalf("ask %s %v %v body %v", answer, ok, err, body)
+	}
+	if _, ok, err := c.Ask("note", "Anything?", nil, 0); err != nil || ok {
+		t.Fatalf("timeout %v %v", ok, err)
+	}
+	if body := f.bodies["journal_begin"]; body["answer_schema"] != nil || body["timeout_ms"] != float64(604800000) {
+		t.Fatalf("defaults %v", body)
+	}
+}
+
 func TestPatchedAsksForAPatchMarker(t *testing.T) {
 	f, client := setup(t)
 	f.pauses["patch:dedupe"] = map[string]any{"state": "completed", "result": true}

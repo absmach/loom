@@ -66,6 +66,7 @@ func research(c *loom.Context) (any, error) {
 | `c.WaitForEvent(key, type, timeout, loom.Equals(path, v)...)` | The next matching published event, or nil on timeout. |
 | `c.Receive(key, timeout)` | The next message sent to the run's inbox, or nil; a zero timeout never waits. |
 | `StepOptions{OutputSchema: schema}` | Checks the call's completed result against a schema; a mismatch is recorded as the call's failure ([output validation](../../docs/execution-primitives.md#output-validation)). |
+| `c.Ask(key, question, answerSchema, timeout)` | Ask a person and wait for the answer: `(answer, answered, err)` ([asking a person](../../docs/execution-primitives.md#asking-a-person-from-agent-code)). |
 | `c.Patched(changeID)` | Whether this step runs code patched under `changeID`: false for a run that went past that point on older code ([changing code in flight](../../docs/worker-versioning.md#changing-code-while-runs-are-in-flight)). |
 | `c.CreateWaitpoint(key, signal)` | A token and URL that deliver `signal` once, without a credential. |
 | `c.Spawn(key, name, input)`, `c.Join(key, spawnKeys...)` | Child runs and their outcomes. `c.SpawnDetached` starts a [detached run](../../docs/execution-primitives.md#runtime-children-and-detached-runs) that outlives this one. |
@@ -116,6 +117,7 @@ run, err := app.WaitFor(ctx, id) // until it finishes, or ctx ends
 | `Events`, `Journal`, `Stream` | A run's events, a journaled step's entries, its output stream |
 | `Signal`, `Cancel`, `Resume` | At the run's current revision, read again if the run moved on meanwhile |
 | `Pause`, `Unpause`, `Rewind`, `Replay` | Control a run |
+| `Answer` | [Answer a question](../../docs/execution-primitives.md#asking-a-person-from-agent-code) a step asked |
 | `ResolveStep` | [Complete or skip a stuck step](../../docs/execution-primitives.md#completing-or-skipping-a-stuck-step) |
 | `SendMessage`, `MessageWithStart`, `Query`, `SendRequest`, `UpdateMetadata` | Talk to a running run |
 | `BulkSelect`, `BulkPreview`, `BulkResult` | Act on the runs a search selects |

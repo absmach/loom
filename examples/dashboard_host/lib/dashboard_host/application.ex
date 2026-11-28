@@ -53,6 +53,12 @@ defmodule DashboardHost.Application do
                   },
                   {"fixture.draft", "1"} => entry,
                   {"fixture.review", "1"} => entry,
+                  {"fixture.ask", "1"} =>
+                    %{
+                      entry
+                      | module: DashboardHost.AskOperation
+                    }
+                    |> Map.put(:journaled, true),
                   {"fixture.effect", "1"} => %{
                     entry
                     | effect: :idempotent_mutation,

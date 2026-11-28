@@ -2,6 +2,7 @@
 %% Lifecycle state and its ordered event are committed together.
 -module(loom_workflow).
 -include_lib("loom_store/include/loom_store.hrl").
+-export([questions/2]).
 -export([metadata/1, expires_at/1, id/3, windowed_id/5, build/3, tasks/1, step/2, envelope/3, output/1,
     save/5, save/6, sync/3, snapshot/2, summary/1, gate/3, prepare_command/5, recover/2,
     boundary/3, lookup/3, error_result/1, terminal/1, attempt_evidence/1]).
@@ -340,6 +341,7 @@ snapshot(Project, Options) ->
     (summary(Project))#{definition_digest => DefinitionDigest, steps => Steps, continuation => loom_continuation:projection(Project, Options, Executions, Tasks),
         admission_hold => loom_admission_hold:projection(Project, Options, Executions),
         metadata => loom_run_metadata:get(Options, Project#project.id),
+        questions => questions(Project, Options),
         event_history => loom_event_history:projection(W)}.
 
 %% When a run still held before its start expires (submission `ttl_ms`), or null.
@@ -444,7 +446,7 @@ prepare_fresh(Type, Project, Command, Digest, Options) ->
         loom_admission_hold:cancellable(Project, loom_store:workflow_records(loom_services:store(Options), executions, Project#project.id)))),
     %% Pause and unpause may omit the revision: an operator stopping an agent
     %% should not race the run's own progress.
-    Expected = case Type =:= pause orelse Type =:= unpause orelse Type =:= resolve_step of
+    Expected = case lists:member(Type, [pause, unpause, resolve_step, answer]) of
         true -> maps:get(expected_revision, Command, maps:get(revision, W));
         false -> maps:get(expected_revision, Command)
     end,
@@ -467,6 +469,30 @@ command_action(cancel, #project{status = held}, _, _) -> {ok, cancel_held};
 command_action(cancel, _, _, _) -> {ok, stop};
 command_action(pause, Project, _, _) ->
     case maps:is_key(pause, metadata(Project)) of true -> error_result(run_paused); false -> {ok, pause} end;
+%% An answer goes to a step waiting on a question it asked, if it satisfies the
+%% question's schema, as that step's answer signal.
+command_action(answer, Project, #{step_id := StepId} = Command, Options) ->
+    W = metadata(Project), Store = loom_services:store(Options),
+    case maps:find(StepId, maps:get(task_ids, W)) of
+        error -> error_result(unknown_step);
+        {ok, TaskId} ->
+            Answer = maps:get(answer, Command),
+            Limit = maps:get(max_output_bytes, maps:get(limits, maps:get(definition, W))),
+            case question(Store, TaskId) of
+                {ok, #{key := Key, deadline_unix_ms := Deadline} = Q} ->
+                    Schema = maps:get(answer_schema, Q, null),
+                    case {maps:get(key, Command, Key) =:= Key, loom_clock:now_ms() < Deadline,
+                          Schema =:= null orelse loom_input_schema:check(Schema, Answer) =:= ok,
+                          iolist_size(json:encode(Answer)) =< Limit} of
+                        {false, _, _, _} -> error_result(question_not_waiting);
+                        {_, false, _, _} -> error_result(wait_expired);
+                        {_, _, false, _} -> error_result(answer_schema_mismatch);
+                        {_, _, _, false} -> error_result(output_limit_exceeded);
+                        _ -> {ok, {signal, TaskId, Answer}}
+                    end;
+                none -> error_result(question_not_waiting)
+            end
+    end;
 %% A step waiting with no attempt running: a signal wait, a sleep, a join, or a
 %% journaled step that yielded at one of them.
 command_action(resolve_step, Project, #{step_id := StepId} = Command, _) ->
@@ -602,3 +628,23 @@ utf8_tail(Bytes, Trim, Left) ->
             utf8_tail(Rest, Trim, Left - 1);
         _ -> null
     end.
+
+%% The open question of a step waiting for an answer, or none.
+question(Store, TaskId) ->
+    case loom_store:get(Store, tasks, TaskId) of
+        {ok, T = #task{status = waiting_signal, worker_type = operation}} ->
+            case loom_journal:waiting_entry(Store, T) of
+                #journal_entry{data = #{signal_name := <<"loom:answer">>, key := Key} = D} ->
+                    {ok, (maps:with([question, answer_schema, deadline_unix_ms], D))#{key => Key,
+                        asked_at_unix_ms => maps:get(began_at_unix_ms, D)}};
+                _ -> none
+            end;
+        _ -> none
+    end.
+
+%% A run's open questions, for its projection.
+questions(Project, Options) ->
+    W = metadata(Project), Store = loom_services:store(Options),
+    lists:sort([Q#{step_id => StepId} || {StepId, TaskId} <- maps:to_list(maps:get(task_ids, W)),
+        maps:get(TaskId, maps:get(statuses, W, #{}), none) =:= waiting_signal,
+        {ok, Q} <- [question(Store, TaskId)]]).

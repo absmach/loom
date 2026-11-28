@@ -2769,11 +2769,27 @@ defmodule Loom.Dashboard.Components do
       assign(assigns,
         pause: present(assigns.run[:pause]),
         started_by: present(assigns.run[:started_by]),
-        rewound_from: present(assigns.run[:rewound_from])
+        rewound_from: present(assigns.run[:rewound_from]),
+        questions: assigns.run[:questions] || []
       )
 
     ~H"""
-    <div :if={@pause || @started_by || @rewound_from} class="loom-run-origin" id="run-origin">
+    <div
+      :if={@pause || @started_by || @rewound_from || @questions != []}
+      class="loom-run-origin"
+      id="run-origin"
+    >
+      <div :if={@questions != []} id="run-questions" class="loom-callout">
+        <strong>Waiting for an answer</strong>
+        <ul>
+          <li :for={q <- @questions} id={"question-#{q.step_id}-#{q.key}"}>
+            <.link patch={Live.run_path(@base, @run.workflow_id, %{"step" => q.step_id})}>
+              {q.step_id}
+            </.link>
+            asks {question_text(q.question)}, since {timestamp(q.asked_at_unix_ms)}
+          </li>
+        </ul>
+      </div>
       <p :if={@pause} id="run-paused" class="loom-callout status-paused">
         <strong>Paused</strong>
         by {@pause.actor_id} at {timestamp(@pause.paused_at_unix_ms)}: {@pause.reason}
@@ -2931,6 +2947,25 @@ defmodule Loom.Dashboard.Components do
               readonly={not is_nil(@pending.prepared)}
             >{if @pending.prepared, do: @pending.prepared.reason, else: ""}</textarea>
           </fieldset>
+          <fieldset :if={@pending.action == :answer} class="loom-answer">
+            <p>The step asks:</p>
+            <.json_code value={@pending.question.question} />
+            <p :if={@pending.question.answer_schema != :null}>The answer must match:</p>
+            <.json_code
+              :if={@pending.question.answer_schema != :null}
+              value={@pending.question.answer_schema}
+            />
+            <p>Waits until {timestamp(@pending.question.deadline_unix_ms)}.</p>
+            <label for="answer-value">Answer (JSON)</label>
+            <textarea
+              id="answer-value"
+              name="action[answer]"
+              required
+              maxlength="65536"
+              rows="3"
+              readonly={not is_nil(@pending.prepared)}
+            ></textarea>
+          </fieldset>
           <label :if={@pending.action == :rewind} for="rewind-input">
             Corrected input for this step (JSON, optional)
           </label>
@@ -3025,6 +3060,10 @@ defmodule Loom.Dashboard.Components do
     do:
       "Complete this waiting step with an output you give, or skip it, so the steps after it proceed. Use it when what the step waits for will not come; the run records who did it and why."
 
+  defp action_explanation(:answer),
+    do:
+      "Answer the question this step asked; it goes on with your answer. Loom checks the answer against the question's schema first."
+
   defp action_explanation(:cancel),
     do: "Stop admitting new work for this run. An active external effect may remain uncertain."
 
@@ -3047,10 +3086,12 @@ defmodule Loom.Dashboard.Components do
   defp action_label(:unpause), do: "Unpause run"
   defp action_label(:rewind), do: "Rewind from this step"
   defp action_label(:resolve_step), do: "Complete or skip step"
+  defp action_label(:answer), do: "Answer question"
   defp action_word(:pause), do: "pause"
   defp action_word(:unpause), do: "unpause"
   defp action_word(:rewind), do: "rewind"
   defp action_word(:resolve_step), do: "resolution"
+  defp action_word(:answer), do: "answer"
 
   defp action_word(:schedule_retry), do: "retry schedule"
   defp action_word(:cancel_retry), do: "schedule cancellation"
@@ -3151,6 +3192,12 @@ defmodule Loom.Dashboard.Components do
     <pre class="loom-json" tabindex="0" aria-label="JSON" data-loom-encrypted={@encrypted}><code><span :for={token <- @tokens} class={"loom-json-#{token.kind}"}>{token.text}</span></code></pre>
     """
   end
+
+  # A short form of a question: its text, or its JSON cut to a line.
+  defp question_text(text) when is_binary(text), do: "“" <> String.slice(text, 0, 160) <> "”"
+
+  defp question_text(value),
+    do: value |> :json.encode() |> IO.iodata_to_binary() |> String.slice(0, 160)
 
   @doc false
   def encrypted?(%{"loom:encrypted" => _}), do: true

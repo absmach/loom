@@ -6,7 +6,7 @@ defmodule Loom.Dashboard.RunControlsTest do
   alias Loom.Dashboard.{Actions, Components, SearchBulk}
 
   defmodule Host do
-    def actions(_, _), do: [:cancel, :pause, :unpause, :rewind, :resolve_step]
+    def actions(_, _), do: [:cancel, :pause, :unpause, :rewind, :resolve_step, :answer]
     def authorize_action(_, _, _), do: :ok
   end
 
@@ -79,6 +79,53 @@ defmodule Loom.Dashboard.RunControlsTest do
       )
 
     assert html =~ ~s(name="action[outcome]") and html =~ ~s(name="action[output]")
+  end
+
+  test "a step waiting on its question is answered with JSON" do
+    Code.ensure_loaded!(Host)
+
+    q = %{
+      step_id: "agent",
+      key: "refund",
+      question: %{"amount" => 120},
+      answer_schema: %{"type" => "object"},
+      deadline_unix_ms: 0,
+      asked_at_unix_ms: 0
+    }
+
+    run = %{workflow_id: "w1", name: "flow", revision: 3, status: :running, questions: [q]}
+    waiting = %{id: "agent", status: :waiting_signal}
+    assert :answer in Actions.available(Host, %{}, run, waiting)
+    refute :answer in Actions.available(Host, %{}, run, %{id: "other", status: :waiting_signal})
+    refute :answer in Actions.available(CancelOnly, %{}, run, waiting)
+
+    access = %{instance: :i, context: %{}}
+    {:ok, pending} = Actions.begin(:answer, run, waiting, access)
+    assert pending.command.key == "refund" and pending.question == q
+
+    assert {:ok, %{answer: %{"approved" => true}, key: "refund", step_id: "agent"}} =
+             Actions.prepare(Host, access, pending, ~s({"approved": true}))
+
+    assert {:ok, %{answer: :null}} = Actions.prepare(Host, access, pending, "null")
+    assert {:error, %{code: :invalid_answer}} = Actions.prepare(Host, access, pending, "{x")
+    assert {:error, %{code: :invalid_answer}} = Actions.prepare(Host, access, pending, " ")
+
+    assert {:error, %{code: :question_not_waiting}} =
+             Actions.begin(:answer, %{run | questions: []}, waiting, access)
+
+    html =
+      render_component(&Components.operator_actions/1,
+        run: run,
+        selected: waiting,
+        actions: [],
+        pending: pending
+      )
+
+    assert html =~ ~s(name="action[answer]") and html =~ "amount" and
+             html =~ "The answer must match"
+
+    origin = render_component(&Components.run_origin/1, run: run, base: "/loom", params: %{})
+    assert origin =~ "Waiting for an answer" and origin =~ "step=agent"
   end
 
   test "a rewind takes an optional corrected input; pause needs a reason" do

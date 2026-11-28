@@ -53,7 +53,7 @@ init({Sup, P, Tasks, O}) ->
 %% revision is: one that moved on while committing (a step's own progress) is
 %% tried again rather than refused. A refused save committed nothing.
 handle_call({workflow_command, Type, Context, Command}, From, State = #state{options = #{profile := embedded}})
-        when (Type =:= pause orelse Type =:= unpause orelse Type =:= resolve_step),
+        when (Type =:= pause orelse Type =:= unpause orelse Type =:= resolve_step orelse Type =:= answer),
              not is_map_key(expected_revision, Command) ->
     unrevised({workflow_command_once, Type, Context, Command}, From, State, 5);
 handle_call({Tag, Type, Context, Command}, _, State = #state{options = #{profile := embedded}})
@@ -66,7 +66,7 @@ handle_call({Tag, Type, Context, Command}, _, State = #state{options = #{profile
                 {signal, Id, Value} ->
                     Statuses = (maps:get(statuses, loom_workflow:metadata(Project)))#{Id => completed},
                     Audit = (command_audit(Context, Command))#{<<"step_id">> => maps:get(step_id, Command),
-                        <<"signal_name">> => maps:get(signal_name, Command)},
+                        <<"signal_name">> => maps:get(signal_name, Command, loom_journal:answer_signal())},
                     try gen_statem:call(maps:get(Id, State#state.task_pids),
                             {signal_commit, Value, Project, Statuses, Audit}) of
                         {ok, Updated} -> {reply, {ok, Reply}, workflow_status(Updated, Statuses, State)};

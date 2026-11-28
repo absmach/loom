@@ -305,6 +305,15 @@ export class Client {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/pause`, body);
   }
 
+  /**
+   * Answer a question a journaled step asked with ctx.ask: { command_id, step_id,
+   * key?, answer, expected_revision? }. The answer must satisfy the question's
+   * answer schema; it is sent as is (not through the payload codec).
+   */
+  answer(runId, body) {
+    return this.post(`/v1/runs/${encodeURIComponent(runId)}/answers`, body);
+  }
+
   /** Unpause a paused run: { command_id, reason }; its steps resume. */
   /**
    * Complete or skip a stuck step: { command_id, step_id, outcome: "completed" | "skipped",

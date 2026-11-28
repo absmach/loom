@@ -62,6 +62,8 @@ on_timeout(#task{project_id = Id, id = TaskId}, O) ->
 %% Only an unpause (loom_project_coordinator) resumes a step stopped at a
 %% paused call: never a caller's signal.
 action(_, #{signal_name := <<"loom:unpause">>}, _) -> loom_workflow:error_result(reserved_signal);
+%% Answers go through the answer command, which checks their schema.
+action(_, #{signal_name := <<"loom:answer">>}, _) -> loom_workflow:error_result(reserved_signal);
 action(P, #{step_id := Id, signal_name := Name, value := Value} = Command, Options) ->
     W = loom_workflow:metadata(P),
     Matches = [S || S = #{id := StepId, kind := wait, signal_name := Signal} <-

@@ -128,6 +128,21 @@ class IntegrationTest(unittest.TestCase):
         done = self.run_until(run_id, "completed", timeout=20)
         self.assertEqual(done["steps"][0]["output"], {"signalled": True, "value": {"by": "reviewer"}})
 
+    def test_a_question_is_answered_by_a_person(self):
+        run_id = self.submit("question")
+        run = self.run_until(run_id, "running", timeout=10)
+        deadline = time.time() + 10
+        while not run.get("questions") and time.time() < deadline:
+            self.worker.run_once()
+            run = self.app.get_run(run_id)
+        self.assertEqual(run["questions"][0]["question"], {"amount": 120})
+        with self.assertRaises(LoomError) as refused:
+            self.app.answer(run_id, "agent", {}, "bad")
+        self.assertEqual(refused.exception.code, "answer_schema_mismatch")
+        self.app.answer(run_id, "agent", {"approved": True}, "yes", key="refund")
+        done = self.run_until(run_id, "completed", timeout=20)
+        self.assertEqual(done["steps"][0]["output"], {"answered": True, "answer": {"approved": True}})
+
     def test_spawn_and_join_children(self):
         run_id = self.submit("spawn")
         run = self.run_until(run_id, "completed", timeout=30)

@@ -639,6 +639,66 @@ defmodule Loom.Server.RemoteJournalTest do
              Loom.Client.resolve_step(c.app, c.id, %{body | "outcome" => "maybe"})
   end
 
+  test "a remote worker asks a question that a person answers over HTTP", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+    schema = %{"type" => "object", "required" => ["approved"]}
+
+    ask =
+      Map.merge(first, %{
+        "key" => "refund",
+        "kind" => "ask",
+        "question" => %{"amount" => 120},
+        "answer_schema" => schema,
+        "timeout_ms" => 600_000
+      })
+
+    assert {:ok, %{"state" => "yield"}} = W.journal_begin(c.worker, ask)
+    assert {:ok, _} = W.complete(c.worker, yielded(first, "refund"))
+
+    {:ok, run} =
+      eventually(fn ->
+        case Loom.Client.get(c.app, c.id) do
+          {:ok, %{"questions" => [%{"key" => "refund"}]}} = ok -> ok
+          _ -> false
+        end
+      end)
+
+    assert [%{"question" => %{"amount" => 120}, "answer_schema" => ^schema, "step_id" => "draft"}] =
+             run["questions"]
+
+    body = %{"command_id" => "yes", "step_id" => "draft", "answer" => %{"approved" => true}}
+
+    assert {:error, %{status: 422, response: %{"error" => %{"code" => "answer_schema_mismatch"}}}} =
+             Loom.Client.answer(c.app, c.id, %{body | "answer" => %{}, "command_id" => "bad"})
+
+    assert {:error, %{status: 422, response: %{"error" => %{"code" => "question_not_waiting"}}}} =
+             Loom.Client.answer(
+               c.app,
+               c.id,
+               Map.merge(body, %{"command_id" => "k", "key" => "x"})
+             )
+
+    assert {:ok, %{"accepted" => true}} = Loom.Client.answer(c.app, c.id, body)
+
+    second = claim(c, 2)
+    assert {:ok, _} = W.start(c.worker, second)
+    resumed = %{ask | "attempt_id" => second["attempt_id"], "claim_id" => second["claim_id"]}
+
+    assert {:ok, %{"state" => "completed", "result" => %{"approved" => true}}} =
+             W.journal_begin(c.worker, resumed)
+
+    # A bad answer schema is refused when the question is asked.
+    bad = %{resumed | "key" => "bad", "answer_schema" => %{"type" => 7}}
+    assert {:error, %{status: 422}} = W.journal_begin(c.worker, bad)
+
+    done =
+      Map.merge(second, %{"outcome" => "completed", "output" => %{}, "receipt_ref" => "done"})
+
+    assert {:ok, _} = W.complete(c.worker, done)
+    eventually(fn -> match?({:ok, %{"status" => "completed"}}, Loom.Client.get(c.app, c.id)) end)
+  end
+
   test "a remote worker's call output is checked against its output_schema", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)

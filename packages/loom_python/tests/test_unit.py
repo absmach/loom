@@ -39,6 +39,18 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(raised.exception.result["reason"], "output_schema_mismatch")
         self.assertEqual(client.calls[0][1]["output_schema"], schema)
 
+    def test_ask_sends_the_question_and_returns_the_answer_or_a_timeout(self):
+        client = FakeClient([{"state": "completed", "result": {"ok": True}, "wait_outcome": "signalled"},
+                             {"state": "completed", "result": None, "wait_outcome": "timed_out"}])
+        ctx = Context(client, IDENTITY, {})
+        self.assertEqual(ctx.ask("refund", {"amount": 5}, answer_schema={"type": "object"}, timeout_ms=1000),
+                         (True, {"ok": True}))
+        self.assertEqual(client.calls[0][1], {**IDENTITY, "key": "refund", "kind": "ask", "question": {"amount": 5},
+                                              "timeout_ms": 1000, "answer_schema": {"type": "object"}})
+        self.assertEqual(ctx.ask("note", "Anything?"), (False, None))
+        self.assertNotIn("answer_schema", client.calls[1][1])
+        self.assertEqual(client.calls[1][1]["timeout_ms"], 604_800_000)
+
     def test_patched_asks_for_a_patch_marker(self):
         client = FakeClient([{"state": "completed", "result": True}, {"state": "completed", "result": False}])
         ctx = Context(client, IDENTITY, {})
@@ -549,6 +561,10 @@ class RunClientTest(unittest.TestCase):
         self.assertEqual(calls[-1], ("POST", "/v1/runs/w1/resolve-step",
                                      {"command_id": "r1", "step_id": "hold", "outcome": "skipped",
                                       "reason": "not needed"}))
+        c.answer("w1", "agent", {"ok": True}, "a1", key="refund")
+        self.assertEqual(calls[-1], ("POST", "/v1/runs/w1/answers",
+                                     {"command_id": "a1", "step_id": "agent", "answer": {"ok": True},
+                                      "key": "refund"}))
 
 
 class BulkClientTest(unittest.TestCase):

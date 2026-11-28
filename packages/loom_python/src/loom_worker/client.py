@@ -263,6 +263,17 @@ class Client:
         return self.post(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/pause",
                          {"command_id": command_id, "reason": reason})
 
+    def answer(self, run_id: str, step_id: str, answer: Any, command_id: str,
+               key: Optional[str] = None) -> Any:
+        """Answer a question a journaled step asked with ``ctx.ask``. ``key`` names
+        the question when given; the answer must satisfy its answer schema
+        (LoomError ``answer_schema_mismatch``) and is sent as is, not through the
+        payload codec. LoomError ``question_not_waiting`` if none is open."""
+        body = {"command_id": command_id, "step_id": step_id, "answer": answer}
+        if key is not None:
+            body["key"] = key
+        return self.post(f"/v1/runs/{self._id(run_id)}/answers", body)
+
     def resolve_step(self, run_id: str, step_id: str, outcome: str, reason: str, command_id: str,
                      output: Any = None) -> Any:
         """Complete (``outcome="completed"``, with ``output``) or skip

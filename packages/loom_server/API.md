@@ -89,6 +89,15 @@ Errors: `step_not_resolvable` and `unknown_step` (422), `workflow_not_active` (4
 for a finished run, `output_limit_exceeded` (422). See
 [completing or skipping a stuck step](../../docs/execution-primitives.md#completing-or-skipping-a-stuck-step).
 
+### Answer a question
+
+`POST /v1/runs/:run/answers` with `command_id`, `step_id`, optional `key` and
+`expected_revision`, and `answer` (JSON) answers a question a journaled step asked
+(journal kind `ask`, listed in the run's `questions`). Errors:
+`answer_schema_mismatch`, `question_not_waiting`, `wait_expired`, `unknown_step`,
+`output_limit_exceeded` and `workflow_not_active` (all 422). See
+[asking a person from agent code](../../docs/execution-primitives.md#asking-a-person-from-agent-code).
+
 ### Run rewind
 
 `POST /v1/runs/:run/rewind` with `command_id`, `step_id` and optional `host_run_id`,

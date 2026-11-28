@@ -289,6 +289,17 @@ func (c *Client) Pause(ctx context.Context, id, commandID, reason string) (map[s
 	return c.command(ctx, "/v1/runs/"+escape(id)+"/pause", map[string]any{"command_id": commandID, "reason": reason})
 }
 
+// Answer answers a question a journaled step asked with Context.Ask; key names
+// the question ("" for the step's open one). The answer must satisfy its answer
+// schema and is sent as is, not through the payload codec.
+func (c *Client) Answer(ctx context.Context, id, stepID, key string, answer any, commandID string) (map[string]any, error) {
+	body := map[string]any{"command_id": commandID, "step_id": stepID, "answer": answer}
+	if key != "" {
+		body["key"] = key
+	}
+	return c.command(ctx, "/v1/runs/"+escape(id)+"/answers", body)
+}
+
 // ResolveStep completes (outcome "completed", with output) or skips (outcome
 // "skipped") a step that waits with no attempt running; its dependents proceed.
 func (c *Client) ResolveStep(ctx context.Context, id, stepID, outcome string, output any, reason, commandID string) (map[string]any, error) {

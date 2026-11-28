@@ -125,6 +125,22 @@ test("wait resumes with the signal value", { skip }, async () => {
   assert.deepEqual(done.steps[0].output, { signalled: true, value: { by: "reviewer" } });
 });
 
+test("a question is answered by a person", { skip }, async () => {
+  const runId = await submit("question");
+  let run = await runUntil(runId, "running", 10_000);
+  const deadline = Date.now() + 10_000;
+  while (!(run.questions ?? []).length && Date.now() < deadline) {
+    await worker.runOnce();
+    run = await app.getRun(runId);
+  }
+  assert.deepEqual(run.questions[0].question, { amount: 120 });
+  await assert.rejects(app.answer(runId, { command_id: "bad", step_id: "agent", answer: {} }),
+    (e) => e.code === "answer_schema_mismatch");
+  await app.answer(runId, { command_id: "yes", step_id: "agent", key: "refund", answer: { approved: true } });
+  const done = await runUntil(runId, "completed", 20_000);
+  assert.deepEqual(done.steps[0].output, { answered: true, answer: { approved: true } });
+});
+
 test("spawn and join children", { skip }, async () => {
   const output = (await runUntil(await submit("spawn"), "completed", 30_000)).steps[0].output;
   assert.deepEqual(output["leaf/1"], { leaf: { echo: 1 } });

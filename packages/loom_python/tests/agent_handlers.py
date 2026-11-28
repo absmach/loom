@@ -25,6 +25,9 @@ def research(ctx):
     if mode == "wait":
         ok, value = ctx.wait("approval", "approved", 60_000)
         return {"signalled": ok, "value": value}
+    if mode == "question":
+        ok, answer = ctx.ask("refund", {"amount": 120}, answer_schema={"type": "object", "required": ["approved"]})
+        return {"answered": ok, "answer": answer}
     if mode == "spawn":
         for n in (1, 2):
             ctx.spawn(f"leaf/{n}", "leaf", {"n": n})

@@ -32,6 +32,9 @@ defmodule Loom.Dashboard.Actions do
         do: [:resolve_step],
         else: []
 
+    # A step waiting on a question it asked (ctx.ask) can be answered.
+    resolvable = if question(run, selected), do: [:answer | resolvable], else: resolvable
+
     cond do
       run.status in [:running, :waiting_for_approval] ->
         Enum.filter(legal ++ [:pause] ++ resolvable, &(&1 in offered)) ++ usage
@@ -76,6 +79,7 @@ defmodule Loom.Dashboard.Actions do
               :unpause,
               :rewind,
               :resolve_step,
+              :answer,
               :reconcile,
               :cancel_effect,
               :resume,
@@ -154,6 +158,23 @@ defmodule Loom.Dashboard.Actions do
              reason: ""
            }}
 
+        :answer ->
+          case question(run, selected) do
+            %{key: key} ->
+              {:ok,
+               %{
+                 schema_version: 1,
+                 command_id: id,
+                 workflow_id: run.workflow_id,
+                 step_id: selected.id,
+                 key: key,
+                 answer: :null
+               }}
+
+            _ ->
+              {:error, %{code: :question_not_waiting}}
+          end
+
         decision when decision in [:approve, :reject] ->
           with {:ok, command} <-
                  Loom.Workflow.decision(run, selected.id, id, decision, "pending-host-receipt") do
@@ -171,6 +192,7 @@ defmodule Loom.Dashboard.Actions do
          step_id: selected.id,
          run_name: run.name,
          continuation: Map.get(run, :continuation),
+         question: if(action == :answer, do: question(run, selected)),
          usage_only: action == :reconcile and usage_pending?(evidence)
        }}
     end
@@ -188,6 +210,7 @@ defmodule Loom.Dashboard.Actions do
                :unpause,
                :rewind,
                :resolve_step,
+               :answer,
                :reconcile,
                :cancel_effect,
                :resume,
@@ -245,6 +268,23 @@ defmodule Loom.Dashboard.Actions do
 
   defp reason(%{action: :resolve_step}, _), do: {:error, %{code: :reason_required}}
 
+  # An answer is JSON; Loom checks it against the question's answer schema.
+  defp reason(%{action: :answer, command: command}, raw) when is_binary(raw) do
+    case String.trim(raw) do
+      text when byte_size(text) in 1..65_536 ->
+        case Jason.decode(text) do
+          {:ok, nil} -> {:ok, %{command | answer: :null}}
+          {:ok, value} -> {:ok, %{command | answer: value}}
+          _ -> {:error, %{code: :invalid_answer}}
+        end
+
+      _ ->
+        {:error, %{code: :invalid_answer}}
+    end
+  end
+
+  defp reason(%{action: :answer}, _), do: {:error, %{code: :invalid_answer}}
+
   # A rewind's form field is an optional corrected input for its step, as JSON.
   defp reason(%{action: :rewind, command: command}, input) when is_binary(input) do
     case String.trim(input) do
@@ -266,6 +306,13 @@ defmodule Loom.Dashboard.Actions do
   end
 
   defp reason(%{command: command}, _), do: {:ok, command}
+
+  # The open question the selected step asked, from the run snapshot.
+  def question(run, %{id: step_id}) do
+    Enum.find(Map.get(run, :questions) || [], &(&1.step_id == step_id))
+  end
+
+  def question(_, _), do: nil
 
   defp missing_reason(:cancel), do: :invalid_reason
   defp missing_reason(_), do: :reason_required
@@ -336,6 +383,9 @@ defmodule Loom.Dashboard.Actions do
 
   def dispatch(access, :resolve_step, command),
     do: Loom.resolve_step(access.instance, access.context, command)
+
+  def dispatch(access, :answer, command),
+    do: Loom.answer(access.instance, access.context, command)
 
   def dispatch(access, _, command), do: Loom.decide_gate(access.instance, access.context, command)
 
@@ -437,6 +487,17 @@ defmodule Loom.Dashboard.Actions do
       "Choose completed or skipped; a completed step's output must be valid JSON (or empty for null)."
 
   def error(:run_not_paused), do: "This run is no longer paused."
+
+  def error(:invalid_answer),
+    do: "The answer must be valid JSON, such as \"yes\", 42 or {\"approved\": true}."
+
+  def error(:answer_schema_mismatch),
+    do: "The answer does not match what the question asks for. Check its answer schema."
+
+  def error(:question_not_waiting),
+    do: "This question is no longer waiting for an answer: it was answered or timed out."
+
+  def error(:wait_expired), do: "This question timed out before the answer arrived."
   def error(:run_not_finished), do: "Only a finished run can be rewound."
 
   def error(:step_input_not_supported),

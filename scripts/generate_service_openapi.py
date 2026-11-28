@@ -181,6 +181,8 @@ def generate():
     add("resolve_step", "post", run + "/resolve-step", body=obj({**REV, "step_id": ID,
         "outcome": enum("completed", "skipped"), "output": JSON_VALUE, "reason": string(4096)},
         optional=("expected_revision", "output")))
+    add("answer", "post", run + "/answers", body=obj({**REV, "step_id": ID, "key": ID,
+        "answer": JSON_VALUE}, optional=("expected_revision", "key")))
     add("decide_gate", "post", run + "/gate-decisions", body=obj({**REV, "gate_id": ID,
         "candidate_digest": string(64, 64), "evidence_digest": string(64, 64), "policy_version": ID,
         "decision": enum("approve", "reject"), "receipt_ref": ID}))
@@ -424,9 +426,11 @@ def generate():
     add("worker_journal_begin", "post", "/v1/worker/journal_begin",
         body=obj({**worker_identity, "key": ID,
                   "kind": enum("call", "sleep", "wait", "spawn", "join", "respond", "event", "continue", "token",
-                               "receive", "rate_limit", "rate_limit_settle", "patch"), "effect": effects,
+                               "receive", "rate_limit", "rate_limit_settle", "patch", "ask"), "effect": effects,
                   "input": JSON_VALUE, "duration_ms": integer(1, 604800000), "until_unix_ms": integer(),
                   "signal_name": ID, "timeout_ms": integer(0, 604800000), "child": ID, "detached": BOOL, "output_schema": JSON_VALUE, "keys": array(ID, 1, 64),
+                  # ask: a question for a person, answered with POST /v1/runs/{run}/answers.
+                  "question": JSON_VALUE, "answer_schema": JSON_VALUE,
                   "event_type": string(200, 1), "filter": {"type": "array", "maxItems": 8},
                   # rate_limit: units from a shared limiter; rate_limit_settle: correct by actual units.
                   "limiter": string(128, 1), "limit_key": ID, "units": integer(0, 1000000000),
@@ -439,7 +443,7 @@ def generate():
                   "compensate": obj({"operation": string(128, 1), "operation_version": string(128, 1),
                                      "input": JSON_VALUE}, ["input"])},
                  ["kind", "effect", "input", "duration_ms", "until_unix_ms", "signal_name", "timeout_ms", "child", "detached", "output_schema",
-                  "keys", "event_type", "filter", "limiter", "limit_key", "units", "wait_ms", "acquired_key", "cache",
+                  "question", "answer_schema", "keys", "event_type", "filter", "limiter", "limit_key", "units", "wait_ms", "acquired_key", "cache",
                   "circuit_breaker", "compensate"]), role="worker")
     paths["/v1/worker/journal_begin"]["post"]["x-client-module"] = "Loom.Client.Worker"
     add("worker_journal_commit", "post", "/v1/worker/journal_commit",

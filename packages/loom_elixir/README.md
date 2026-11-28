@@ -862,6 +862,20 @@ and clamped to the workflow deadline. Yields do not count toward `max_attempts` 
 `max_steps`; a step may yield at most 64 times. Code before a pause should be
 journaled, because it runs again on the resuming attempt.
 
+To ask a person, `Loom.Journal.ask/4` waits the same way for an answer given with
+`Loom.answer/3` (or the dashboard's **Answer question**), checked against an
+optional answer schema; the run's `questions` lists it meanwhile
+([asking a person from agent code](../../docs/execution-primitives.md#asking-a-person-from-agent-code)):
+
+```elixir
+case Loom.Journal.ask(options, "refund", %{"amount" => 120},
+       answer_schema: %{"type" => "object", "required" => ["approved"]}) do
+  {:ok, %{"approved" => true}} -> ...
+  {:ok, _} -> ...
+  :timeout -> ...
+end
+```
+
 A journaled step can start child runs at runtime from definitions it declares:
 
 ```elixir

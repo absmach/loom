@@ -22,6 +22,11 @@ async function research(ctx) {
     const { signalled, value } = await ctx.wait("approval", "approved", 60_000);
     return { signalled, value };
   }
+  if (mode === "question") {
+    const { answered, answer } = await ctx.ask("refund", { amount: 120 },
+      { answerSchema: { type: "object", required: ["approved"] } });
+    return { answered, answer };
+  }
   if (mode === "spawn") {
     for (const n of [1, 2]) await ctx.spawn(`leaf/${n}`, "leaf", { n });
     const results = await ctx.join("all", ["leaf/1", "leaf/2"]);

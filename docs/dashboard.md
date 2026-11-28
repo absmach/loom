@@ -253,6 +253,7 @@ restoring workflow rows does not restore external bytes.
 | Approve/reject | Review the exact gate candidate and evidence. Approval applies to that revision. |
 | Cancel run | Read the affected state and give a reason. An in-flight external effect may remain uncertain. |
 | Pause / Unpause run | Give a reason. A paused run starts no new attempt and a running step stops at its next call; the run page shows who paused it, when and why. [Pausing a run](execution-primitives.md#pausing-a-run). |
+| Answer question | On a step waiting on a question it asked in code. The run page lists open questions; the form shows the question and its answer schema and takes the answer as JSON. [Asking a person from agent code](execution-primitives.md#asking-a-person-from-agent-code). |
 | Complete or skip step | On a step waiting with no attempt running. Choose completed (with an output, as JSON) or skipped, and give a reason; the steps after it proceed. [Completing or skipping a stuck step](execution-primitives.md#completing-or-skipping-a-stuck-step). |
 | Rewind from this step | On a finished run, from the selected step. Optionally give the step a corrected input (JSON); the new run's page names what it was rewound from and the corrected step. |
 | Check outcome | Inspect existing evidence for an uncertain attempt; this does not resume it. |

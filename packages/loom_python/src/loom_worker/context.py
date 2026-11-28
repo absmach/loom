@@ -402,6 +402,22 @@ class Context:
             return False, None
         return True, reply.get("result")
 
+    def ask(self, key: str, question: Any, answer_schema: Any = None,
+            timeout_ms: int = 604_800_000) -> Tuple[bool, Any]:
+        """Ask a person a question and wait for the answer, given with
+        ``Client.answer`` or ``POST /v1/runs/:run/answers``. ``question`` is any JSON
+        shown to whoever answers (the run's ``questions`` lists it); an
+        ``answer_schema`` is checked by Loom before an answer is accepted. Returns
+        ``(True, answer)``, or ``(False, None)`` after ``timeout_ms`` (default 7 days).
+        Questions and answers are not encrypted by a payload codec."""
+        fields = {"key": key, "kind": "ask", "question": question, "timeout_ms": timeout_ms}
+        if answer_schema is not None:
+            fields["answer_schema"] = answer_schema
+        reply = self._pause(fields)
+        if reply.get("wait_outcome") == "timed_out":
+            return False, None
+        return True, reply.get("result")
+
     def patched(self, change_id: str) -> bool:
         """Whether this step runs code patched under ``change_id``, to change code
         while runs are in flight. True the first time a step reaches it, unless an

@@ -580,6 +580,10 @@ schema(cancel) -> object(#{schema_version => version, command_id => id,
 schema(pause) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => {optional, revision}, reason => {text, 4096}});
 schema(unpause) -> schema(pause);
+%% The answer to a question a journaled step asked (Loom.Journal.ask); `key`
+%% names the question when the step asked more than once.
+schema(answer) -> object(#{schema_version => version, command_id => id, workflow_id => id,
+    expected_revision => {optional, revision}, step_id => id, key => {optional, id}, answer => json});
 %% An operator completes (with an output) or skips a step that waits with no
 %% attempt running (loom_task): its dependents proceed. `expected_revision` is optional.
 schema(resolve_step) -> object(#{schema_version => version, command_id => id,
