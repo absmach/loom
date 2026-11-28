@@ -375,6 +375,12 @@ func Step[T any](c *Context, key string, effect Effect, fn func(StepInfo) (T, er
 		return zero, err
 	}
 	switch r.State {
+	case "yield":
+		// The run is paused: the call does not run and the attempt ends.
+		c.mu.Lock()
+		c.yielded = key
+		c.mu.Unlock()
+		return zero, &Yield{Key: key}
 	case "completed":
 		return decode[T](r.Result)
 	case "failed":

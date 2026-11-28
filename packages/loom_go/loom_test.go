@@ -199,6 +199,17 @@ func TestWorkerRunsAnAttemptWithHooks(t *testing.T) {
 	}
 }
 
+func TestAPausedRunEndsTheAttemptAtACall(t *testing.T) {
+	f, client := setup(t)
+	f.pauses["charge"] = map[string]any{"state": "yield"}
+	completion := RunHandler(func(c *Context) (any, error) {
+		return Step(c, "charge", IdempotentMutation, func(StepInfo) (int, error) { t.Fatal("ran while paused"); return 0, nil })
+	}, attempt(t, client, "a1"), Hooks{}, quiet)
+	if completion["outcome"] != "yielded" {
+		t.Fatalf("completion %v", completion)
+	}
+}
+
 func TestAnUnsettledEffectIsRecordedUncertainAndReturned(t *testing.T) {
 	f, client := setup(t)
 	f.pauses["send"] = map[string]any{"state": "unknown", "idempotency_key": "loom_k", "on_unresolved": "surface"}

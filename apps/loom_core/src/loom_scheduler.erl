@@ -218,6 +218,14 @@ priority(#task{priority = Priority}, Result) -> Result#{priority => Priority}.
 dispatch(Id, Entry, S) ->
     Next = S#state{pending = maps:remove(Id, S#state.pending)},
     Pid = maps:get(task_pid, Entry), T = loom_task:get_task(Pid),
+    case paused(S) of
+        %% A paused run keeps its admitted attempt for when it is unpaused
+        %% (admission/2 reuses it); only the worker slot is given back.
+        true -> capacity(S, release, [maps:get(ref, Entry)]), Next;
+        false -> dispatch_active(T, Entry, Next, S)
+    end.
+dispatch_active(T, Entry, Next, S) ->
+    Pid = maps:get(task_pid, Entry),
     case active(S) andalso T#task.status =:= ready of
         false -> capacity(S, release, [maps:get(ref, Entry)]), finish(Entry, cancelled, #{}, S), Next;
         true ->
@@ -402,9 +410,17 @@ build_envelope(T, EId, S) ->
             end;
         _ -> {error, input_limit_exceeded}
     end.
+paused(S) ->
+    case loom_store:get(store(S), projects, (S#state.project)#project.id) of
+        {ok, P = #project{status = active}} -> maps:is_key(pause, loom_workflow:metadata(P));
+        _ -> false
+    end.
 active(S) ->
     case loom_store:get(store(S), projects, (S#state.project)#project.id) of
-        {ok, P = #project{status = active}} -> not maps:is_key(stop_target, loom_workflow:metadata(P));
+        %% A paused run (loom_workflow pause) starts no attempt until unpaused.
+        {ok, P = #project{status = active}} ->
+            W = loom_workflow:metadata(P),
+            not maps:is_key(stop_target, W) andalso not maps:is_key(pause, W);
         _ -> false
     end.
 store(S) -> loom_services:store(S#state.options).

@@ -72,6 +72,8 @@ export class Client {
   listRuns(query?: { where?: SearchCondition[] } & Record<string, string | number | boolean | Array<string | number> | SearchCondition[] | undefined>): Promise<any>;
   signal(runId: string, body: { command_id: string; expected_revision: number; step_id: string; signal_name: string; value: Json }): Promise<any>;
   cancel(runId: string, body: { command_id: string; expected_revision: number; reason: string }): Promise<any>;
+  pause(runId: string, body: { command_id: string; reason: string; expected_revision?: number }): Promise<any>;
+  unpause(runId: string, body: { command_id: string; reason: string; expected_revision?: number }): Promise<any>;
   updateMetadata(runId: string, updates: MetadataUpdate[]): Promise<{ workflow_id: string; metadata: Record<string, Json> }>;
   sendMessage(runId: string, body: { message_id: string; value: Json }): Promise<{ workflow_id: string; message_id: string; sequence: number }>;
   /** Ask the running step's code (ctx.onQuery) for live state; nothing is recorded. */

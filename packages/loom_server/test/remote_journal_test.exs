@@ -120,6 +120,53 @@ defmodule Loom.Server.RemoteJournalTest do
     assert {:ok, %{"state" => "completed"}} = W.journal_commit(c.worker, commit)
   end
 
+  test "a paused run stops a remote worker at its next call and resumes it on unpause", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+
+    call = fn attempt, key ->
+      Map.merge(attempt, %{"key" => key, "effect" => "read_only", "input" => %{}})
+    end
+
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, call.(first, "plan"))
+
+    commit =
+      Map.merge(first, %{"key" => "plan", "outcome" => "completed", "result" => %{"plan" => 1}})
+
+    assert {:ok, _} = W.journal_commit(c.worker, commit)
+
+    pause = %{"command_id" => "pause", "reason" => "inspect"}
+    assert {:ok, %{"accepted" => true}} = Loom.Client.pause(c.app, c.id, pause)
+
+    assert {:error, %{status: 409}} =
+             Loom.Client.pause(c.app, c.id, %{pause | "command_id" => "again"})
+
+    # The next call does not run: the worker ends the attempt as yielded.
+    assert {:ok, %{"state" => "yield"}} = W.journal_begin(c.worker, call.(first, "search"))
+    assert {:ok, _} = W.complete(c.worker, yielded(first, "search"))
+
+    eventually(fn ->
+      match?(
+        {:ok, %{"status" => "paused", "pause" => %{"reason" => "inspect"}}},
+        Loom.Client.get(c.app, c.id)
+      )
+    end)
+
+    assert {:ok, %{"attempts" => []}} = W.pending(c.worker, %{"workflow_id" => c.id})
+
+    assert {:ok, _} =
+             Loom.Client.unpause(c.app, c.id, %{"command_id" => "go", "reason" => "fine"})
+
+    # A new attempt reuses the recorded call, then makes the new one.
+    second = claim(c, 2)
+    assert {:ok, _} = W.start(c.worker, second)
+
+    assert {:ok, %{"state" => "completed", "result" => %{"plan" => 1}}} =
+             W.journal_begin(c.worker, call.(second, "plan"))
+
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, call.(second, "search"))
+  end
+
   test "a remote worker journals calls under its claim and reads them back", c do
     first = claim(c, 1)
     begin = Map.merge(first, %{"key" => "plan", "effect" => "billable", "input" => %{"q" => "x"}})

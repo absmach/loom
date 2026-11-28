@@ -235,6 +235,11 @@ export class Context {
       };
     }
     const reply = circuitBreaker ? await this.#guarded(fields, circuitBreaker, waitMs) : await this.#begin(fields);
+    if (reply.state === "yield") {
+      // The run is paused: the call does not run and the attempt ends.
+      this.yielded = key;
+      throw new Yield(key);
+    }
     if (reply.state === "completed") return reply.result ?? null;
     if (reply.state === "failed") throw new StepError(key, reply.result ?? null);
     if (reply.state === "uncertain") throw new EffectUncertain(key, reply.result ?? null);

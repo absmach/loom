@@ -249,6 +249,8 @@ JSON-safe integers. Each route checks its corresponding native action, also on r
 | `resume` / `/resume` | None | Explicitly continue a run after its recovery preconditions are satisfied |
 | `schedule_retry` / `/schedule-retry` | `step_id`, `attempt_id`, `not_before_unix_ms` | Record one delayed retry intent; absolute positive JSON-safe UTC milliseconds |
 | `cancel_retry` / `/cancel-retry` | `schedule_command_id` | Cancel the referenced delayed retry intent |
+| `pause` / `/pause` | `reason` (`expected_revision` optional) | [Pause the run](../../docs/execution-primitives.md#pausing-a-run): no new attempt starts and a running journaled step stops at its next call; `409 run_paused` if it already is |
+| `unpause` / `/unpause` | `reason` (`expected_revision` optional) | Resume a paused run; `409 run_not_paused` otherwise |
 
 Inspect `get` and its `continuation` projection to discover eligibility and the
 current revision. Commands preserve the original run deadline, limits and effect

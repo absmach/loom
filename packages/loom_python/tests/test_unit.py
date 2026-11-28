@@ -29,6 +29,11 @@ class ContextTest(unittest.TestCase):
         ctx = Context(FakeClient([{"state": "completed", "result": {"x": 1}}]), IDENTITY, {})
         self.assertEqual(ctx.step("plan", "billable", lambda: self.fail("ran again")), {"x": 1})
 
+    def test_paused_run_ends_the_attempt_at_a_call(self):
+        ctx = Context(FakeClient([{"state": "yield"}]), IDENTITY, {})
+        with self.assertRaises(Yield):
+            ctx.step("charge", "idempotent_mutation", lambda: self.fail("ran while paused"))
+
     def test_new_step_runs_and_commits(self):
         client = FakeClient([{"state": "new"}, {"state": "completed"}])
         ctx = Context(client, IDENTITY, {})

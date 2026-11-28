@@ -818,6 +818,37 @@ cancel_on: [%{event_type: "subscription.changed",
   filter: [Loom.EventTrigger.filter(["status"], ["cancelled", "refunded"], op: :in)]}]
 ```
 
+## Pausing a run
+
+`Loom.pause/3` (`POST /v1/runs/:id/pause`, `client.pause` in every SDK) stops one
+active run without losing anything it has done, for an operator to look at a
+misbehaving agent; `Loom.unpause/3` (`/unpause`) lets it go on.
+
+```elixir
+Loom.pause(i, context, %{schema_version: 1, command_id: "p1", workflow_id: run, reason: "looping on search"})
+Loom.unpause(i, context, %{schema_version: 1, command_id: "u1", workflow_id: run, reason: "fixed the tool"})
+```
+
+While a run is paused:
+
+- No new attempt starts. Steps that become ready (after a dependency, a sleep, a
+  signal or a retry delay) wait; an attempt queued for a worker slot keeps its
+  place.
+- A running journaled step stops at its next call or `spawn`: the call does not
+  run, the attempt ends and frees its worker, and the step waits. A call that
+  already began records its result; recorded results are still returned.
+- A step that is not journaled finishes its current attempt.
+- The run reports status `paused` (also as a list filter) and `pause` with the
+  `reason`, `actor_id` and `paused_at_unix_ms`; `workflow_paused` and
+  `workflow_unpaused` are in its events. It can still be cancelled.
+
+On unpause, each stopped step resumes on a new attempt that reuses its recorded
+calls and makes the call it stopped at, and held steps start. Pausing survives a
+restart. `expected_revision` is optional on both commands. Pausing a paused run is
+refused with `run_paused`, unpausing a running one with `run_not_paused`; policy
+actions `pause` and `unpause`. The signal name `loom:unpause` is reserved for the
+engine.
+
 ## Restarts
 
 When an instance restarts (a deploy, a crash, `kill -9`), every run that was active

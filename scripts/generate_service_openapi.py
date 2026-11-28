@@ -54,7 +54,7 @@ SUBMIT = obj({"command_id": ID, "workflow": ID, "version": ID, "host_run_id": ID
               "priority": enum("low", "normal", "high", "critical"),
               "tags": array(string(64), 1, 16), "ttl_ms": integer(1000, 2592000000)},
              ["session", "expected_definition_digest", "priority", "tags", "ttl_ms"])
-STATUS = enum("running", "waiting_for_approval", "cancelling", "completed", "failed", "rejected", "cancelled", "suspended", "held")
+STATUS = enum("running", "waiting_for_approval", "paused", "cancelling", "completed", "failed", "rejected", "cancelled", "suspended", "held")
 PAGE = {"limit": integer(1, 100), "cursor": string(1024)}
 # A path and one operator, or an any_of / all_of group (components/schemas/Condition).
 CONDITION = {"$ref": "#/components/schemas/Condition"}
@@ -172,6 +172,8 @@ def generate():
     child["properties"]["span_id"] = ID
     add("submit_child", "post", attempt + "/child-runs", body=child)
     add("cancel", "post", run + "/cancel", body=obj({**REV, "reason": string(4096)}))
+    for name in ["pause", "unpause"]:
+        add(name, "post", run + "/" + name, body=obj({**REV, "reason": string(4096)}, optional=("expected_revision",)))
     add("decide_gate", "post", run + "/gate-decisions", body=obj({**REV, "gate_id": ID,
         "candidate_digest": string(64, 64), "evidence_digest": string(64, 64), "policy_version": ID,
         "decision": enum("approve", "reject"), "receipt_ref": ID}))

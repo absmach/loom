@@ -41,7 +41,9 @@ defmodule Loom.Server.Router do
     "reconcile" => :reconcile,
     "cancel-effect" => :cancel_effect,
     "schedule-retry" => :schedule_retry,
-    "cancel-retry" => :cancel_retry
+    "cancel-retry" => :cancel_retry,
+    "pause" => :pause,
+    "unpause" => :unpause
   }
 
   @impl true
@@ -1413,6 +1415,9 @@ defmodule Loom.Server.Router do
                :definition_paused,
                :circuit_open,
                :bad_build_is_current,
+               :run_paused,
+               :run_not_paused,
+               :reserved_signal,
                :flow_limit_reached,
                :flow_queue_full,
                :flow_backlog_full,

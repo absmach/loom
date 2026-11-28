@@ -89,6 +89,18 @@ handle_call({workflow_command, Type, Context, Command}, _, State = #state{option
                             task_status = maps:get(statuses, loom_workflow:metadata(Saved))}};
                         Error -> {reply, Error, State}
                     end;
+                pause ->
+                    W = loom_workflow:metadata(Project),
+                    Pause = #{command_id => maps:get(command_id, Command), reason => maps:get(reason, Command),
+                        actor_id => maps:get(id, maps:get(actor, Context)), paused_at_unix_ms => loom_clock:now_ms()},
+                    Audit = (command_audit(Context, Command))#{<<"reason">> => maps:get(reason, Command)},
+                    paused_reply(Reply, State, fun() ->
+                        loom_workflow:save(Project#project{planning_context = #{workflow => W#{pause => Pause}}},
+                            maps:get(statuses, W), State#state.options, workflow_paused, Audit, [])
+                    end);
+                unpause ->
+                    Audit = (command_audit(Context, Command))#{<<"reason">> => maps:get(reason, Command)},
+                    paused_reply(Reply, State, fun() -> unpause(Project, Audit, State) end);
                 stop ->
                     try stop_workflow(State#state{project = Project}, cancelled, maps:get(reason, Command), command_audit(Context, Command)) of
                         Next -> {reply, {ok, Reply}, Next}
@@ -196,10 +208,51 @@ evaluate_readiness(S = #state{project = #project{status = active}}) ->
     end, S#state.task_pids), S;
 evaluate_readiness(S) -> S.
 
+%% Pause and unpause commit through `Save`; a concurrent change of the run
+%% answers stale_revision, as for other commands.
+paused_reply(Reply, State, Save) ->
+    try Save() of
+        Saved ->
+            Next = State#state{project = Saved, task_status = maps:get(statuses, loom_workflow:metadata(Saved))},
+            {reply, {ok, Reply}, ready_again(Next)}
+    catch
+        error:stale_revision -> {reply, loom_workflow:error_result(stale_revision), State};
+        error:{transaction_aborted, {stale_revision, _}} -> {reply, loom_workflow:error_result(stale_revision), State}
+    end.
+
+%% Unpause: drop the pause, then resume every step that yielded at a paused
+%% call (it waits for loom_journal:pause_signal/0), as a signal would.
+unpause(Project, Audit, State) ->
+    W = loom_workflow:metadata(Project),
+    Saved0 = loom_workflow:save(Project#project{planning_context = #{workflow => maps:remove(pause, W)}},
+        maps:get(statuses, W), State#state.options, workflow_unpaused, Audit, []),
+    Signal = loom_journal:pause_signal(),
+    lists:foldl(fun({Id, Pid}, Saved) ->
+        case maps:get(Id, maps:get(statuses, loom_workflow:metadata(Saved)), none) of
+            waiting_signal ->
+                T = loom_task:get_task(Pid),
+                case loom_signal:yield_signal(T) =:= Signal of
+                    true ->
+                        Statuses = maps:get(statuses, loom_workflow:metadata(Saved)),
+                        case gen_statem:call(Pid, {signal_commit, null, Saved, Statuses, Audit#{<<"step_id">> => Id}}) of
+                            {ok, Updated} -> Updated;
+                            _ -> Saved
+                        end;
+                    false -> Saved
+                end;
+            _ -> Saved
+        end
+    end, Saved0, maps:to_list(State#state.task_pids)).
+
+%% Held steps are dispatched again: the scheduler hears that each is ready.
+ready_again(State) ->
+    [P ! {task_status, Id, ready} || {Id, ready} <- maps:to_list(State#state.task_status), P <- State#state.subscribers],
+    State.
+
 command_audit(Context, Command) ->
     #{<<"actor_id">> => maps:get(id, maps:get(actor, Context)),
       <<"command_id">> => maps:get(command_id, Command),
-      <<"expected_revision">> => maps:get(expected_revision, Command)}.
+      <<"expected_revision">> => maps:get(expected_revision, Command, null)}.
 
 stop_workflow(State, Target, Reason) -> stop_workflow(State, Target, Reason, #{}).
 stop_workflow(State, Target, Reason, Audit) ->

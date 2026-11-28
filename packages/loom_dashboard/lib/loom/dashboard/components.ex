@@ -2953,6 +2953,7 @@ defmodule Loom.Dashboard.Components do
     do: [
       :running,
       :waiting_for_approval,
+      :paused,
       :completed,
       :failed,
       :rejected,

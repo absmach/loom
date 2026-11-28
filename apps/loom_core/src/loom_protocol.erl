@@ -375,7 +375,7 @@ schema(workflow_list) -> object(#{schema_version => version, tag => {optional, {
     scan_limit => {optional, {integer, 1, 200000}},
     created_from_unix_ms => {optional, revision}, created_before_unix_ms => {optional, revision},
     search => {optional, {text, 256}}, status => {optional, {enum, [running, waiting_for_approval,
-        cancelling, completed, failed, rejected, cancelled, suspended, held]}}});
+        paused, cancelling, completed, failed, rejected, cancelled, suspended, held]}}});
 schema(workflow_aggregate) ->
     {object, Fields} = schema(workflow_list),
     object((maps:without([after_id, limit, order, cursor], Fields))#{
@@ -541,6 +541,11 @@ schema(bulk_cancel) -> object(#{schema_version => version, command_id => id,
         object(#{workflow_id => id, expected_revision => revision}), 1, 20}});
 schema(cancel) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, reason => {text, 4096}});
+%% Pause one active run (loom_journal: its next journaled call yields; no new
+%% attempt starts) and unpause it. `expected_revision` is optional.
+schema(pause) -> object(#{schema_version => version, command_id => id,
+    workflow_id => id, expected_revision => {optional, revision}, reason => {text, 4096}});
+schema(unpause) -> schema(pause);
 schema(schedule_retry) ->
     {object, Fields} = schema(retry),
     object(Fields#{not_before_unix_ms => {integer, 1, ?MAX_INTEGER}});

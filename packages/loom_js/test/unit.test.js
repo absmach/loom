@@ -29,6 +29,12 @@ test("a recorded step is reused without running", async () => {
   assert.deepEqual(await ctx.step("plan", "billable", () => assert.fail("ran again")), { x: 1 });
 });
 
+test("a paused run ends the attempt at a call, which does not run", async () => {
+  const ctx = new Context(new FakeClient([{ state: "yield" }]), IDENTITY, {});
+  await assert.rejects(ctx.step("charge", "idempotent_mutation", () => assert.fail("ran while paused")), isYield);
+  assert.equal(ctx.yielded, "charge");
+});
+
 test("a new step runs once and commits its result", async () => {
   const client = new FakeClient([{ state: "new" }, { state: "completed" }]);
   const ctx = new Context(client, IDENTITY, {});

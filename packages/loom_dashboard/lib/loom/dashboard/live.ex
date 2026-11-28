@@ -27,7 +27,7 @@ defmodule Loom.Dashboard.Live do
     Schedules
   }
 
-  @statuses ~w(running waiting_for_approval cancelling completed failed rejected cancelled suspended)
+  @statuses ~w(running waiting_for_approval paused cancelling completed failed rejected cancelled suspended)
 
   @impl true
   def mount(_params, _session, socket) do

@@ -196,6 +196,12 @@ defmodule Loom.Client do
 
   def cancel(client, id, command), do: request(client, :post, path(id) <> "/cancel", command)
 
+  @doc "Pause a run: `%{\"command_id\" => id, \"reason\" => text}`. See `Loom.pause/3`."
+  def pause(client, id, command), do: request(client, :post, path(id) <> "/pause", command)
+
+  @doc "Unpause a paused run. See `Loom.unpause/3`."
+  def unpause(client, id, command), do: request(client, :post, path(id) <> "/unpause", command)
+
   def decide_gate(client, id, command),
     do: request(client, :post, path(id) <> "/gate-decisions", command)
 

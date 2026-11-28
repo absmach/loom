@@ -14,7 +14,7 @@
 %% is the host's attestation that every external effect goes through entries.
 -module(loom_journal).
 -include_lib("loom_store/include/loom_store.hrl").
--export([recovery/2]).
+-export([pause_signal/0, recovery/2]).
 -export([begin_record/3, finish_begin/3]).
 -export([callback/2, begin_entry/3, commit/3, recoverable/3, list/3, projection/1, journaled/2,
     waiting_entry/2, resolve_waiting/4, join_results/2, spawned_children/2]).
@@ -126,9 +126,10 @@ begin_call(Options, Envelope, #{key := Key} = Request) ->
                         case current(Store, Options, Envelope) of
                             {ok, E} ->
                                 Spec = {Kind, Effect, Digest, Pause}, Policy = recovery(Options, Envelope),
-                                Reply = case Breaker of
-                                    none -> begin_current(Store, Envelope, E, Key, Spec, Policy);
-                                    _ -> guarded(Options, Store, Envelope, E, Key, Spec, Policy, Breaker, Wait)
+                                Reply = case run_pause(Store, Envelope, Key, Kind) of
+                                    {paused, Command} -> pause_entry(Store, Envelope, E, Key, Command);
+                                    running when Breaker =:= none -> begin_current(Store, Envelope, E, Key, Spec, Policy);
+                                    running -> guarded(Options, Store, Envelope, E, Key, Spec, Policy, Breaker, Wait)
                                 end,
                                 ok = compensated(Store, Envelope, Key, Undo),
                                 idempotency(Reply, Kind, Envelope, Key);
@@ -139,6 +140,42 @@ begin_call(Options, Envelope, #{key := Key} = Request) ->
             end;
         {true, {error, Code}, _} -> err(Code);
         _ -> err(invalid_request)
+    end.
+
+%% The signal an unpause delivers to steps that yielded at a paused run's call.
+pause_signal() -> <<"loom:unpause">>.
+
+%% A paused run (loom_workflow pause): a call or spawn that would run now
+%% yields instead; a recorded result is still returned.
+run_pause(Store, #{workflow_id := W} = Envelope, Key, Kind) when Kind =:= call; Kind =:= spawn ->
+    {ok, P} = loom_store:get(Store, projects, W),
+    case loom_workflow:metadata(P) of
+        #{pause := #{command_id := Command}} ->
+            case loom_store:get(Store, journal_entries, id(Envelope, Key)) of
+                {ok, #journal_entry{data = #{status := S}}} when S =/= open -> running;
+                _ -> {paused, Command}
+            end;
+        _ -> running
+    end;
+run_pause(_, _, _, _) -> running.
+
+%% The step waits for the unpause under `<key>#pause:<command>`, like a sleep.
+pause_entry(Store, Envelope, E, Key, Command) ->
+    PauseKey = <<Key/binary, "#pause:", Command/binary>>, Id = id(Envelope, PauseKey), Now = loom_clock:now_ms(),
+    case loom_store:get(Store, journal_entries, Id) of
+        {ok, #journal_entry{data = #{status := waiting}}} -> {ok, #{state => yield}};
+        Found ->
+            case {Found =/= {error, not_found} orelse length(entries(Store, Envelope)) < ?MAX_ENTRIES,
+                    yields(Store, Envelope) < ?MAX_YIELDS} of
+                {false, _} -> err(journal_limit_reached);
+                {_, false} -> err(journal_yield_limit);
+                _ ->
+                    {ok, Digest} = digest(#{<<"pause">> => Command}),
+                    Base = #{version => 1, key => PauseKey, kind => wait, effect => read_only, input_digest => Digest,
+                        attempt_id => E#execution.id, generation => E#execution.attempt, began_at_unix_ms => Now,
+                        finished_at_unix_ms => null, result => null, receipt_ref => null, reused_count => 0},
+                    wait_entry(Store, Envelope, Id, Base, #{signal_name => pause_signal(), timeout_ms => ?MAX_PAUSE_MS}, Now)
+            end
     end.
 
 %% Does an injected crash (loom_fault) fire at this point of call `Key`?

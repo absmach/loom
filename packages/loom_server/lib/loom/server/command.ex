@@ -37,6 +37,8 @@ defmodule Loom.Server.Command do
     reconcile: @attempt,
     cancel_effect: @attempt,
     resume: @revision,
+    pause: [:command_id, {:expected_revision, :optional}, :reason],
+    unpause: [:command_id, {:expected_revision, :optional}, :reason],
     schedule_retry: @attempt ++ [:not_before_unix_ms],
     cancel_retry: @revision ++ [:schedule_command_id],
     bulk_cancel: [

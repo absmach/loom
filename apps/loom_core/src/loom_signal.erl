@@ -2,7 +2,7 @@
 %% signal arrival never implies authority and cannot reopen a completed wait.
 -module(loom_signal).
 -include_lib("loom_store/include/loom_store.hrl").
--export([advance/4, deadline/2, action/3, arm/2, on_timeout/2, yield_deadline/1]).
+-export([advance/4, deadline/2, action/3, arm/2, on_timeout/2, yield_deadline/1, yield_signal/1]).
 
 %% Sleeps share the durable deadline map with waits: both commit an absolute
 %% deadline when entered, clamped to the workflow deadline, and restart re-arms it.
@@ -59,6 +59,9 @@ on_timeout(#task{project_id = Id, id = TaskId}, O) ->
         _ -> fail
     end.
 
+%% Only an unpause (loom_project_coordinator) resumes a step stopped at a
+%% paused call: never a caller's signal.
+action(_, #{signal_name := <<"loom:unpause">>}, _) -> loom_workflow:error_result(reserved_signal);
 action(P, #{step_id := Id, signal_name := Name, value := Value} = Command, Options) ->
     W = loom_workflow:metadata(P),
     Matches = [S || S = #{id := StepId, kind := wait, signal_name := Signal} <-

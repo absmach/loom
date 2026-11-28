@@ -240,6 +240,19 @@ export class Client {
   }
 
   /**
+   * Pause a run: { command_id, reason } (optionally expected_revision). No new
+   * attempt starts and a running journaled step stops at its next call.
+   */
+  pause(runId, body) {
+    return this.post(`/v1/runs/${encodeURIComponent(runId)}/pause`, body);
+  }
+
+  /** Unpause a paused run: { command_id, reason }; its steps resume. */
+  unpause(runId, body) {
+    return this.post(`/v1/runs/${encodeURIComponent(runId)}/unpause`, body);
+  }
+
+  /**
    * Send a synchronous request to a step waiting in code; resolves with its response.
    * Retrying the same requestId returns the same response. Rejects with LoomError
    * code `request_not_accepted` if the step is not waiting for `name`, and

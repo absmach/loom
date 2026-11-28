@@ -248,6 +248,9 @@ class Context:
             }
         reply = self._guarded(fields, circuit_breaker, wait_ms) if circuit_breaker else self._begin(fields)
         state = reply["state"]
+        if state == "yield":
+            # The run is paused: the call does not run and the attempt ends.
+            raise Yield(key)
         if state == "completed":
             return "done", reply.get("result")
         if state == "failed":

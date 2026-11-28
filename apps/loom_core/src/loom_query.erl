@@ -265,7 +265,7 @@ aggregate_projection(Summaries, Query, AsOf, Execution) ->
     case Execution of undefined -> Base; _ -> Base#{execution => Execution} end.
 
 aggregate_projection(Summaries, Query, AsOf) ->
-    Statuses = [running, waiting_for_approval, cancelling, completed, failed, rejected, cancelled, suspended, held],
+    Statuses = [running, waiting_for_approval, paused, cancelling, completed, failed, rejected, cancelled, suspended, held],
     Counts = lists:foldl(fun(S, Acc) -> maps:update_with(maps:get(status, S), fun(N) -> N + 1 end, Acc) end,
         maps:from_list([{Status, 0} || Status <- Statuses]), Summaries),
     Terminal = [S || S <- Summaries, lists:member(maps:get(status, S), [completed, failed, rejected, cancelled])],

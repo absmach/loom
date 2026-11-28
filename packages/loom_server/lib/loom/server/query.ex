@@ -2,7 +2,7 @@ defmodule Loom.Server.Query do
   @moduledoc false
 
   @max_integer 9_007_199_254_740_991
-  @statuses ~w(running waiting_for_approval cancelling completed failed rejected cancelled suspended held)a
+  @statuses ~w(running waiting_for_approval paused cancelling completed failed rejected cancelled suspended held)a
   @schemas %{
     authoring: [limit: {:integer, 1, 20}, cursor: {:text, 128}],
     none: [],

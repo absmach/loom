@@ -276,9 +276,28 @@ wait_or_resume(Type, D = #{task := T, options := O}) ->
     end.
 
 arrived(Store, T) ->
-    Inbox = loom_inbox:signal_name(),
+    Inbox = loom_inbox:signal_name(), Unpause = loom_journal:pause_signal(),
     case loom_journal:waiting_entry(Store, T) of
         #journal_entry{data = #{signal_name := Inbox}} -> loom_inbox:resolve_waiting(Store, T, null);
+        %% The run was unpaused (or paused again by another command) while this
+        %% attempt was ending at a paused call: resume now.
+        #journal_entry{data = #{signal_name := Unpause, key := Key}} ->
+            {ok, P} = loom_store:get(Store, projects, T#task.project_id),
+            Still = case loom_workflow:metadata(P) of
+                #{pause := #{command_id := Command}} ->
+                    Suffix = <<"#pause:", Command/binary>>,
+                    byte_size(Key) >= byte_size(Suffix) andalso
+                        binary:part(Key, byte_size(Key) - byte_size(Suffix), byte_size(Suffix)) =:= Suffix;
+                _ -> false
+            end,
+            case Still of
+                true -> none;
+                false ->
+                    case loom_journal:resolve_waiting(Store, T, null, #{wait_outcome => signalled}) of
+                        {ok, Entry} -> {ok, Entry, []};
+                        none -> none
+                    end
+            end;
         #journal_entry{data = #{signal_name := <<"event:", _/binary>>} = E} ->
             case loom_event_wait:take_held(Store, T, E) of
                 {ok, Entry} -> {ok, Entry, []};

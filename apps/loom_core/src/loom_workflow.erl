@@ -334,9 +334,12 @@ expires_at(Project) ->
 
 summary(Project) ->
     W = metadata(Project), Definition = maps:get(definition, W),
-    Status = case Project#project.status =:= active andalso lists:member(waiting_gate, maps:values(maps:get(statuses, W))) of
-        true -> waiting_for_approval;
-        false -> case Project#project.status of active -> running; Other -> Other end
+    Status = case {Project#project.status, maps:is_key(pause, W)} of
+        {active, true} -> paused;
+        _ -> case Project#project.status =:= active andalso lists:member(waiting_gate, maps:values(maps:get(statuses, W))) of
+            true -> waiting_for_approval;
+            false -> case Project#project.status of active -> running; Other -> Other end
+        end
     end,
     #{schema_version => 1, instance_id => maps:get(instance_id, W),
         scope => maps:get(scope, maps:get(context, W)), workflow_id => Project#project.id,
@@ -350,6 +353,7 @@ summary(Project) ->
         handles_failure_of => maps:get(handles_failure_of, W, null),
         compensates => maps:get(compensates, W, null),
         compensation => maps:get(compensation, W, null),
+        pause => maps:get(pause, W, null),
         replayed_from => maps:get(replayed_from, W, null),
         rewound_from => maps:get(rewound_from, W, null),
         schedule => maps:get(schedule, W, null),
@@ -411,7 +415,13 @@ prepare_fresh(Type, Project, Command, Digest, Options) ->
     MayCancelHold = Type =:= cancel andalso (Project#project.status =:= held orelse
         (Project#project.status =:= suspended andalso
         loom_admission_hold:cancellable(Project, loom_store:workflow_records(loom_services:store(Options), executions, Project#project.id)))),
-    case {maps:get(expected_revision, Command) =:= maps:get(revision, W), Project#project.status =:= active orelse MayCancelHold} of
+    %% Pause and unpause may omit the revision: an operator stopping an agent
+    %% should not race the run's own progress.
+    Expected = case Type =:= pause orelse Type =:= unpause of
+        true -> maps:get(expected_revision, Command, maps:get(revision, W));
+        false -> maps:get(expected_revision, Command)
+    end,
+    case {Expected =:= maps:get(revision, W), Project#project.status =:= active orelse MayCancelHold} of
         {false, _} -> error_result(stale_revision);
         {true, true} ->
             case command_action(Type, Project, Command, Options) of
@@ -428,6 +438,10 @@ command_action(signal, Project, Command, Options) -> loom_signal:action(Project,
 command_action(cancel, #project{status = suspended}, _, _) -> {ok, cancel_admission};
 command_action(cancel, #project{status = held}, _, _) -> {ok, cancel_held};
 command_action(cancel, _, _, _) -> {ok, stop};
+command_action(pause, Project, _, _) ->
+    case maps:is_key(pause, metadata(Project)) of true -> error_result(run_paused); false -> {ok, pause} end;
+command_action(unpause, Project, _, _) ->
+    case maps:is_key(pause, metadata(Project)) of true -> {ok, unpause}; false -> error_result(run_not_paused) end;
 command_action(gate_decision, Project, Command, Options) ->
     W = metadata(Project),
     Candidates = [{Id, gate(Project, Id, Options)} || {Id, waiting_gate} <- maps:to_list(maps:get(statuses, W))],

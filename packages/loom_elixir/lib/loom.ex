@@ -527,6 +527,31 @@ defmodule Loom do
   def decide_gate(instance, context, command),
     do: call(fn -> :loom_control.decide_gate(instance, context, command) end)
 
+  @doc """
+  Pause one active run: `%{schema_version: 1, command_id:, workflow_id:, reason:}`
+  (optionally `expected_revision:`).
+
+  No new attempt starts while it is paused, and a running journaled step stops at
+  its next call: the call does not run, the attempt ends and frees its worker,
+  and the step waits. What already completed is kept. The run reports status
+  `:paused` and its `pause` (`reason`, `actor_id`, `paused_at_unix_ms`). Steps
+  that are not journaled finish their current attempt. Cancelling a paused run
+  works as usual. Refused with `:run_paused` if it is already paused. Policy
+  action `:pause`.
+  """
+  @spec pause(instance(), context(), map()) :: result()
+  def pause(instance, context, command),
+    do: call(fn -> :loom_control.pause(instance, context, command) end)
+
+  @doc """
+  Unpause a run paused with `pause/3` (same command shape). Steps that stopped
+  at a call resume on a new attempt that reuses their recorded calls, and held
+  steps start. Refused with `:run_not_paused` otherwise. Policy action `:unpause`.
+  """
+  @spec unpause(instance(), context(), map()) :: result()
+  def unpause(instance, context, command),
+    do: call(fn -> :loom_control.unpause(instance, context, command) end)
+
   @spec cancel(instance(), context(), map()) :: result()
   def cancel(instance, context, command),
     do: call(fn -> :loom_control.cancel(instance, context, command) end)

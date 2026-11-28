@@ -126,6 +126,8 @@ because every worker route replays exactly.
 
 ### Payload encryption
 
+`client.pause(run_id, command_id, reason)` and `client.unpause(...)` [pause a run](../../docs/execution-primitives.md#pausing-a-run): no new attempt starts and a running step stops at its next `ctx.step`; unpausing resumes it without repeating recorded calls.
+
 `codec=AesGcmCodec(keys, current)` on `Worker` and `PushHandler` (and `Client` for
 `send_message` and `follow`) encrypts what goes to Loom and decrypts what comes back;
 it needs `pip install "loom-worker[encryption]"`. See

@@ -394,6 +394,8 @@ defmodule Loom.Journal do
           end
 
         case guarded(journal, request) do
+          # The run is paused (Loom.pause/3): the call does not run, the attempt ends.
+          {:ok, %{state: :yield}} -> throw({:loom_journal_yield, key})
           {:ok, %{state: :completed, result: result}} -> {:ok, result}
           {:ok, %{state: :failed, result: result}} -> {:error, result}
           {:ok, %{state: :uncertain, result: result}} -> {:error, result}

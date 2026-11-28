@@ -41,6 +41,7 @@ await loom.signal(workflow_id, { command_id: "approve-42", expected_revision: ru
 | `submitMany(runs)` | `POST /v1/runs/bulk` |
 | `getRun(id)`, `listRuns(query)` | `GET /v1/runs/{id}`, `GET /v1/runs`; `query.where` takes [search conditions](../../docs/execution-primitives.md#searching-runs-by-metadata-and-input) on metadata and input |
 | `signal(id, body)`, `cancel(id, body)` | `POST /v1/runs/{id}/signals`, `/cancel` |
+| `pause(id, { command_id, reason })`, `unpause(id, ...)` | `POST /v1/runs/{id}/pause`, `/unpause`: [pause a run](../../docs/execution-primitives.md#pausing-a-run) |
 | `updateMetadata(id, updates)` | `POST /v1/runs/{id}/metadata`: set or delete the run's metadata keys |
 | `sendMessage(id, { message_id, value })` | `POST /v1/runs/{id}/messages`: queue a message for the run's inbox (`ctx.receive`) |
 | `query(id, name, args?, { timeoutMs })` | `POST /v1/runs/{id}/queries`: ask the running step's code (`ctx.onQuery`) for live state ([queries](../../docs/execution-primitives.md#queries)) |
