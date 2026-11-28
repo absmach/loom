@@ -265,7 +265,7 @@ pause(yielded, Recorded, #{task := T, options := O}) ->
     case loom_journal:waiting_entry(loom_services:store(O), T) of
         #journal_entry{data = #{kind := Kind} = E} ->
             Yield = maps:with([key, kind, deadline_unix_ms, signal_name], E),
-            {case Kind of sleep -> sleeping; rate_limit -> sleeping; circuit -> sleeping; wait -> waiting_signal; join -> waiting_children end,
+            {case Kind of sleep -> sleeping; rate_limit -> sleeping; circuit -> sleeping; retry -> sleeping; wait -> waiting_signal; join -> waiting_children end,
                 Recorded#{yielded => Yield}};
         none -> {failed, Recorded#{yielded => none}}
     end;

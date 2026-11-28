@@ -23,10 +23,12 @@ type fakeLoom struct {
 	pauses  map[string]map[string]any // journal_begin replies for pause kinds, by key
 	// commitReply, when set, answers every journal_commit.
 	commitReply map[string]any
-	envelope    map[string]any
-	completed   map[string]any
-	discover    []Attempt
-	bodies      map[string]map[string]any // the last request body per worker action
+	// commitReplies answer the next journal_commits, in order, before commitReply.
+	commitReplies []map[string]any
+	envelope      map[string]any
+	completed     map[string]any
+	discover      []Attempt
+	bodies        map[string]map[string]any // the last request body per worker action
 }
 
 func newFake() *fakeLoom {
@@ -73,7 +75,13 @@ func (f *fakeLoom) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "journal_commit":
 		e := f.entries[body["key"].(string)]
 		e["outcome"], e["result"] = body["outcome"], body["result"]
-		if f.commitReply != nil {
+		if body["outcome"] == "retry" {
+			// The call stays open: the next begin runs it again.
+			e["outcome"] = "new"
+		}
+		if len(f.commitReplies) > 0 {
+			reply, f.commitReplies = f.commitReplies[0], f.commitReplies[1:]
+		} else if f.commitReply != nil {
 			reply = f.commitReply
 		}
 	}
@@ -246,6 +254,45 @@ func TestAskSendsTheQuestionAndReturnsTheAnswer(t *testing.T) {
 	}
 	if body := f.bodies["journal_begin"]; body["answer_schema"] != nil || body["timeout_ms"] != float64(604800000) {
 		t.Fatalf("defaults %v", body)
+	}
+}
+
+func TestStepRetriesByItsOwnPolicyUntilLoomSaysNo(t *testing.T) {
+	f, client := setup(t)
+	f.commitReplies = []map[string]any{{"state": "retry", "retry_after_ms": 1}, {"state": "retry", "retry_after_ms": 1},
+		{"state": "failed", "result": map[string]any{"reason": "retries_exhausted", "tries": 3}}}
+	c := attempt(t, client, "a1")
+	runs := 0
+	wait := 500 * time.Millisecond
+	_, err := Step(c, "send", ReadOnly, func(StepInfo) (int, error) { runs++; return 0, errors.New("down") },
+		StepOptions{Retry: &RetryPolicy{MaxAttempts: 3, InitialDelay: time.Millisecond}, Wait: &wait})
+	var stepErr *StepError
+	if !errors.As(err, &stepErr) || !strings.Contains(string(stepErr.Result), "retries_exhausted") || runs != 3 {
+		t.Fatalf("err %v runs %d", err, runs)
+	}
+	begin := f.bodies["journal_begin"]
+	if !reflect.DeepEqual(begin["retry"], map[string]any{"initial_delay_ms": float64(1), "max_attempts": float64(3)}) || begin["wait_ms"] != float64(500) {
+		t.Fatalf("begin %v", begin)
+	}
+	if commit := f.bodies["journal_commit"]; commit["outcome"] != "retry" || commit["result"].(map[string]any)["message"] != "down" {
+		t.Fatalf("commit %v", commit)
+	}
+	// A retried call that then succeeds is committed; a long backoff yields.
+	f.commitReplies = []map[string]any{{"state": "retry", "retry_after_ms": 1}}
+	again := 0
+	v, err := Step(c, "ok", ReadOnly, func(StepInfo) (int, error) {
+		if again++; again == 1 {
+			return 0, errors.New("once")
+		}
+		return 7, nil
+	}, StepOptions{Retry: &RetryPolicy{MaxAttempts: 2}})
+	if err != nil || v != 7 || f.bodies["journal_commit"]["outcome"] != "completed" {
+		t.Fatalf("ok %v %v", v, err)
+	}
+	f.commitReplies = []map[string]any{{"state": "yield"}}
+	if _, err := Step(c, "slow", ReadOnly, func(StepInfo) (int, error) { return 0, errors.New("x") },
+		StepOptions{Retry: &RetryPolicy{MaxAttempts: 2}}); !IsYield(err) || c.Yielded() != "slow" {
+		t.Fatalf("slow %v", err)
 	}
 }
 

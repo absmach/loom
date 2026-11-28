@@ -125,6 +125,16 @@ test("wait resumes with the signal value", { skip }, async () => {
   assert.deepEqual(done.steps[0].output, { signalled: true, value: { by: "reviewer" } });
 });
 
+test("a call retries by its own policy", { skip }, async () => {
+  const runId = await submit("retry");
+  const done = await runUntil(runId, "completed", 30_000);
+  assert.deepEqual(done.steps[0].output, { quick: "quick", slow: "slow" });
+  const runs = calls().filter((c) => c === "quick" || c === "slow");
+  assert.deepEqual([runs.filter((c) => c === "quick").length, runs.filter((c) => c === "slow").length], [3, 2]);
+  const entries = Object.fromEntries((await app.journal(runId, "agent")).entries.map((e) => [e.key, e]));
+  assert.deepEqual([entries.quick.tries, entries.slow.tries, entries["slow#retry"].kind], [2, 1, "retry"]);
+});
+
 test("a question is answered by a person", { skip }, async () => {
   const runId = await submit("question");
   let run = await runUntil(runId, "running", 10_000);

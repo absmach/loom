@@ -639,6 +639,57 @@ defmodule Loom.Server.RemoteJournalTest do
              Loom.Client.resolve_step(c.app, c.id, %{body | "outcome" => "maybe"})
   end
 
+  test "a remote worker's call retries after it raises, by its own policy", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+    policy = %{"max_attempts" => 2, "initial_delay_ms" => 200}
+    call = Map.merge(first, %{"key" => "send", "effect" => "read_only", "input" => %{}})
+    flaky = Map.merge(call, %{"retry" => policy, "wait_ms" => 5000})
+    raised = %{"type" => "Timeout", "message" => "provider down"}
+    commit = Map.merge(first, %{"key" => "send", "outcome" => "retry", "result" => raised})
+
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, flaky)
+
+    assert {:ok, %{"state" => "retry", "retry_after_ms" => 200}} =
+             W.journal_commit(c.worker, commit)
+
+    # A resent commit counts once; asking again before the backoff passed waits.
+    assert {:ok, %{"state" => "retry"}} = W.journal_commit(c.worker, commit)
+    assert {:ok, %{"state" => "retry", "retry_after_ms" => ms}} = W.journal_begin(c.worker, flaky)
+    Process.sleep(ms)
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, flaky)
+
+    assert {:ok,
+            %{
+              "state" => "failed",
+              "result" => %{"reason" => "retries_exhausted", "tries" => 2, "error" => ^raised}
+            }} =
+             W.journal_commit(c.worker, commit)
+
+    # A long backoff pauses the step; a policy on an uncertain mutation is refused.
+    long =
+      Map.merge(call, %{
+        "key" => "slow",
+        "retry" => %{"max_attempts" => 3, "initial_delay_ms" => 60_000}
+      })
+
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, long)
+
+    assert {:ok, %{"state" => "yield"}} =
+             W.journal_commit(c.worker, %{commit | "key" => "slow"})
+
+    bad = %{long | "key" => "bad", "effect" => "uncertain_mutation"}
+
+    assert {:error, %{status: 422, response: %{"error" => %{"code" => "invalid_retry_policy"}}}} =
+             W.journal_begin(c.worker, bad)
+
+    assert {:ok, _} = W.complete(c.worker, yielded(first, "slow#retry"))
+
+    eventually(fn ->
+      match?({:ok, %{"steps" => [%{"status" => "sleeping"}]}}, Loom.Client.get(c.app, c.id))
+    end)
+  end
+
   test "a remote worker asks a question that a person answers over HTTP", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)

@@ -65,6 +65,7 @@ func research(c *loom.Context) (any, error) {
 | `c.Wait(key, signal, timeout)` | `(value, true)`, or `(nil, false)` on timeout. |
 | `c.WaitForEvent(key, type, timeout, loom.Equals(path, v)...)` | The next matching published event, or nil on timeout. |
 | `c.Receive(key, timeout)` | The next message sent to the run's inbox, or nil; a zero timeout never waits. |
+| `StepOptions{Retry: &RetryPolicy{MaxAttempts: n}}` | Runs the call again after it returns an error, by its own policy, without failing the attempt ([per-call retries](../../docs/execution-primitives.md#per-call-retries)). |
 | `StepOptions{OutputSchema: schema}` | Checks the call's completed result against a schema; a mismatch is recorded as the call's failure ([output validation](../../docs/execution-primitives.md#output-validation)). |
 | `c.Ask(key, question, answerSchema, timeout)` | Ask a person and wait for the answer: `(answer, answered, err)` ([asking a person](../../docs/execution-primitives.md#asking-a-person-from-agent-code)). |
 | `c.Patched(changeID)` | Whether this step runs code patched under `changeID`: false for a run that went past that point on older code ([changing code in flight](../../docs/worker-versioning.md#changing-code-while-runs-are-in-flight)). |

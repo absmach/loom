@@ -2073,7 +2073,12 @@ defmodule Loom.Dashboard.Components do
               <tr :for={entry <- @journal}>
                 <td><code>{entry.key}</code></td>
                 <td>{label(entry.effect)}</td>
-                <td>{label(entry.status)}</td>
+                <td>
+                  {label(entry.status)}
+                  <span :if={Map.get(entry, :tries, 0) > 0} class="loom-muted loom-call-retries">
+                    · {retry_note(entry)}
+                  </span>
+                </td>
                 <td><span class="loom-digest">{entry.attempt_id}</span></td>
                 <td>{entry.reused_count}</td>
                 <td>{journal_duration(entry)}</td>
@@ -3191,6 +3196,24 @@ defmodule Loom.Dashboard.Components do
     ~H"""
     <pre class="loom-json" tabindex="0" aria-label="JSON" data-loom-encrypted={@encrypted}><code><span :for={token <- @tokens} class={"loom-json-#{token.kind}"}>{token.text}</span></code></pre>
     """
+  end
+
+  # A call with its own retry policy: how often it failed, its last error and,
+  # while it waits out a backoff, when it runs again.
+  defp retry_note(entry) do
+    error =
+      case Map.get(entry, :last_error) do
+        %{"type" => type, "message" => message} -> "#{type}: #{String.slice(message, 0, 160)}"
+        %{"loom:encrypted" => _} -> "encrypted"
+        _ -> "unknown"
+      end
+
+    next =
+      if entry.status == :open and is_integer(Map.get(entry, :retry_at_unix_ms)),
+        do: "; runs again at #{timestamp(entry.retry_at_unix_ms)}",
+        else: ""
+
+    "failed #{entry.tries}× (last: #{error})#{next}"
   end
 
   # A short form of a question: its text, or its JSON cut to a line.

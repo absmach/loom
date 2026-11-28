@@ -25058,6 +25058,35 @@
                       "operation_version"
                     ],
                     "additionalProperties": false
+                  },
+                  "retry": {
+                    "type": "object",
+                    "properties": {
+                      "max_attempts": {
+                        "type": "integer",
+                        "minimum": 2,
+                        "maximum": 100
+                      },
+                      "initial_delay_ms": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 86400000
+                      },
+                      "backoff_factor": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10
+                      },
+                      "max_delay_ms": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 86400000
+                      }
+                    },
+                    "required": [
+                      "max_attempts"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -25221,7 +25250,8 @@
                     "enum": [
                       "completed",
                       "failed",
-                      "uncertain"
+                      "uncertain",
+                      "retry"
                     ]
                   },
                   "result": {

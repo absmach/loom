@@ -162,7 +162,8 @@ class Context:
              reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]] = None,
              cache: Optional[Dict[str, Any]] = None, circuit_breaker: Optional[str] = None,
              wait_ms: int = 10_000, compensate: Optional[Dict[str, Any]] = None,
-             output_schema: Optional[Dict[str, Any]] = None) -> Any:
+             output_schema: Optional[Dict[str, Any]] = None,
+             retry: Optional[Dict[str, Any]] = None) -> Any:
         """Run ``fn`` once for this step, or return its recorded result.
 
         ``fn`` returns the JSON result; a one-argument ``fn`` receives the entry's
@@ -200,46 +201,71 @@ class Context:
         call's failure and ``StepError`` is raised with ``{"reason":
         "output_schema_mismatch", "path", "error", "output"}``; a later attempt runs the
         call again.
+
+        ``retry={"max_attempts": n, "initial_delay_ms": 1000, "backoff_factor":
+        2, "max_delay_ms": 60000}`` gives this call its own retries: when ``fn``
+        raises, Loom lets it run again up to ``n`` tries in all, waiting
+        ``initial_delay_ms`` and then ``backoff_factor`` times longer each time
+        (at most ``max_delay_ms``). Waits up to ``wait_ms`` happen here; longer ones
+        pause the step without holding this worker. The step's other calls are not
+        repeated and its attempts are not used up. When no tries are left the call is
+        recorded failed and ``StepError`` is raised with ``{"reason":
+        "retries_exhausted", "tries", "error": {"type", "message"}}``, which the code
+        may catch. A ``StepFailure`` is not retried. Not for ``uncertain_mutation``.
         """
-        state, value = self._open(key, effect, input, reconcile, cache, circuit_breaker, wait_ms,
-                                  compensate, output_schema)
-        if state == "done":
-            return value
-        try:
-            # A one-argument fn receives the entry's idempotency key, stable across
-            # attempts, for APIs that deduplicate.
-            result = fn(value) if _takes_argument(fn) else fn()
-        except StepFailure as failure:
-            self._commit(key, "failed", failure.result)
-            raise StepError(key, failure.result) from None
-        self._commit(key, "completed", result)
-        return result
+        while True:
+            state, value = self._open(key, effect, input, reconcile, cache, circuit_breaker, wait_ms,
+                                      compensate, output_schema, retry)
+            if state == "done":
+                return value
+            try:
+                # A one-argument fn receives the entry's idempotency key, stable across
+                # attempts, for APIs that deduplicate.
+                result = fn(value) if _takes_argument(fn) else fn()
+            except StepFailure as failure:
+                self._commit(key, "failed", failure.result)
+                raise StepError(key, failure.result) from None
+            except Exception as error:
+                if retry is None:
+                    raise
+                self._retry(key, error)
+                continue
+            self._commit(key, "completed", result)
+            return result
 
     async def step_async(self, key: str, effect: str, fn: Callable[..., Any], input: Any = None,
                          reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]] = None,
                          cache: Optional[Dict[str, Any]] = None, circuit_breaker: Optional[str] = None,
                          wait_ms: int = 10_000, compensate: Optional[Dict[str, Any]] = None,
-                         output_schema: Optional[Dict[str, Any]] = None) -> Any:
+                         output_schema: Optional[Dict[str, Any]] = None,
+                         retry: Optional[Dict[str, Any]] = None) -> Any:
         """``step`` for async code: ``fn`` is an async function (no argument, or the
         idempotency key). The journal requests run in a thread, so the event loop
         keeps running; use it from agent frameworks built on asyncio."""
-        state, value = await asyncio.to_thread(self._open, key, effect, input, reconcile, cache,
-                                               circuit_breaker, wait_ms, compensate, output_schema)
-        if state == "done":
-            return value
-        try:
-            result = await (fn(value) if _takes_argument(fn) else fn())
-        except StepFailure as failure:
-            await asyncio.to_thread(self._commit, key, "failed", failure.result)
-            raise StepError(key, failure.result) from None
-        await asyncio.to_thread(self._commit, key, "completed", result)
-        return result
+        while True:
+            state, value = await asyncio.to_thread(self._open, key, effect, input, reconcile, cache,
+                                                   circuit_breaker, wait_ms, compensate, output_schema, retry)
+            if state == "done":
+                return value
+            try:
+                result = await (fn(value) if _takes_argument(fn) else fn())
+            except StepFailure as failure:
+                await asyncio.to_thread(self._commit, key, "failed", failure.result)
+                raise StepError(key, failure.result) from None
+            except Exception as error:
+                if retry is None:
+                    raise
+                await asyncio.to_thread(self._retry, key, error)
+                continue
+            await asyncio.to_thread(self._commit, key, "completed", result)
+            return result
 
     def _open(self, key: str, effect: str, input: Any,
               reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]],
               cache: Optional[Dict[str, Any]] = None, circuit_breaker: Optional[str] = None,
               wait_ms: int = 10_000, compensate: Optional[Dict[str, Any]] = None,
-              output_schema: Optional[Dict[str, Any]] = None) -> Tuple[str, Any]:
+              output_schema: Optional[Dict[str, Any]] = None,
+              retry: Optional[Dict[str, Any]] = None) -> Tuple[str, Any]:
         """Begin an entry: ``("done", result)`` when it is recorded or a reconcile check
         settled it, else ``("run", idempotency_key)``."""
         if effect not in EFFECTS:
@@ -257,7 +283,14 @@ class Context:
                 "operation_version": compensate.get("version", compensate.get("operation_version")),
                 "input": compensate.get("input"),
             }
+        if retry is not None:
+            fields["retry"] = dict(retry)
+            fields["wait_ms"] = wait_ms
         reply = self._guarded(fields, circuit_breaker, wait_ms) if circuit_breaker else self._begin(fields)
+        # A call between tries whose backoff has not passed yet.
+        while reply["state"] == "retry":
+            self._wait(reply["retry_after_ms"])
+            reply = self._begin(fields)
         state = reply["state"]
         if state == "yield":
             # The run is paused: the call does not run and the attempt ends.
@@ -283,6 +316,24 @@ class Context:
                 self._commit(key, "uncertain", unknown)
                 raise EffectUncertain(key, unknown)
         return "run", reply.get("idempotency_key")
+
+    def _retry(self, key: str, error: Exception) -> None:
+        """Report that the call raised; wait out its backoff, or end the attempt
+        (``Yield``) for a long one, or raise ``StepError`` when no tries are left."""
+        described = {"type": type(error).__name__, "message": str(error)[:2000]}
+        reply = self._client.post("/v1/worker/journal_commit",
+                                  {**self.identity, "key": key, "outcome": "retry",
+                                   "result": self.codec.encode(described)})
+        if reply["state"] == "retry":
+            self._wait(reply["retry_after_ms"])
+        elif reply["state"] == "yield":
+            raise Yield(key)
+        else:
+            raise StepError(key, self.codec.decode(reply.get("result"))) from error
+
+    def _wait(self, ms: int) -> None:
+        if self.cancelled.wait(ms / 1000):
+            raise LoomError(0, "cancelled")
 
     def _commit(self, key: str, outcome: str, result: Any) -> None:
         reply = self._client.post("/v1/worker/journal_commit",

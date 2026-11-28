@@ -441,13 +441,17 @@ def generate():
                   "circuit_breaker": string(128, 1),
                   # call: its saga undo, run by the compensation run if the run does not finish.
                   "compensate": obj({"operation": string(128, 1), "operation_version": string(128, 1),
-                                     "input": JSON_VALUE}, ["input"])},
+                                     "input": JSON_VALUE}, ["input"]),
+                  # call: its own retries after it raises (journal_commit outcome retry).
+                  "retry": obj({"max_attempts": integer(2, 100), "initial_delay_ms": integer(0, 86400000),
+                                "backoff_factor": integer(1, 10), "max_delay_ms": integer(0, 86400000)},
+                               ["initial_delay_ms", "backoff_factor", "max_delay_ms"])},
                  ["kind", "effect", "input", "duration_ms", "until_unix_ms", "signal_name", "timeout_ms", "child", "detached", "output_schema",
                   "question", "answer_schema", "keys", "event_type", "filter", "limiter", "limit_key", "units", "wait_ms", "acquired_key", "cache",
-                  "circuit_breaker", "compensate"]), role="worker")
+                  "circuit_breaker", "compensate", "retry"]), role="worker")
     paths["/v1/worker/journal_begin"]["post"]["x-client-module"] = "Loom.Client.Worker"
     add("worker_journal_commit", "post", "/v1/worker/journal_commit",
-        body=obj({**worker_identity, "key": ID, "outcome": enum("completed", "failed", "uncertain"), "result": JSON_VALUE,
+        body=obj({**worker_identity, "key": ID, "outcome": enum("completed", "failed", "uncertain", "retry"), "result": JSON_VALUE,
                   "receipt_ref": ID}, ["result", "receipt_ref"]), role="worker")
     paths["/v1/worker/journal_commit"]["post"]["x-client-module"] = "Loom.Client.Worker"
     add("worker_stream_emit", "post", "/v1/worker/stream_emit",

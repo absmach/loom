@@ -1,6 +1,8 @@
 // The journal API a handler uses inside one claimed attempt.
 import { plainCodec } from "./codec.js";
 
+const RETRY = Symbol("retry");
+
 export const EFFECTS = Object.freeze(["read_only", "billable", "idempotent_mutation", "uncertain_mutation"]);
 
 /**
@@ -227,8 +229,19 @@ export class Context {
    * result when it is recorded: one that does not satisfy it is recorded as the
    * call's failure and step rejects with StepError({ reason: "output_schema_mismatch",
    * path, error, output }); a later attempt runs the call again.
+   *
+   * `retry: { maxAttempts, initialDelayMs = 1000, backoffFactor = 2,
+   * maxDelayMs = 60000 }` gives this call its own retries: when fn throws, Loom
+   * lets it run again up to maxAttempts tries in all, waiting initialDelayMs and
+   * then backoffFactor times longer each time (at most maxDelayMs). Waits up
+   * to `waitMs` happen here; longer ones pause the step without holding this
+   * worker. The step's other calls are not repeated and its attempts are not used
+   * up. When no tries are left the call is recorded failed and step rejects with
+   * StepError({ reason: "retries_exhausted", tries, error: { type, message } }),
+   * which the code may catch. A StepFailure is not retried. Not for
+   * uncertain_mutation.
    */
-  async step(key, effect, fn, { input, reconcile, cache, circuitBreaker, waitMs = 10_000, compensate, outputSchema } = {}) {
+  async step(key, effect, fn, { input, reconcile, cache, circuitBreaker, waitMs = 10_000, compensate, outputSchema, retry } = {}) {
     if (!EFFECTS.includes(effect)) throw new TypeError(`unknown effect ${JSON.stringify(effect)}`);
     if (this.beforeStep) await this.beforeStep(key);
     const fields = { key, effect, input: input ?? null };
@@ -241,7 +254,29 @@ export class Context {
         input: compensate.input ?? null,
       };
     }
-    const reply = circuitBreaker ? await this.#guarded(fields, circuitBreaker, waitMs) : await this.#begin(fields);
+    if (retry) {
+      fields.retry = { max_attempts: retry.maxAttempts ?? retry.max_attempts };
+      for (const [camel, snake] of [["initialDelayMs", "initial_delay_ms"],
+        ["backoffFactor", "backoff_factor"], ["maxDelayMs", "max_delay_ms"]]) {
+        const value = retry[camel] ?? retry[snake];
+        if (value !== undefined) fields.retry[snake] = value;
+      }
+      fields.wait_ms = waitMs;
+    }
+    for (;;) {
+      const outcome = await this.#try(key, fields, fn, reconcile, circuitBreaker, waitMs, retry);
+      if (outcome !== RETRY) return outcome;
+    }
+  }
+
+  // One try of a call: its result, or RETRY when it raised and Loom lets it run again.
+  async #try(key, fields, fn, reconcile, circuitBreaker, waitMs, retry) {
+    let reply = circuitBreaker ? await this.#guarded(fields, circuitBreaker, waitMs) : await this.#begin(fields);
+    // A call between tries whose backoff has not passed yet.
+    while (reply.state === "retry") {
+      await this.#delay(reply.retry_after_ms);
+      reply = await this.#begin(fields);
+    }
     if (reply.state === "yield") {
       // The run is paused: the call does not run and the attempt ends.
       this.yielded = key;
@@ -274,12 +309,32 @@ export class Context {
       // deduplicate, so a call repeated after a lost worker has no second effect.
       result = await fn({ idempotencyKey: reply.idempotency_key ?? null });
     } catch (error) {
-      if (!(error instanceof StepFailure)) throw error;
-      await this.#commit(key, "failed", error.result);
-      throw new StepError(key, error.result);
+      if (error instanceof StepFailure) {
+        await this.#commit(key, "failed", error.result);
+        throw new StepError(key, error.result);
+      }
+      if (!retry || isYield(error) || this.signal?.aborted) throw error;
+      return this.#retry(key, error);
     }
     await this.#commit(key, "completed", result);
     return result ?? null;
+  }
+
+  // Report that the call threw: wait out its backoff here, end the attempt for a
+  // long one, or reject with StepError when no tries are left.
+  async #retry(key, error) {
+    const described = { type: error?.name ?? typeof error, message: String(error?.message ?? error).slice(0, 2000) };
+    const reply = await this.client.post("/v1/worker/journal_commit",
+      { ...this.identity, key, outcome: "retry", result: await this.codec.encode(described) });
+    if (reply.state === "retry") {
+      await this.#delay(reply.retry_after_ms);
+      return RETRY;
+    }
+    if (reply.state === "yield") {
+      this.yielded = key;
+      throw new Yield(key);
+    }
+    throw new StepError(key, await this.codec.decode(reply.result ?? null));
   }
 
   // An open circuit breaker answers `retry` (wait here, then ask again within

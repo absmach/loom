@@ -51,6 +51,33 @@ class ContextTest(unittest.TestCase):
         self.assertNotIn("answer_schema", client.calls[1][1])
         self.assertEqual(client.calls[1][1]["timeout_ms"], 604_800_000)
 
+    def test_a_call_with_a_retry_policy_runs_again_until_loom_says_no(self):
+        exhausted = {"reason": "retries_exhausted", "tries": 2, "error": {"type": "ValueError", "message": "down"}}
+        client = FakeClient([{"state": "new"}, {"state": "retry", "retry_after_ms": 1},
+                             {"state": "retry", "retry_after_ms": 1}, {"state": "new"},
+                             {"state": "failed", "result": exhausted}])
+        ctx = Context(client, IDENTITY, {})
+        runs = []
+
+        def send():
+            runs.append(1)
+            raise ValueError("down")
+
+        with self.assertRaises(StepError) as raised:
+            ctx.step("send", "read_only", send, retry={"max_attempts": 2}, wait_ms=500)
+        self.assertEqual(raised.exception.result, exhausted)
+        self.assertEqual(len(runs), 2)
+        self.assertEqual(client.calls[0][1]["retry"], {"max_attempts": 2})
+        self.assertEqual(client.calls[0][1]["wait_ms"], 500)
+        self.assertEqual(client.calls[1][1], {**IDENTITY, "key": "send", "outcome": "retry",
+                                              "result": {"type": "ValueError", "message": "down"}})
+        slow = Context(FakeClient([{"state": "new"}, {"state": "yield"}]), IDENTITY, {})
+        with self.assertRaises(Yield):
+            slow.step("send", "read_only", send, retry={"max_attempts": 2})
+        plain = Context(FakeClient([{"state": "new"}]), IDENTITY, {})
+        with self.assertRaises(ValueError):
+            plain.step("send", "read_only", send)
+
     def test_patched_asks_for_a_patch_marker(self):
         client = FakeClient([{"state": "completed", "result": True}, {"state": "completed", "result": False}])
         ctx = Context(client, IDENTITY, {})

@@ -81,6 +81,7 @@ defmodule Loom.Server.Workers do
     "cache" => :cache,
     "circuit_breaker" => :circuit_breaker,
     "compensate" => :compensate,
+    "retry" => :retry,
     "error" => :error
   }
   @outcomes %{
@@ -88,7 +89,8 @@ defmodule Loom.Server.Workers do
     "failed" => :failed,
     "cancelled" => :cancelled,
     "uncertain" => :uncertain,
-    "yielded" => :yielded
+    "yielded" => :yielded,
+    "retry" => :retry
   }
   # A worker principal: an optional "scope" selects one of the credential's granted scopes. Without
   # it, discovery by a multi-scope credential walks every granted scope and labels each candidate.

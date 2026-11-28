@@ -128,6 +128,17 @@ class IntegrationTest(unittest.TestCase):
         done = self.run_until(run_id, "completed", timeout=20)
         self.assertEqual(done["steps"][0]["output"], {"signalled": True, "value": {"by": "reviewer"}})
 
+    def test_a_call_retries_by_its_own_policy(self):
+        run_id = self.submit("retry")
+        done = self.run_until(run_id, "completed", timeout=30)
+        self.assertEqual(done["steps"][0]["output"], {"quick": "quick", "slow": "slow"})
+        with open(self.log) as log:
+            calls = [line.split()[0] for line in log if line.split()[0] in ("quick", "slow")]
+        self.assertEqual((calls.count("quick"), calls.count("slow")), (3, 2))
+        entries = {e["key"]: e for e in self.app.journal(run_id, "agent")["entries"]}
+        self.assertEqual((entries["quick"]["tries"], entries["slow"]["tries"]), (2, 1))
+        self.assertEqual(entries["slow#retry"]["kind"], "retry")
+
     def test_a_question_is_answered_by_a_person(self):
         run_id = self.submit("question")
         run = self.run_until(run_id, "running", timeout=10)

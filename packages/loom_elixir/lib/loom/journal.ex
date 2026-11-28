@@ -460,6 +460,18 @@ defmodule Loom.Journal do
   => "output_schema_mismatch", "path" => path, "error" => reason, "output" =>
   result}}`, for example to ask a model again under another key. A later attempt
   of the step runs the call again rather than replaying the refusal.
+
+  `retry: %{max_attempts: n, initial_delay_ms: 1000, backoff_factor: 2,
+  max_delay_ms: 60_000}` gives the call its own retries: when `fun` raises,
+  Loom lets it run again up to `n` tries in all, waiting `initial_delay_ms` and
+  then `backoff_factor` times longer each time (at most `max_delay_ms`).
+  Waits up to `wait_ms:` (default 10,000) happen in this process; longer ones end
+  the attempt like `sleep/3` and the step resumes for the next try. The step's
+  other calls are not repeated and its attempts are not used up. When no tries
+  are left the call is recorded failed and `step` returns `{:error, %{"reason" =>
+  "retries_exhausted", "tries" => n, "error" => %{"type", "message"}}}`. A returned
+  `{:error, _}` is the code's decision and is not retried. Not for
+  `:uncertain_mutation` calls.
   """
   def step(options, key, effect, input, fun, opts)
       when (is_function(fun, 0) or is_function(fun, 1)) and is_list(opts) do
@@ -481,6 +493,15 @@ defmodule Loom.Journal do
             else: request
 
         request =
+          if opts[:retry],
+            do:
+              Map.merge(request, %{
+                retry: Map.new(opts[:retry]),
+                wait_ms: Keyword.get(opts, :wait_ms, 10_000)
+              }),
+            else: request
+
+        request =
           case opts[:circuit_breaker] do
             nil ->
               request
@@ -494,13 +515,33 @@ defmodule Loom.Journal do
 
         case guarded(journal, request) do
           # The run is paused (Loom.pause/3): the call does not run, the attempt ends.
-          {:ok, %{state: :yield}} -> throw({:loom_journal_yield, key})
-          {:ok, %{state: :completed, result: result}} -> {:ok, result}
-          {:ok, %{state: :failed, result: result}} -> {:error, result}
-          {:ok, %{state: :uncertain, result: result}} -> {:error, result}
-          {:ok, %{state: :new} = reply} -> run(journal, key, fun, reply)
-          {:ok, %{state: :unknown} = reply} -> settle(journal, key, fun, reply, opts[:reconcile])
-          error -> error
+          {:ok, %{state: :yield}} ->
+            throw({:loom_journal_yield, key})
+
+          {:ok, %{state: :completed, result: result}} ->
+            {:ok, result}
+
+          {:ok, %{state: :failed, result: result}} ->
+            {:error, result}
+
+          {:ok, %{state: :uncertain, result: result}} ->
+            {:error, result}
+
+          # A call between tries whose backoff has not passed yet.
+          {:ok, %{state: :retry, retry_after_ms: ms}} ->
+            Process.sleep(ms)
+            step(options, key, effect, input, fun, opts)
+
+          {:ok, %{state: :new} = reply} ->
+            if opts[:retry],
+              do: retried(journal, options, key, effect, input, fun, opts, reply),
+              else: run(journal, key, fun, reply)
+
+          {:ok, %{state: :unknown} = reply} ->
+            settle(journal, key, fun, reply, opts[:reconcile])
+
+          error ->
+            error
         end
 
       _ ->
@@ -571,6 +612,34 @@ defmodule Loom.Journal do
   defp committed({:ok, _}, :completed, result), do: {:ok, result}
   defp committed({:ok, _}, _, result), do: {:error, result}
   defp committed(error, _, _), do: error
+
+  # A call with its own retry policy: a raised exception is reported, and Loom
+  # answers when it runs again (here after a short wait, or on a resumed attempt)
+  # or that no tries are left.
+  defp retried(journal, options, key, effect, input, fun, opts, reply) do
+    run(journal, key, fun, reply)
+  rescue
+    exception ->
+      error = %{
+        "type" => inspect(exception.__struct__),
+        "message" => String.slice(Exception.message(exception), 0, 2000)
+      }
+
+      case journal.(%{action: :commit, key: key, outcome: :retry, result: error}) do
+        {:ok, %{state: :retry, retry_after_ms: ms}} ->
+          Process.sleep(ms)
+          step(options, key, effect, input, fun, opts)
+
+        {:ok, %{state: :yield}} ->
+          throw({:loom_journal_yield, key})
+
+        {:ok, %{state: :failed, result: result}} ->
+          {:error, result}
+
+        other ->
+          other
+      end
+  end
 
   defp run(journal, key, fun, reply) do
     value =

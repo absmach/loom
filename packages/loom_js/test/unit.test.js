@@ -260,6 +260,40 @@ test("a completed result the output schema refused rejects as a StepError", asyn
   assert.deepEqual(client.calls[0][1].output_schema, schema);
 });
 
+test("a call with a retry policy runs again after it throws, until Loom says no", async () => {
+  const client = new FakeClient([
+    { state: "new" }, { state: "retry", retry_after_ms: 1 },
+    { state: "new" }, { state: "retry", retry_after_ms: 1 },
+    { state: "new" }, { state: "failed", result: { reason: "retries_exhausted", tries: 3, error: { type: "Error", message: "down" } } },
+  ]);
+  const ctx = new Context(client, IDENTITY, {});
+  let runs = 0;
+  await assert.rejects(ctx.step("send", "read_only", () => { runs++; throw new Error("down"); },
+    { retry: { maxAttempts: 3, initialDelayMs: 1 }, waitMs: 500 }),
+  (e) => e instanceof StepError && e.result.reason === "retries_exhausted");
+  assert.equal(runs, 3);
+  assert.deepEqual(client.calls[0][1].retry, { max_attempts: 3, initial_delay_ms: 1 });
+  assert.equal(client.calls[0][1].wait_ms, 500);
+  assert.deepEqual(client.calls[1][1], { ...IDENTITY, key: "send", outcome: "retry", result: { type: "Error", message: "down" } });
+});
+
+test("a retried call that then succeeds is committed; a long backoff yields", async () => {
+  const ok = new FakeClient([{ state: "new" }, { state: "retry", retry_after_ms: 1 }, { state: "retry", retry_after_ms: 1 },
+    { state: "new" }, { state: "completed" }]);
+  let runs = 0;
+  const ctx = new Context(ok, IDENTITY, {});
+  assert.equal(await ctx.step("send", "read_only", () => { if (runs++ === 0) throw new Error("x"); return 7; },
+    { retry: { maxAttempts: 2 } }), 7);
+  assert.equal(ok.calls.at(-1)[1].outcome, "completed");
+
+  const slow = new Context(new FakeClient([{ state: "new" }, { state: "yield" }]), IDENTITY, {});
+  await assert.rejects(slow.step("send", "read_only", () => { throw new Error("x"); }, { retry: { maxAttempts: 2 } }),
+    (e) => isYield(e));
+  // Without a policy an error propagates as before.
+  const plain = new Context(new FakeClient([{ state: "new" }]), IDENTITY, {});
+  await assert.rejects(plain.step("send", "read_only", () => { throw new Error("boom"); }), /boom/);
+});
+
 test("patched asks for a patch marker and returns its recorded answer", async () => {
   const client = new FakeClient([{ state: "completed", result: true }, { state: "completed", result: false }]);
   const ctx = new Context(client, IDENTITY, {});

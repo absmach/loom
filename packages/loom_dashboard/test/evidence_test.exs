@@ -178,6 +178,26 @@ defmodule Loom.Dashboard.EvidenceTest do
     execution = render_component(&Components.execution_evidence/1, assigns)
     assert execution =~ "&lt;script&gt;failure&lt;/script&gt;"
 
+    # A call with its own retry policy shows its failed tries, last error and next run.
+    call = %{
+      key: "send",
+      effect: :read_only,
+      status: :open,
+      attempt_id: "attempt-1",
+      reused_count: 0,
+      began_at_unix_ms: 0,
+      finished_at_unix_ms: :null,
+      tries: 2,
+      last_error: %{"type" => "Timeout", "message" => "<b>provider down</b>"},
+      retry_at_unix_ms: 1_000
+    }
+
+    execution =
+      render_component(&Components.execution_evidence/1, Keyword.put(assigns, :journal, [call]))
+
+    assert execution =~
+             "failed 2× (last: Timeout: &lt;b&gt;provider down&lt;/b&gt;); runs again at"
+
     html =
       render_component(
         &Components.attempt_logs/1,

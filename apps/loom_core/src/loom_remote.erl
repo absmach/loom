@@ -124,7 +124,7 @@ update(A, O, C, Cmd, P, E) ->
                     I = maps:get(intent, E#execution.result),
                     Request = maps:with([key, kind, effect, input, duration_ms, until_unix_ms, signal_name, timeout_ms,
                         child, detached, keys, event_type, filter, outcome, result, receipt_ref, output_schema, question, answer_schema,
-                        limiter, limit_key, units, wait_ms, acquired_key, cache, circuit_breaker, compensate], Cmd),
+                        limiter, limit_key, units, wait_ms, acquired_key, cache, circuit_breaker, compensate, retry], Cmd),
                     case Journal of
                         journal_begin ->
                             case loom_journal:begin_record(O, I, Request) of
@@ -338,7 +338,7 @@ valid(A, C, Cmd) when is_map(Cmd) ->
         heartbeat -> [workflow_id, attempt_id, claim_id, sequence]; _ -> [workflow_id, attempt_id, claim_id] end,
     Optional = case A of complete -> [usage_microunits, progress, retryable, retry_after_ms, push];
         journal_begin -> [effect, input, kind, duration_ms, until_unix_ms, signal_name, timeout_ms, child, detached, keys, event_type, filter, output_schema, question, answer_schema,
-            limiter, limit_key, units, wait_ms, acquired_key, cache, circuit_breaker, compensate];
+            limiter, limit_key, units, wait_ms, acquired_key, cache, circuit_breaker, compensate, retry];
         journal_commit -> [result, receipt_ref]; stream_emit -> [data]; claim -> [labels, worker_instance, build_id]; _ -> [] end,
     lists:member(A, [pending, claim, start, heartbeat, complete, status, runtime_prepare, runtime_bound, runtime_stopped, runtime_status, journal_begin, journal_commit, stream_emit, metadata]) andalso
         element(1, loom_protocol:validate(context, C)) =:= ok andalso

@@ -1,5 +1,5 @@
 // Handlers shared by the integration tests and the crashing worker process.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { Failed } from "../src/index.js";
 
 export const CRASH_EXIT = 3;
@@ -21,6 +21,19 @@ async function research(ctx) {
   if (mode === "wait") {
     const { signalled, value } = await ctx.wait("approval", "approved", 60_000);
     return { signalled, value };
+  }
+  if (mode === "retry") {
+    const flaky = (name, fails) => () => {
+      provider(ctx, name);
+      const runs = readFileSync(ctx.workflowInput.log, "utf8").split("\n").filter((l) => l.startsWith(`${name} `)).length;
+      if (runs <= fails) throw new Error(`${name} down`);
+      return name;
+    };
+    // Short backoffs wait in the worker; a long one pauses the step.
+    const quick = await ctx.step("quick", "read_only", flaky("quick", 2), { retry: { maxAttempts: 3, initialDelayMs: 20 } });
+    const slow = await ctx.step("slow", "read_only", flaky("slow", 1),
+      { retry: { maxAttempts: 2, initialDelayMs: 1200 }, waitMs: 0 });
+    return { quick, slow };
   }
   if (mode === "question") {
     const { answered, answer } = await ctx.ask("refund", { amount: 120 },

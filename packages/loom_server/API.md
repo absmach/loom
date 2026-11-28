@@ -837,7 +837,7 @@ specifies command fields, authority, replay, bounds and recovery semantics.
 `spawn` with `child` (a name declared in the step's `spawn`) and optional `input` /
 `join` with `keys` (1–64 spawn keys) / `respond` with the answered wait's `key` and
 the response as `input`; returns `state` `new`, `completed` or `failed` (with `result`, and `wait_outcome` for waits), or `yield` | `worker_journal` |
-| POST `/v1/worker/journal_commit` | Claimed identity, `key`, `outcome` (`completed`/`failed`), optional `result`, `receipt_ref` | `worker_journal` |
+| POST `/v1/worker/journal_commit` | Claimed identity, `key`, `outcome` (`completed`/`failed`, or `retry` with the error as `result` for a call begun with a `retry` policy: replies `retry` with `retry_after_ms`, `yield`, or `failed` with `retries_exhausted`; see [per-call retries](../../docs/execution-primitives.md#per-call-retries)), optional `result`, `receipt_ref` | `worker_journal` |
 | GET `/v1/runs/{id}/steps/{step}/journal` | One step's journal entries (application credentials) | `read` |
 | POST `/v1/worker/stream_emit` | Claimed, started identity, `channel` (1–64 bytes), optional JSON `data` (≤16 KiB); returns the entry's `sequence` | `worker_stream` |
 | GET `/v1/runs/{id}/stream` | Entries after `after` (default 0), `limit` 1–500, optional `wait_ms` 0–25000 long poll; returns `entries`, `next_after`, `workflow_status`, `complete`. With `Accept: text/event-stream`, one SSE page: each entry's `id` is its sequence and `event` its channel, then an `event: loom_stream_page` frame | `read` |

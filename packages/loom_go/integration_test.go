@@ -97,6 +97,63 @@ func TestIntegrationRunClient(t *testing.T) {
 	}
 }
 
+// A Go worker's calls retry by their own policy: in the worker, then across a
+// long backoff that pauses the step.
+func TestIntegrationStepRetry(t *testing.T) {
+	url := os.Getenv("LOOM_URL")
+	if url == "" {
+		t.Skip("LOOM_URL is not set")
+	}
+	ctx := context.Background()
+	app := NewClient(url, "app")
+	runs := map[string]int{}
+	flaky := func(name string, fails int) func(StepInfo) (string, error) {
+		return func(StepInfo) (string, error) {
+			if runs[name]++; runs[name] <= fails {
+				return "", errors.New(name + " down")
+			}
+			return name, nil
+		}
+	}
+	none := time.Duration(0)
+	worker := &Worker{Client: NewClient(url, "worker"), Name: fmt.Sprintf("go-retry-%d", time.Now().UnixNano()), Logger: quiet,
+		Handlers: map[Operation]Handler{{"agent.research", "1"}: func(c *Context) (any, error) {
+			quick, err := Step(c, "quick", ReadOnly, flaky("quick", 2),
+				StepOptions{Retry: &RetryPolicy{MaxAttempts: 3, InitialDelay: 20 * time.Millisecond}})
+			if err != nil {
+				return nil, err
+			}
+			slow, err := Step(c, "slow", ReadOnly, flaky("slow", 1),
+				StepOptions{Retry: &RetryPolicy{MaxAttempts: 2, InitialDelay: 1200 * time.Millisecond}, Wait: &none})
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"quick": quick, "slow": slow}, nil
+		}}}
+	tag := fmt.Sprintf("go-retry-%d", time.Now().UnixNano())
+	id, err := app.Submit(ctx, Submission{CommandID: tag, Workflow: "research", Version: "1", Input: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	done := make(chan Run, 1)
+	go func() { run, _ := app.WaitFor(wait, id); done <- run }()
+	var run Run
+	for run == nil {
+		_, _ = worker.RunOnce(wait)
+		select {
+		case run = <-done:
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	steps, _ := run["steps"].([]any)
+	if run.Status() != "completed" || fmt.Sprint(steps[0].(map[string]any)["output"]) != "map[quick:quick slow:slow]" ||
+		runs["quick"] != 3 || runs["slow"] != 2 {
+		t.Fatalf("run %v %v runs %v", run.Status(), steps, runs)
+	}
+}
+
 // A Go worker asks a question; a person answers it through the run client.
 func TestIntegrationAskAnswer(t *testing.T) {
 	url := os.Getenv("LOOM_URL")

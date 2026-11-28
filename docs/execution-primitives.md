@@ -343,6 +343,50 @@ retried instead of flowing into the next step.
 The check sees what is recorded, so it cannot inspect results that
 [payload encryption](payload-encryption.md) encrypts before they reach Loom.
 
+## Per-call retries
+
+A step's `retry` policy reruns the whole step. Inside a journaled step, one flaky
+call (a model API that times out, a rate-limited search) can have its own policy,
+so it runs again without failing the attempt, repeating nothing else and using
+none of the step's attempts:
+
+```python
+answer = ctx.step("search", "read_only", lambda: search(query),
+                  retry={"max_attempts": 5, "initial_delay_ms": 500, "backoff_factor": 2,
+                         "max_delay_ms": 30_000})
+```
+
+`retry: %{...}` in `Loom.Journal.step/6`, `{ retry: { maxAttempts, initialDelayMs,
+backoffFactor, maxDelayMs } }` in JavaScript and `StepOptions{Retry: &RetryPolicy{...}}`
+in Go do the same.
+
+- **Policy:** the fields and bounds of a step's `retry`: `max_attempts` (2–100 tries
+  in all), `initial_delay_ms` (default 1,000), `backoff_factor` (1–10, default 2)
+  and `max_delay_ms` (default 60,000). The delay before try n+1 is
+  `initial_delay_ms × backoff_factor^(n-1)`, at most `max_delay_ms`.
+- **What is retried:** an exception (an error in Go) raised by the call. A
+  `StepFailure` (`{:error, _}` in Elixir) is the code's own answer and is recorded
+  at once. The SDK reports the error's type and message, which the journal keeps
+  as the call's `last_error`, with `tries` so far and, while it waits, `retry_at_unix_ms`.
+- **Where it waits:** delays up to the call's `wait_ms` (default 10 s, at most 60 s)
+  are waited in the worker; a longer one pauses the step under `<key>#retry` (status
+  `sleeping`) without holding a worker, and a new attempt runs the call when it is
+  due. That counts toward a step's 64 yields, not its `max_attempts`; the pause
+  survives restarts.
+- **When tries run out:** the call is recorded failed with `{"reason":
+  "retries_exhausted", "tries", "error"}` and the code gets a step error it can
+  handle (fall back to another provider, or fail the step); later attempts replay
+  that failure.
+- **Not for uncertain mutations:** an exception does not say whether a payment or
+  an email went out, so a policy on an `uncertain_mutation` call is refused
+  (`invalid_retry_policy`); a [reconcile check](concepts.md#effects-and-uncertainty) settles those.
+- **With a circuit breaker:** each failed try counts against the call's breaker.
+
+The dashboard's **Calls** table shows a retried call's failed tries, last error and
+next run. On the wire: `retry` and `wait_ms` on `journal_begin`, and
+`journal_commit` with outcome `retry` and the error as `result`, which replies
+`retry` with `retry_after_ms`, `yield` or `failed`.
+
 ## Step timeouts
 
 An operation step's `timeout_ms` (1 ms–24 h) bounds each attempt from dispatch. The

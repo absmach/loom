@@ -239,10 +239,12 @@ export class Context {
       cache?: { ttlMs: number; name?: string };
       /** Hold the call while this circuit breaker is open: wait up to waitMs, then pause the step. */
       circuitBreaker?: string;
-      /** In-worker wait for an open circuit breaker (default 10000, at most 60000). */
+      /** In-worker wait for an open circuit breaker or a retry backoff (default 10000, at most 60000). */
       waitMs?: number;
       /** Check the completed result (input_schema subset of JSON Schema); a mismatch is recorded as a StepError. */
       outputSchema?: { [key: string]: Json };
+      /** The call's own retries after it throws; not for uncertain_mutation. */
+      retry?: { maxAttempts: number; initialDelayMs?: number; backoffFactor?: number; maxDelayMs?: number };
       /** This call's saga undo: run by the compensation run if the run fails, is cancelled or rejected. */
       compensate?: { operation: string; version: string; input?: Json };
     },

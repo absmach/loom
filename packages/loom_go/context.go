@@ -337,13 +337,78 @@ type StepOptions struct {
 	// pauses the step (like Sleep), and it resumes and asks again. An error other
 	// than *StepFailure from fn counts as a failure of the dependency.
 	CircuitBreaker string
-	// Wait bounds the in-worker wait for an open CircuitBreaker; nil means 10 s.
+	// Wait bounds the in-worker wait for an open CircuitBreaker or a Retry
+	// backoff; nil means 10 s.
 	Wait *time.Duration
+	// Retry gives the call its own retries: when fn returns an error other than
+	// *StepFailure, Loom lets it run again (see RetryPolicy). Not for
+	// UncertainMutation.
+	Retry *RetryPolicy
 	// Compensate registers this call's undo (a saga step): if the run ends failed,
 	// cancelled or rejected after the call completed (or with its outcome
 	// uncertain), a compensation run calls that operation, newest undo first, with
 	// step input {workflow_id, step_id, call, status, input, output, run_input}.
 	Compensate *Compensation
+}
+
+// RetryPolicy: up to MaxAttempts (2 to 100) tries in all, InitialDelay (zero: 1 s)
+// apart and then BackoffFactor (default 2) times longer each time, at most
+// MaxDelay (default 60 s). Waits up to StepOptions.Wait happen in the worker;
+// longer ones pause the step (Step returns a *Yield). The step's other calls are
+// not repeated and its attempts are not used up. When no tries are left the call
+// is recorded failed and Step returns a *StepError with reason
+// "retries_exhausted", "tries" and "error" ({"type", "message"}).
+type RetryPolicy struct {
+	MaxAttempts   int
+	InitialDelay  time.Duration
+	BackoffFactor int
+	MaxDelay      time.Duration
+}
+
+// retry reports that the call failed: it waits out a short backoff here (nil),
+// ends the attempt for a long one (*Yield), or returns the *StepError when no
+// tries are left.
+func (c *Context) retry(key string, failure error) error {
+	message := failure.Error()
+	if len(message) > 2000 {
+		message = message[:2000]
+	}
+	encoded, err := c.encode(map[string]any{"type": fmt.Sprintf("%T", failure), "message": message})
+	if err != nil {
+		return err
+	}
+	body := map[string]any{"key": key, "outcome": "retry", "result": encoded}
+	for k, v := range c.identity {
+		body[k] = v
+	}
+	var r reply
+	if err := c.client.Post(c.ctx, "/v1/worker/journal_commit", body, &r); err != nil {
+		return err
+	}
+	switch r.State {
+	case "retry":
+		return c.delay(r.RetryAfterMs)
+	case "yield":
+		c.mu.Lock()
+		c.yielded = key
+		c.mu.Unlock()
+		return &Yield{Key: key}
+	default:
+		result, err := c.decode(r.Result)
+		if err != nil {
+			return err
+		}
+		return &StepError{Key: key, Result: result}
+	}
+}
+
+func (c *Context) delay(ms int64) error {
+	select {
+	case <-time.After(time.Duration(ms) * time.Millisecond):
+		return nil
+	case <-c.ctx.Done():
+		return c.ctx.Err()
+	}
 }
 
 // Compensation names the operation that undoes a call, and its input.
@@ -363,7 +428,6 @@ type CacheOptions struct {
 // Return a *StepFailure from fn to record a failure; any other error leaves the
 // entry open and is returned, and Loom decides recovery from effect.
 func Step[T any](c *Context, key string, effect Effect, fn func(StepInfo) (T, error), opts ...StepOptions) (T, error) {
-	var zero T
 	var o StepOptions
 	if len(opts) > 0 {
 		o = opts[0]
@@ -383,6 +447,36 @@ func Step[T any](c *Context, key string, effect Effect, fn func(StepInfo) (T, er
 		fields["compensate"] = map[string]any{"operation": o.Compensate.Operation,
 			"operation_version": o.Compensate.Version, "input": o.Compensate.Input}
 	}
+	if o.Retry != nil {
+		retry := map[string]any{"max_attempts": o.Retry.MaxAttempts}
+		if o.Retry.InitialDelay > 0 {
+			retry["initial_delay_ms"] = o.Retry.InitialDelay.Milliseconds()
+		}
+		if o.Retry.BackoffFactor > 0 {
+			retry["backoff_factor"] = o.Retry.BackoffFactor
+		}
+		if o.Retry.MaxDelay > 0 {
+			retry["max_delay_ms"] = o.Retry.MaxDelay.Milliseconds()
+		}
+		fields["retry"] = retry
+		wait := 10 * time.Second
+		if o.Wait != nil {
+			wait = *o.Wait
+		}
+		fields["wait_ms"] = min(wait, time.Minute).Milliseconds()
+	}
+	for {
+		value, again, err := tryStep(c, key, fields, fn, o)
+		if !again || err != nil {
+			return value, err
+		}
+	}
+}
+
+// tryStep is one try of a call: again is true when it failed and its retry
+// policy lets it run again now.
+func tryStep[T any](c *Context, key string, fields map[string]any, fn func(StepInfo) (T, error), o StepOptions) (T, bool, error) {
+	var zero T
 	var r *reply
 	var err error
 	if o.CircuitBreaker != "" {
@@ -390,8 +484,14 @@ func Step[T any](c *Context, key string, effect Effect, fn func(StepInfo) (T, er
 	} else {
 		r, err = c.begin(fields)
 	}
+	// A call between tries whose backoff has not passed yet.
+	for err == nil && r.State == "retry" {
+		if err = c.delay(r.RetryAfterMs); err == nil {
+			r, err = c.begin(fields)
+		}
+	}
 	if err != nil {
-		return zero, err
+		return zero, false, err
 	}
 	switch r.State {
 	case "yield":
@@ -399,59 +499,64 @@ func Step[T any](c *Context, key string, effect Effect, fn func(StepInfo) (T, er
 		c.mu.Lock()
 		c.yielded = key
 		c.mu.Unlock()
-		return zero, &Yield{Key: key}
+		return zero, false, &Yield{Key: key}
 	case "completed":
-		return decode[T](r.Result)
+		v, err := decode[T](r.Result)
+		return v, false, err
 	case "failed":
-		return zero, &StepError{Key: key, Result: r.Result}
+		return zero, false, &StepError{Key: key, Result: r.Result}
 	case "uncertain":
-		return zero, uncertain(key, r.Result)
+		return zero, false, uncertain(key, r.Result)
 	case "unknown":
 		var s *Settlement
 		if o.Reconcile != nil {
 			if s, err = o.Reconcile(r.IdempotencyKey); err != nil {
-				return zero, err
+				return zero, false, err
 			}
 		}
 		switch {
 		case s != nil && s.Outcome == "completed":
 			if err := c.commit(key, "completed", s.Result); err != nil {
-				return zero, err
+				return zero, false, err
 			}
-			return roundTrip[T](s.Result)
+			v, err := roundTrip[T](s.Result)
+			return v, false, err
 		case s != nil && s.Outcome == "failed":
 			if err := c.commit(key, "failed", s.Result); err != nil {
-				return zero, err
+				return zero, false, err
 			}
 			raw, _ := json.Marshal(s.Result)
-			return zero, &StepError{Key: key, Result: raw}
+			return zero, false, &StepError{Key: key, Result: raw}
 		case (s == nil || s.Outcome != "not_started") && r.OnUnresolved == "surface":
 			unknown := map[string]any{"reason": "outcome_unknown", "idempotency_key": r.IdempotencyKey}
 			if err := c.commit(key, "uncertain", unknown); err != nil {
-				return zero, err
+				return zero, false, err
 			}
 			raw, _ := json.Marshal(unknown)
-			return zero, uncertain(key, raw)
+			return zero, false, uncertain(key, raw)
 		case s == nil || s.Outcome != "not_started":
-			return zero, &UnresolvedEffect{Key: key}
+			return zero, false, &UnresolvedEffect{Key: key}
 		}
 	}
 	value, err := fn(StepInfo{IdempotencyKey: r.IdempotencyKey})
 	var failure *StepFailure
 	if errors.As(err, &failure) {
 		if err := c.commit(key, "failed", failure.Result); err != nil {
-			return zero, err
+			return zero, false, err
 		}
 		raw, _ := json.Marshal(failure.Result)
-		return zero, &StepError{Key: key, Result: raw}
+		return zero, false, &StepError{Key: key, Result: raw}
 	}
 	if err != nil {
-		return zero, err
+		if o.Retry == nil || IsYield(err) || c.ctx.Err() != nil {
+			return zero, false, err
+		}
+		return zero, true, c.retry(key, err)
 	}
 	if err := c.commit(key, "completed", value); err != nil {
-		return zero, err
+		return zero, false, err
 	}
-	return value, nil
+	return value, false, nil
 }
 
 func decode[T any](raw json.RawMessage) (T, error) {

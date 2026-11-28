@@ -25,6 +25,21 @@ def research(ctx):
     if mode == "wait":
         ok, value = ctx.wait("approval", "approved", 60_000)
         return {"signalled": ok, "value": value}
+    if mode == "retry":
+        def flaky(name, fails):
+            def call():
+                provider(ctx, name)
+                with open(ctx.workflow_input["log"]) as log:
+                    if sum(line.startswith(name + " ") for line in log) <= fails:
+                        raise ConnectionError(f"{name} down")
+                return name
+            return call
+        # Short backoffs wait in the worker; a long one pauses the step.
+        quick = ctx.step("quick", "read_only", flaky("quick", 2),
+                         retry={"max_attempts": 3, "initial_delay_ms": 20})
+        slow = ctx.step("slow", "read_only", flaky("slow", 1),
+                        retry={"max_attempts": 2, "initial_delay_ms": 1200}, wait_ms=0)
+        return {"quick": quick, "slow": slow}
     if mode == "question":
         ok, answer = ctx.ask("refund", {"amount": 120}, answer_schema={"type": "object", "required": ["approved"]})
         return {"answered": ok, "answer": answer}
