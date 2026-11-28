@@ -18,13 +18,15 @@ import (
 // fakeLoom serves the worker protocol with an in-memory journal: one attempt to
 // discover, scripted pause replies, and the completion it receives.
 type fakeLoom struct {
-	mu        sync.Mutex
-	entries   map[string]map[string]any
-	pauses    map[string]map[string]any // journal_begin replies for pause kinds, by key
-	envelope  map[string]any
-	completed map[string]any
-	discover  []Attempt
-	bodies    map[string]map[string]any // the last request body per worker action
+	mu      sync.Mutex
+	entries map[string]map[string]any
+	pauses  map[string]map[string]any // journal_begin replies for pause kinds, by key
+	// commitReply, when set, answers every journal_commit.
+	commitReply map[string]any
+	envelope    map[string]any
+	completed   map[string]any
+	discover    []Attempt
+	bodies      map[string]map[string]any // the last request body per worker action
 }
 
 func newFake() *fakeLoom {
@@ -71,6 +73,9 @@ func (f *fakeLoom) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "journal_commit":
 		e := f.entries[body["key"].(string)]
 		e["outcome"], e["result"] = body["outcome"], body["result"]
+		if f.commitReply != nil {
+			reply = f.commitReply
+		}
 	}
 	_ = json.NewEncoder(w).Encode(reply)
 }
@@ -207,6 +212,22 @@ func TestAPausedRunEndsTheAttemptAtACall(t *testing.T) {
 	}, attempt(t, client, "a1"), Hooks{}, quiet)
 	if completion["outcome"] != "yielded" {
 		t.Fatalf("completion %v", completion)
+	}
+}
+
+func TestARefusedOutputIsAStepError(t *testing.T) {
+	f, client := setup(t)
+	f.commitReply = map[string]any{"state": "failed", "result": map[string]any{"reason": "output_schema_mismatch"}}
+	c := attempt(t, client, "a1")
+	schema := map[string]any{"type": "object", "required": []any{"answer"}}
+	_, err := Step(c, "ask", ReadOnly, func(StepInfo) (map[string]any, error) { return map[string]any{"answer": 1}, nil },
+		StepOptions{OutputSchema: schema})
+	var stepErr *StepError
+	if !errors.As(err, &stepErr) || !strings.Contains(string(stepErr.Result), "output_schema_mismatch") {
+		t.Fatalf("err %v", err)
+	}
+	if f.bodies["journal_begin"]["output_schema"] == nil {
+		t.Fatalf("schema not sent: %v", f.bodies["journal_begin"])
 	}
 }
 

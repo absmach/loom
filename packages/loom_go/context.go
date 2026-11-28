@@ -271,7 +271,18 @@ func (c *Context) commit(key, outcome string, result any) error {
 	for k, v := range c.identity {
 		body[k] = v
 	}
-	return c.client.Post(c.ctx, "/v1/worker/journal_commit", body, nil)
+	var r struct {
+		State  string          `json:"state"`
+		Result json.RawMessage `json:"result"`
+	}
+	if err := c.client.Post(c.ctx, "/v1/worker/journal_commit", body, &r); err != nil {
+		return err
+	}
+	// A completed result the call's OutputSchema refused is recorded as its failure.
+	if outcome == "completed" && r.State == "failed" {
+		return &StepError{Key: key, Result: r.Result}
+	}
+	return nil
 }
 
 func (c *Context) pause(fields map[string]any) (*reply, error) {
@@ -315,6 +326,11 @@ type StepOptions struct {
 	// within TTL (1 s to 30 days) without running fn, and stores this one: for
 	// ReadOnly and Billable calls, such as model calls with identical prompts.
 	Cache *CacheOptions
+	// OutputSchema (the input_schema subset of JSON Schema) checks the completed
+	// result when it is recorded: one that does not satisfy it is recorded as the
+	// call's failure and Step returns a *StepError with reason
+	// "output_schema_mismatch"; a later attempt runs the call again.
+	OutputSchema map[string]any
 	// CircuitBreaker guards the call with the instance's circuit breaker of this
 	// name: while it is open fn does not run. Step waits in the worker up to Wait
 	// (default 10 s, at most 60 s) for it to let the call through; a longer wait
@@ -353,6 +369,9 @@ func Step[T any](c *Context, key string, effect Effect, fn func(StepInfo) (T, er
 		o = opts[0]
 	}
 	fields := map[string]any{"key": key, "effect": string(effect), "input": o.Input}
+	if o.OutputSchema != nil {
+		fields["output_schema"] = o.OutputSchema
+	}
 	if o.Cache != nil {
 		cache := map[string]any{"ttl_ms": o.Cache.TTL.Milliseconds()}
 		if o.Cache.Name != "" {

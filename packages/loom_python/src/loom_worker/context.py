@@ -161,7 +161,8 @@ class Context:
     def step(self, key: str, effect: str, fn: Callable[..., Any], input: Any = None,
              reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]] = None,
              cache: Optional[Dict[str, Any]] = None, circuit_breaker: Optional[str] = None,
-             wait_ms: int = 10_000, compensate: Optional[Dict[str, Any]] = None) -> Any:
+             wait_ms: int = 10_000, compensate: Optional[Dict[str, Any]] = None,
+             output_schema: Optional[Dict[str, Any]] = None) -> Any:
         """Run ``fn`` once for this step, or return its recorded result.
 
         ``fn`` returns the JSON result; a one-argument ``fn`` receives the entry's
@@ -193,9 +194,15 @@ class Context:
         the call completed (or with its outcome uncertain), a compensation run calls
         that operation, newest undo first, with step input ``{workflow_id, step_id,
         call, status, input, output, run_input}``.
+
+        ``output_schema`` (the input_schema subset of JSON Schema) checks the completed
+        result when it is recorded: one that does not satisfy it is recorded as the
+        call's failure and ``StepError`` is raised with ``{"reason":
+        "output_schema_mismatch", "path", "error", "output"}``; a later attempt runs the
+        call again.
         """
         state, value = self._open(key, effect, input, reconcile, cache, circuit_breaker, wait_ms,
-                                  compensate)
+                                  compensate, output_schema)
         if state == "done":
             return value
         try:
@@ -211,12 +218,13 @@ class Context:
     async def step_async(self, key: str, effect: str, fn: Callable[..., Any], input: Any = None,
                          reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]] = None,
                          cache: Optional[Dict[str, Any]] = None, circuit_breaker: Optional[str] = None,
-                         wait_ms: int = 10_000, compensate: Optional[Dict[str, Any]] = None) -> Any:
+                         wait_ms: int = 10_000, compensate: Optional[Dict[str, Any]] = None,
+                         output_schema: Optional[Dict[str, Any]] = None) -> Any:
         """``step`` for async code: ``fn`` is an async function (no argument, or the
         idempotency key). The journal requests run in a thread, so the event loop
         keeps running; use it from agent frameworks built on asyncio."""
         state, value = await asyncio.to_thread(self._open, key, effect, input, reconcile, cache,
-                                               circuit_breaker, wait_ms, compensate)
+                                               circuit_breaker, wait_ms, compensate, output_schema)
         if state == "done":
             return value
         try:
@@ -230,7 +238,8 @@ class Context:
     def _open(self, key: str, effect: str, input: Any,
               reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]],
               cache: Optional[Dict[str, Any]] = None, circuit_breaker: Optional[str] = None,
-              wait_ms: int = 10_000, compensate: Optional[Dict[str, Any]] = None) -> Tuple[str, Any]:
+              wait_ms: int = 10_000, compensate: Optional[Dict[str, Any]] = None,
+              output_schema: Optional[Dict[str, Any]] = None) -> Tuple[str, Any]:
         """Begin an entry: ``("done", result)`` when it is recorded or a reconcile check
         settled it, else ``("run", idempotency_key)``."""
         if effect not in EFFECTS:
@@ -240,6 +249,8 @@ class Context:
         fields: Dict[str, Any] = {"key": key, "effect": effect, "input": input}
         if cache:
             fields["cache"] = dict(cache)
+        if output_schema:
+            fields["output_schema"] = output_schema
         if compensate:
             fields["compensate"] = {
                 "operation": compensate["operation"],
@@ -274,8 +285,11 @@ class Context:
         return "run", reply.get("idempotency_key")
 
     def _commit(self, key: str, outcome: str, result: Any) -> None:
-        self._client.post("/v1/worker/journal_commit",
-                          {**self.identity, "key": key, "outcome": outcome, "result": self.codec.encode(result)})
+        reply = self._client.post("/v1/worker/journal_commit",
+                                  {**self.identity, "key": key, "outcome": outcome, "result": self.codec.encode(result)})
+        # A completed result the call's output_schema refused is recorded as its failure.
+        if outcome == "completed" and isinstance(reply, dict) and reply.get("state") == "failed":
+            raise StepError(key, reply.get("result"))
 
     def emit(self, channel: str, data: Any) -> int:
         """Append ``data`` (JSON) to the run's output stream; returns its sequence.

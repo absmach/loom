@@ -411,6 +411,13 @@ defmodule Loom.Journal do
   compensation run calls that operation, newest undo first. Its step input is
   `%{"workflow_id", "step_id", "call" => key, "status", "input" => value,
   "output" => this call's result, "run_input"}` (see `Loom.Workflow.operation/5`).
+
+  `output_schema: schema` (the `input_schema` subset of JSON Schema, string keys)
+  checks a completed result when it is recorded. One that does not satisfy it is
+  recorded as the call's failure instead and `step` returns `{:error, %{"reason"
+  => "output_schema_mismatch", "path" => path, "error" => reason, "output" =>
+  result}}`, for example to ask a model again under another key. A later attempt
+  of the step runs the call again rather than replaying the refusal.
   """
   def step(options, key, effect, input, fun, opts)
       when (is_function(fun, 0) or is_function(fun, 1)) and is_list(opts) do
@@ -420,6 +427,11 @@ defmodule Loom.Journal do
 
         request =
           if opts[:cache], do: Map.put(request, :cache, Map.new(opts[:cache])), else: request
+
+        request =
+          if opts[:output_schema],
+            do: Map.put(request, :output_schema, opts[:output_schema]),
+            else: request
 
         request =
           if opts[:compensate],
@@ -505,11 +517,18 @@ defmodule Loom.Journal do
   defp unresolved(_, key, _), do: throw({:loom_journal_unresolved, key})
 
   defp record(journal, key, outcome, result) do
-    case journal.(%{action: :commit, key: key, outcome: outcome, result: result}) do
-      {:ok, _} -> if outcome == :completed, do: {:ok, result}, else: {:error, result}
-      error -> error
-    end
+    committed(
+      journal.(%{action: :commit, key: key, outcome: outcome, result: result}),
+      outcome,
+      result
+    )
   end
+
+  # A completed result its output_schema refused is recorded, and returned, as a failure.
+  defp committed({:ok, %{state: :failed, result: refused}}, :completed, _), do: {:error, refused}
+  defp committed({:ok, _}, :completed, result), do: {:ok, result}
+  defp committed({:ok, _}, _, result), do: {:error, result}
+  defp committed(error, _, _), do: error
 
   defp run(journal, key, fun, reply) do
     value =
@@ -523,9 +542,10 @@ defmodule Loom.Journal do
         {:error, result} -> {:failed, result}
       end
 
-    case journal.(%{action: :commit, key: key, outcome: outcome, result: result}) do
-      {:ok, _} -> if outcome == :completed, do: {:ok, result}, else: {:error, result}
-      error -> error
-    end
+    committed(
+      journal.(%{action: :commit, key: key, outcome: outcome, result: result}),
+      outcome,
+      result
+    )
   end
 end

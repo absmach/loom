@@ -595,6 +595,57 @@ defmodule Loom.Server.RemoteJournalTest do
     eventually(fn -> match?({:ok, %{"status" => "completed"}}, Loom.Client.get(c.app, c.id)) end)
   end
 
+  test "a remote worker's call output is checked against its output_schema", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+    schema = %{"type" => "object", "required" => ["answer"]}
+
+    call =
+      Map.merge(first, %{
+        "key" => "ask",
+        "kind" => "call",
+        "effect" => "read_only",
+        "input" => nil,
+        "output_schema" => schema
+      })
+
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, call)
+
+    commit =
+      Map.merge(first, %{"key" => "ask", "outcome" => "completed", "result" => %{"other" => 1}})
+
+    assert {:ok, %{"state" => "failed", "result" => refused}} = W.journal_commit(c.worker, commit)
+
+    assert %{
+             "reason" => "output_schema_mismatch",
+             "path" => ["answer"],
+             "output" => %{"other" => 1}
+           } = refused
+
+    # A resent commit gets the same answer; the entry replays as that failure.
+    assert {:ok, %{"state" => "failed", "result" => ^refused}} =
+             W.journal_commit(c.worker, commit)
+
+    assert {:ok, %{"state" => "failed", "result" => ^refused}} = W.journal_begin(c.worker, call)
+
+    good = %{call | "key" => "ask#2"}
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, good)
+
+    assert {:ok, %{"state" => "completed"}} =
+             W.journal_commit(c.worker, %{
+               commit
+               | "key" => "ask#2",
+                 "result" => %{"answer" => "x"}
+             })
+
+    assert {:error, %{status: 422}} =
+             W.journal_begin(c.worker, %{
+               call
+               | "key" => "x",
+                 "output_schema" => %{"type" => "colour"}
+             })
+  end
+
   test "a remote worker's patch marker is answered once and recorded", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)

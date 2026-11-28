@@ -14,6 +14,9 @@ step_descriptor(operation) -> object(#{id => id, kind => {enum, [operation]},
     repair => {optional, object(#{group_id => id, evidence_step => id,
         max_repairs => {integer, 0, 32}, max_no_progress => {integer, 1, 32}})},
     retry => {optional, retry_schema()},
+    %% A completed attempt's output must satisfy this schema (the input_schema
+    %% subset, loom_input_schema); otherwise the attempt fails, retryably.
+    output_schema => {optional, json},
     %% Saga undo (loom_saga): when the run ends failed, cancelled or rejected after
     %% this step completed, a compensation run calls this operation, newest first.
     compensate => {optional, object(#{operation => id, operation_version => id,
@@ -732,6 +735,13 @@ topology(Definition) ->
             end;
         error -> ok
     end,
+    lists:foreach(fun({N, #{output_schema := Schema}}) ->
+            case loom_input_schema:valid(Schema) of
+                ok -> ok;
+                {error, OutPath, OutReason} -> invalid([steps, N - 1, output_schema | OutPath], OutReason)
+            end;
+        (_) -> ok
+    end, lists:enumerate(maps:get(steps, Definition, []))),
     flow_policy(maps:get(flow, Definition, none)),
     lists:foreach(fun({N, C}) -> conditions_valid(maps:get(filter, C, []), [cancel_on, N - 1, filter]) end,
         lists:enumerate(maps:get(cancel_on, Definition, []))),

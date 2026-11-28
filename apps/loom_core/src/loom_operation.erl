@@ -83,7 +83,8 @@ accept_result(Dispatch, Envelope, Result, Options, Context, ExecutionId) ->
                         true -> {ok, #{operation_result => element(2, validate(Dispatch, Envelope, Result)), execution_id => ExecutionId}};
                         false -> {ok, #{operation_result => ambiguous_dispatch(Dispatch, Envelope, <<"invalid_result">>)}}
                     end;
-                {{ok, Valid}, ok} ->
+                {{ok, Valid0}, ok} ->
+                    Valid = output_checked(Options, Envelope, Valid0),
                     Final = case {loom_clock:now_ms() < maps:get(deadline_unix_ms, Envelope), Valid} of
                         {true, _} -> Valid;
                         %% The watcher's proof that no worker ever claimed the attempt.
@@ -175,6 +176,31 @@ submission(#execution{result = Stored}) ->
     #{dispatch => Dispatch, status => maps:get(status, Remote, case Dispatch of submit -> unconfirmed; remote -> worker_protocol; execute -> not_applicable end),
         outcome => maps:get(outcome, Remote, null), handle_available => maps:is_key(remote_ref, Remote),
         observed_at_unix_ms => maps:get(observed_at, Remote, null)}.
+
+%% A completed output that does not satisfy the step's `output_schema` fails the
+%% attempt instead, retryably (the step's `retry` policy reruns it). Usage and
+%% receipt stay: the work was done, its answer is unusable.
+output_checked(Options, Envelope, #{outcome := completed, output := Output} = Result) ->
+    case loom_store:get(loom_services:store(Options), projects, maps:get(workflow_id, Envelope)) of
+        {ok, P} ->
+            case loom_workflow:step(P, maps:get(task_id, Envelope)) of
+                #{output_schema := Schema} ->
+                    case loom_input_schema:check(Schema, Output) of
+                        ok -> Result;
+                        {error, Path, Reason} ->
+                            Refused = #{<<"reason">> => <<"output_schema_mismatch">>, <<"path">> => Path,
+                                <<"error">> => loom_input_schema:describe(Reason)},
+                            Small = case iolist_size(json:encode(Refused)) =< maps:get(max_output_bytes, Envelope) of
+                                true -> Refused;
+                                false -> #{<<"reason">> => <<"output_schema_mismatch">>}
+                            end,
+                            Result#{outcome => failed, output => Small, retryable => true}
+                    end;
+                _ -> Result
+            end;
+        _ -> Result
+    end;
+output_checked(_, _, Result) -> Result.
 
 failed(Envelope, Reason) ->
     (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id,

@@ -187,8 +187,10 @@ export class Context {
   }
 
   async #commit(key, outcome, result) {
-    await this.client.post("/v1/worker/journal_commit",
+    const reply = await this.client.post("/v1/worker/journal_commit",
       { ...this.identity, key, outcome, result: await this.codec.encode(result ?? null) });
+    // A completed result the call's outputSchema refused is recorded as its failure.
+    if (outcome === "completed" && reply?.state === "failed") throw new StepError(key, reply.result ?? null);
   }
 
   /**
@@ -221,12 +223,17 @@ export class Context {
    * (or with its outcome uncertain), a compensation run calls that operation,
    * newest undo first, with step input { workflow_id, step_id, call, status,
    * input, output, run_input }.
+   * outputSchema (the input_schema subset of JSON Schema) checks the completed
+   * result when it is recorded: one that does not satisfy it is recorded as the
+   * call's failure and step rejects with StepError({ reason: "output_schema_mismatch",
+   * path, error, output }); a later attempt runs the call again.
    */
-  async step(key, effect, fn, { input, reconcile, cache, circuitBreaker, waitMs = 10_000, compensate } = {}) {
+  async step(key, effect, fn, { input, reconcile, cache, circuitBreaker, waitMs = 10_000, compensate, outputSchema } = {}) {
     if (!EFFECTS.includes(effect)) throw new TypeError(`unknown effect ${JSON.stringify(effect)}`);
     if (this.beforeStep) await this.beforeStep(key);
     const fields = { key, effect, input: input ?? null };
     if (cache) fields.cache = { ttl_ms: cache.ttlMs ?? cache.ttl_ms, ...(cache.name ? { name: cache.name } : {}) };
+    if (outputSchema) fields.output_schema = outputSchema;
     if (compensate) {
       fields.compensate = {
         operation: compensate.operation,

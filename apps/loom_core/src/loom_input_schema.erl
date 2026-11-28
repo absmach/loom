@@ -10,7 +10,7 @@
 %% Any other keyword (such as $ref or pattern) makes the schema invalid, so an
 %% author learns it would not be enforced. Nesting is at most 16 levels.
 -module(loom_input_schema).
--export([valid/1, check/2]).
+-export([valid/1, check/2, describe/1]).
 
 -define(DEPTH, 16).
 -define(TYPES, [<<"object">>, <<"array">>, <<"string">>, <<"number">>, <<"integer">>, <<"boolean">>, <<"null">>]).
@@ -44,6 +44,12 @@ keyword(K, Ss, P, D) when (K =:= <<"anyOf">> orelse K =:= <<"allOf">> orelse K =
     lists:foreach(fun({N, S}) -> schema(S, P ++ [N - 1], D + 1) end, lists:enumerate(Ss));
 keyword(K, _, P, _) ->
     require(lists:member(K, ?ANNOTATIONS), P, unsupported_keyword).
+
+%% A mismatch reason as text, for JSON outputs: `type: "string"`.
+describe(Reason) when is_atom(Reason) -> atom_to_binary(Reason);
+describe({Name, Detail}) when is_atom(Name) ->
+    <<(atom_to_binary(Name))/binary, ": ", (iolist_to_binary(json:encode(Detail)))/binary>>;
+describe(Reason) -> iolist_to_binary(io_lib:format("~0p", [Reason])).
 
 %% ok | {error, Path, Reason}: does the value satisfy the schema?
 check(Schema, Value) -> try value(Schema, Value, []) catch throw:{invalid, P, R} -> {error, P, R} end.

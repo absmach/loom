@@ -29,6 +29,16 @@ class ContextTest(unittest.TestCase):
         ctx = Context(FakeClient([{"state": "completed", "result": {"x": 1}}]), IDENTITY, {})
         self.assertEqual(ctx.step("plan", "billable", lambda: self.fail("ran again")), {"x": 1})
 
+    def test_a_refused_output_raises_step_error(self):
+        refused = {"reason": "output_schema_mismatch", "path": ["answer"], "error": "type", "output": {"answer": 1}}
+        client = FakeClient([{"state": "new"}, {"state": "failed", "result": refused}])
+        ctx = Context(client, IDENTITY, {})
+        schema = {"type": "object", "required": ["answer"]}
+        with self.assertRaises(StepError) as raised:
+            ctx.step("ask", "read_only", lambda: {"answer": 1}, output_schema=schema)
+        self.assertEqual(raised.exception.result["reason"], "output_schema_mismatch")
+        self.assertEqual(client.calls[0][1]["output_schema"], schema)
+
     def test_patched_asks_for_a_patch_marker(self):
         client = FakeClient([{"state": "completed", "result": True}, {"state": "completed", "result": False}])
         ctx = Context(client, IDENTITY, {})

@@ -109,6 +109,10 @@ begin_record(_, _, _) -> err(invalid_request).
 
 begin_call(Options, Envelope, #{key := Key} = Request) ->
     Breaker = maps:get(circuit_breaker, Request, none), Wait = maps:get(wait_ms, Request, 0),
+    OutputSchema = case maps:get(output_schema, Request, null) of
+        null -> none;
+        S -> case loom_input_schema:valid(S) of ok -> S; _ -> invalid end
+    end,
     Undo = case maps:get(compensate, Request, null) of
         null -> none;
         C -> case loom_saga:request(C, Options) of {ok, Given} -> Given; error -> invalid end
@@ -116,6 +120,8 @@ begin_call(Options, Envelope, #{key := Key} = Request) ->
     case {valid_key(Key), normalize(Request), guard(Breaker, Wait)} of
         {true, {ok, Kind, _, _, _}, true} when Undo =:= invalid; Undo =/= none, Kind =/= call ->
             err(invalid_compensation);
+        {true, {ok, Kind, _, _, _}, true} when OutputSchema =:= invalid; OutputSchema =/= none, Kind =/= call ->
+            err(invalid_output_schema);
         {true, {ok, Kind, Effect, Input, Pause}, true} when Breaker =:= none; Kind =:= call ->
             case digest(Input) of
                 {ok, Digest} ->
@@ -132,6 +138,7 @@ begin_call(Options, Envelope, #{key := Key} = Request) ->
                                     running -> guarded(Options, Store, Envelope, E, Key, Spec, Policy, Breaker, Wait)
                                 end,
                                 ok = compensated(Store, Envelope, Key, Undo),
+                                ok = schema_attached(Store, Envelope, Key, OutputSchema),
                                 idempotency(Reply, Kind, Envelope, Key);
                             Error -> Error
                         end
@@ -326,7 +333,7 @@ reconcilable(Effect, Policy) ->
 begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
     Id = id(Envelope, Key), Now = loom_clock:now_ms(),
     Attempt = E#execution.id,
-    case rewound(loom_store:get(Store, journal_entries, Id), Kind, Effect, Digest) of
+    case rewound(refused(loom_store:get(Store, journal_entries, Id), Attempt), Kind, Effect, Digest) of
         {error, not_found} ->
             case {length(entries(Store, Envelope)) < ?MAX_ENTRIES, Kind =:= call orelse yields(Store, Envelope) < ?MAX_YIELDS} of
                 {true, true} ->
@@ -372,6 +379,15 @@ guard(Name, Wait) -> valid_key(Name) andalso is_integer(Wait) andalso Wait >= 0 
 
 %% A call with an undo (loom_saga) keeps it on its entry while the entry is
 %% open, so a completed or uncertain call is compensated if the run fails.
+%% A call's `output_schema`: its completed result is checked when committed.
+schema_attached(_, _, _, none) -> ok;
+schema_attached(Store, Envelope, Key, Schema) ->
+    Id = id(Envelope, Key),
+    case loom_store:get(Store, journal_entries, Id) of
+        {ok, #journal_entry{data = #{status := open} = D}} -> put(Store, Id, D#{output_schema => Schema});
+        _ -> ok
+    end.
+
 compensated(_, _, _, none) -> ok;
 compensated(Store, Envelope, Key, Undo) ->
     Id = id(Envelope, Key),
@@ -439,6 +455,12 @@ rewound({ok, #journal_entry{data = #{rewound := true} = D} = J}, Kind, Effect, D
         _ -> {error, not_found}
     end;
 rewound(Found, _, _, _) -> Found.
+
+%% A call whose output an earlier attempt's output_schema refused runs again:
+%% the step's retry exists to get another answer.
+refused({ok, #journal_entry{data = #{status := failed, refused_output := _, attempt_id := Other}}}, Attempt)
+        when Other =/= Attempt -> {error, not_found};
+refused(Found, _) -> Found.
 
 %% A recorded result of an earlier run with this input is this entry's result;
 %% otherwise the call runs and its completed result is stored on commit.
@@ -813,31 +835,54 @@ commit_current(Options, Store, Envelope, E, Key, Outcome, Result, Receipt, Size)
         %% Only an effect handed to this attempt as unknown can be recorded uncertain.
         {ok, #journal_entry{data = #{status := open} = D}} when Outcome =:= uncertain, not is_map_key(unresolved, D) ->
             err(invalid_request);
-        {ok, #journal_entry{data = #{status := open, attempt_id := Attempt} = D}} ->
-            Used = lists:sum([value_size(maps:get(result, Other)) || #journal_entry{id = OtherId, data = Other} <- entries(Store, Envelope), OtherId =/= Id]),
-            case Used + Size =< ?MAX_STEP_BYTES of
-                true ->
-                    put(Store, Id, (maps:remove(unresolved, D))#{status => Outcome, result => Result, receipt_ref => Receipt,
-                        finished_at_unix_ms => loom_clock:now_ms()}),
-                    case {Outcome, D} of
-                        {completed, #{cache := #{namespace := Namespace, ttl_ms := Ttl}, input_digest := Digest}} ->
-                            loom_step_cache:store(Store, maps:get(scope, Envelope), Namespace, Digest, Result, Ttl,
-                                #{workflow_id => maps:get(workflow_id, Envelope), task_id => maps:get(task_id, Envelope), key => Key});
-                        _ -> ok
-                    end,
-                    case D of
-                        #{circuit_breaker := Breaker} ->
-                            #{workflow_id := W, task_id := T} = Envelope,
-                            loom_circuit_breaker:called(Options, Store, Breaker, {call, W, T, Key}, Outcome);
-                        _ -> ok
-                    end,
-                    {ok, #{state => Outcome}};
-                false -> err(journal_limit_reached)
+        %% A completed result that does not satisfy the call's output_schema is
+        %% recorded as the call's failure: the code gets a step error, and a
+        %% later attempt the same one, without the call running again.
+        {ok, #journal_entry{data = #{status := open, attempt_id := Attempt, output_schema := Schema} = D}}
+                when Outcome =:= completed ->
+            case loom_input_schema:check(Schema, Result) of
+                ok -> commit_open(Options, Store, Envelope, Id, D, Key, Outcome, Result, Receipt, Size);
+                {error, Path, Reason} ->
+                    Refused = #{<<"reason">> => <<"output_schema_mismatch">>, <<"path">> => Path,
+                        <<"error">> => loom_input_schema:describe(Reason), <<"output">> => Result},
+                    case commit_open(Options, Store, Envelope, Id, D#{refused_output => Result}, Key, failed,
+                            Refused, Receipt, Size) of
+                        {ok, _} -> {ok, #{state => failed, result => Refused}};
+                        Error -> Error
+                    end
             end;
+        {ok, #journal_entry{data = #{status := open, attempt_id := Attempt} = D}} ->
+            commit_open(Options, Store, Envelope, Id, D, Key, Outcome, Result, Receipt, Size);
+        %% A resent commit of an output the schema refused gets the same answer.
+        {ok, #journal_entry{data = #{status := failed, attempt_id := Attempt, refused_output := Result,
+                result := Refused}}} when Outcome =:= completed ->
+            {ok, #{state => failed, result => Refused}};
         {ok, #journal_entry{data = #{status := Outcome, attempt_id := Attempt, result := Result, receipt_ref := Receipt}}} ->
             {ok, #{state => Outcome}};
         {ok, _} -> err(journal_conflict);
         {error, not_found} -> err(journal_entry_missing)
+    end.
+
+commit_open(Options, Store, Envelope, Id, D, Key, Outcome, Result, Receipt, Size) ->
+    Used = lists:sum([value_size(maps:get(result, Other)) || #journal_entry{id = OtherId, data = Other} <- entries(Store, Envelope), OtherId =/= Id]),
+    case Used + Size =< ?MAX_STEP_BYTES of
+        true ->
+            put(Store, Id, (maps:remove(unresolved, D))#{status => Outcome, result => Result, receipt_ref => Receipt,
+                finished_at_unix_ms => loom_clock:now_ms()}),
+            case {Outcome, D} of
+                {completed, #{cache := #{namespace := Namespace, ttl_ms := Ttl}, input_digest := Digest}} ->
+                    loom_step_cache:store(Store, maps:get(scope, Envelope), Namespace, Digest, Result, Ttl,
+                        #{workflow_id => maps:get(workflow_id, Envelope), task_id => maps:get(task_id, Envelope), key => Key});
+                _ -> ok
+            end,
+            case D of
+                #{circuit_breaker := Breaker} ->
+                    #{workflow_id := W, task_id := T} = Envelope,
+                    loom_circuit_breaker:called(Options, Store, Breaker, {call, W, T, Key}, Outcome);
+                _ -> ok
+            end,
+            {ok, #{state => Outcome}};
+        false -> err(journal_limit_reached)
     end.
 
 %% Decide whether a lost attempt of a journaled step may be replaced

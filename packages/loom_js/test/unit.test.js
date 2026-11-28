@@ -232,6 +232,16 @@ test("the client sends bulk selections, previews and result reads", async () => 
   assert.deepEqual(calls[1].body, { command_id: "c", reason: "r", operation: "pause", selection: { tag: "x" }, limit: 5 });
 });
 
+test("a completed result the output schema refused rejects as a StepError", async () => {
+  const refused = { reason: "output_schema_mismatch", path: ["answer"], error: "type: \"string\"", output: { answer: 1 } };
+  const client = new FakeClient([{ state: "new" }, { state: "failed", result: refused }]);
+  const ctx = new Context(client, IDENTITY, {});
+  const schema = { type: "object", required: ["answer"] };
+  await assert.rejects(ctx.step("ask", "read_only", () => ({ answer: 1 }), { outputSchema: schema }),
+    (e) => e instanceof StepError && e.result.reason === "output_schema_mismatch");
+  assert.deepEqual(client.calls[0][1].output_schema, schema);
+});
+
 test("patched asks for a patch marker and returns its recorded answer", async () => {
   const client = new FakeClient([{ state: "completed", result: true }, { state: "completed", result: false }]);
   const ctx = new Context(client, IDENTITY, {});

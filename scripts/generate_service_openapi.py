@@ -423,7 +423,7 @@ def generate():
                   "kind": enum("call", "sleep", "wait", "spawn", "join", "respond", "event", "continue", "token",
                                "receive", "rate_limit", "rate_limit_settle", "patch"), "effect": effects,
                   "input": JSON_VALUE, "duration_ms": integer(1, 604800000), "until_unix_ms": integer(),
-                  "signal_name": ID, "timeout_ms": integer(0, 604800000), "child": ID, "detached": BOOL, "keys": array(ID, 1, 64),
+                  "signal_name": ID, "timeout_ms": integer(0, 604800000), "child": ID, "detached": BOOL, "output_schema": JSON_VALUE, "keys": array(ID, 1, 64),
                   "event_type": string(200, 1), "filter": {"type": "array", "maxItems": 8},
                   # rate_limit: units from a shared limiter; rate_limit_settle: correct by actual units.
                   "limiter": string(128, 1), "limit_key": ID, "units": integer(0, 1000000000),
@@ -435,7 +435,7 @@ def generate():
                   # call: its saga undo, run by the compensation run if the run does not finish.
                   "compensate": obj({"operation": string(128, 1), "operation_version": string(128, 1),
                                      "input": JSON_VALUE}, ["input"])},
-                 ["kind", "effect", "input", "duration_ms", "until_unix_ms", "signal_name", "timeout_ms", "child", "detached",
+                 ["kind", "effect", "input", "duration_ms", "until_unix_ms", "signal_name", "timeout_ms", "child", "detached", "output_schema",
                   "keys", "event_type", "filter", "limiter", "limit_key", "units", "wait_ms", "acquired_key", "cache",
                   "circuit_breaker", "compensate"]), role="worker")
     paths["/v1/worker/journal_begin"]["post"]["x-client-module"] = "Loom.Client.Worker"

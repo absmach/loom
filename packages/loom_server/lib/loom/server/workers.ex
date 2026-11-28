@@ -53,6 +53,7 @@ defmodule Loom.Server.Workers do
     "timeout_ms" => :timeout_ms,
     "child" => :child,
     "detached" => :detached,
+    "output_schema" => :output_schema,
     "channel" => :channel,
     "data" => :data,
     "keys" => :keys,

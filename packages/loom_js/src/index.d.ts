@@ -230,6 +230,8 @@ export class Context {
       circuitBreaker?: string;
       /** In-worker wait for an open circuit breaker (default 10000, at most 60000). */
       waitMs?: number;
+      /** Check the completed result (input_schema subset of JSON Schema); a mismatch is recorded as a StepError. */
+      outputSchema?: { [key: string]: Json };
       /** This call's saga undo: run by the compensation run if the run fails, is cancelled or rejected. */
       compensate?: { operation: string; version: string; input?: Json };
     },

@@ -92,7 +92,9 @@ subset of JSON Schema: `type`, `properties`, `required`, `additionalProperties`,
 submission's input must satisfy it (`invalid_input` with the input path), and the
 [MCP endpoint](../packages/loom_server/README.md#workflows-as-mcp-tools) publishes
 both, so agents can call the workflow as a typed tool.
-Paths use JSON Pointer with zero-based array indices.
+Paths use JSON Pointer with zero-based array indices. An operation step may carry
+an `output_schema` in the same subset: see
+[output validation](execution-primitives.md#output-validation).
 
 Local validation uses the example contracts; pass `--catalogue FILE` to validate
 and test your own public operation contracts (a JSON array with operation/version

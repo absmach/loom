@@ -315,6 +315,34 @@ creation-range scan (`scan_limit`, default 10,000). Values encrypted by a
 [payload codec](payload-encryption.md) cannot match; put what should be searchable
 in metadata in plain form.
 
+## Output validation
+
+Model output is often almost right. Loom checks it against a schema, in the same
+JSON Schema subset as a definition's `input_schema`, so a malformed answer is
+retried instead of flowing into the next step.
+
+- **Operation steps:** `output_schema` on the step
+  (`Loom.Workflow.operation(d, "extract", "llm.extract", "1", output_schema: schema,
+  retry: %{max_attempts: 3, initial_delay_ms: 1000})`, or `"output_schema"` in a JSON
+  definition). A completed attempt whose output does not satisfy it fails instead,
+  retryably, with output `{"reason": "output_schema_mismatch", "path", "error"}`;
+  the step's `retry` policy runs it again, and without one the step fails with that
+  output. The attempt's usage and receipt are kept: the work was done and paid for.
+  The schema is checked when the definition is submitted (`invalid_input`, path
+  `steps.N.output_schema`).
+- **Journaled calls:** the `output_schema` option of a call (`output_schema:` in
+  `Loom.Journal.step/6`, `outputSchema` in JavaScript, `output_schema=` in Python,
+  `StepOptions.OutputSchema` in Go). Loom checks a completed result when it is
+  recorded; one that does not satisfy the schema is recorded as the call's failure,
+  and the call returns a step error with `{"reason": "output_schema_mismatch",
+  "path", "error", "output"}`. The code decides: ask again under another key
+  (`answer#2`), or fail the step. A later attempt of the step runs a refused call
+  again instead of replaying the refusal. An invalid schema is refused before the
+  call runs (`invalid_output_schema`).
+
+The check sees what is recorded, so it cannot inspect results that
+[payload encryption](payload-encryption.md) encrypts before they reach Loom.
+
 ## Step timeouts
 
 An operation step's `timeout_ms` (1 ms–24 h) bounds each attempt from dispatch. The
