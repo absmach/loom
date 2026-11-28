@@ -2,7 +2,7 @@
 %% Lifecycle state and its ordered event are committed together.
 -module(loom_workflow).
 -include_lib("loom_store/include/loom_store.hrl").
--export([metadata/1, expires_at/1, id/3, build/3, tasks/1, step/2, envelope/3, output/1,
+-export([metadata/1, expires_at/1, id/3, windowed_id/5, build/3, tasks/1, step/2, envelope/3, output/1,
     save/5, save/6, sync/3, snapshot/2, summary/1, gate/3, prepare_command/5, recover/2,
     boundary/3, lookup/3, error_result/1, terminal/1, attempt_evidence/1]).
 
@@ -11,9 +11,23 @@ id(InstanceId, Scope, CommandId) ->
     <<"wf-", (binary:encode_hex(crypto:hash(sha256,
         term_to_binary({InstanceId, Scope, CommandId}, [deterministic])), lowercase))/binary>>.
 
+%% A submission with `idempotency_window_ms` deduplicates its command ID only
+%% for that long after its run was created. Its run ID adds the window-sized
+%% time bucket it was created in; an unexpired run with the same command ID was
+%% created in this bucket or the one before (loom_control checks both).
+windowed_id(InstanceId, Scope, CommandId, Window, Bucket) ->
+    <<"wf-", (binary:encode_hex(crypto:hash(sha256,
+        term_to_binary({InstanceId, Scope, CommandId, {window, Window, Bucket}}, [deterministic])), lowercase))/binary>>.
+
 build(Options, Context, Command) ->
     InstanceId = maps:get(instance_id, Options), Scope = maps:get(scope, Context),
-    Id = id(InstanceId, Scope, maps:get(command_id, Command)),
+    %% One instant for both the bucket and created_at.
+    Now = loom_clock:now_ms(),
+    Id = case maps:find(idempotency_window_ms, Command) of
+        {ok, Window} -> windowed_id(InstanceId, Scope, maps:get(command_id, Command), Window,
+            Now div Window);
+        error -> id(InstanceId, Scope, maps:get(command_id, Command))
+    end,
     SourceDefinition = maps:get(definition, Command),
     {Definition, LoopSteps} = loom_loop:expand(SourceDefinition),
     {ok, Digest0} = loom_protocol:digest(submission, Command),
@@ -31,7 +45,6 @@ build(Options, Context, Command) ->
                 rewind_reused => Reused, rewind_seed => Seed, rewind_journal => JournalFrom}};
         error -> {Digest0, #{}}
     end,
-    Now = loom_clock:now_ms(),
     TaskIds = maps:from_list([{maps:get(id, S), <<"task-", (hash([Id, maps:get(id, S)]))/binary>>}
         || S <- maps:get(steps, Definition)]),
     W = #{instance_id => InstanceId, context => Context, definition => Definition,
@@ -353,6 +366,11 @@ summary(Project) ->
         tags => maps:get(tags, maps:get(submission, W), []),
         worker_build => maps:get(worker_build, W, null),
         expires_at_unix_ms => expires_at(Project),
+        %% When the command ID stops deduplicating (`idempotency_window_ms`), or null.
+        idempotency_expires_at_unix_ms => case maps:find(idempotency_window_ms, maps:get(submission, W)) of
+            {ok, Window} -> maps:get(created_at, W) + Window;
+            error -> null
+        end,
         expired => maps:get(status, maps:get(hold, W, #{}), null) =:= expired,
         continued_from => maps:get(continued_from, W, null),
         handles_failure_of => maps:get(handles_failure_of, W, null),

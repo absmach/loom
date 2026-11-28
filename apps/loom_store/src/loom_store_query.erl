@@ -10,7 +10,7 @@ compact(P=#project{planning_context=#{workflow:=W}}) ->
     Definition=maps:get(definition,W,#{}),
     Steps=[maps:with([id,kind,operation,operation_version],S)||S<-maps:get(steps,Definition,[])],
     Small=Held#{context=>maps:with([scope],maps:get(context,W,#{})),
-        submission=>maps:with([host_run_id,session,tags,ttl_ms],maps:get(submission,W,#{})),
+        submission=>maps:with([host_run_id,session,tags,ttl_ms,idempotency_window_ms],maps:get(submission,W,#{})),
         definition=>(maps:with([name,definition_version,policy_version],Definition))#{steps=>Steps}},
     P#project{requested_by=undefined,planning_context=#{workflow=>Small}};
 compact(E=#execution{result=R}) ->
@@ -55,7 +55,7 @@ links() -> [worker_build,continued_from,handles_failure_of,compensates,compensat
     replayed_from,rewound_from,schedule,called_by,pause,started_by].
 extended(W) ->
     lists:any(fun(K)->is_map_key(K,W) end,[hold|links()]) orelse
-        lists:any(fun(K)->is_map_key(K,maps:get(submission,W,#{})) end,[session,tags,ttl_ms]).
+        lists:any(fun(K)->is_map_key(K,maps:get(submission,W,#{})) end,[session,tags,ttl_ms,idempotency_window_ms]).
 
 positional(P,W,Version) ->
     B=fun(V)->b(V,Version) end, OptionalB=fun(V)->optional_b(V,Version) end,

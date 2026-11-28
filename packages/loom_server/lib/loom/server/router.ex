@@ -1245,7 +1245,8 @@ defmodule Loom.Server.Router do
              "expected_definition_digest",
              "priority",
              "tags",
-             "ttl_ms"
+             "ttl_ms",
+             "idempotency_window_ms"
            ]),
          key = {body["workflow"], body["version"]},
          true <- key in p.workflows,
@@ -1255,14 +1256,15 @@ defmodule Loom.Server.Router do
          {:ok, session} <- session(body),
          {:ok, priority} <- priority(body),
          {:ok, tags} <- tags(body),
-         {:ok, ttl} <- ttl(body) do
+         {:ok, ttl} <- ttl(body),
+         {:ok, window} <- window(body) do
       command =
         Loom.Workflow.submission(
           definition,
           body["command_id"],
           body["host_run_id"],
           input,
-          priority ++ tags ++ ttl
+          priority ++ tags ++ ttl ++ window
         )
 
       command = if session, do: Map.put(command, :session, session), else: command
@@ -1295,6 +1297,13 @@ defmodule Loom.Server.Router do
 
   defp ttl(%{"ttl_ms" => _}), do: {:error, :invalid_request}
   defp ttl(_), do: {:ok, []}
+
+  defp window(%{"idempotency_window_ms" => ms})
+       when is_integer(ms) and ms in 1000..31_536_000_000,
+       do: {:ok, [idempotency_window_ms: ms]}
+
+  defp window(%{"idempotency_window_ms" => _}), do: {:error, :invalid_request}
+  defp window(_), do: {:ok, []}
 
   defp session(%{"session" => value}), do: Command.object(value, [:namespace, :id])
   defp session(_), do: {:ok, nil}

@@ -512,6 +512,9 @@ schema(submission) -> object(#{schema_version => version, command_id => id,
     %% A run still waiting to start (held by flow control or a definition pause)
     %% this long after submission is cancelled as expired. At most 30 days.
     ttl_ms => {optional, {integer, 1000, 2592000000}},
+    %% The command ID deduplicates only this long after its run was created; a
+    %% later submission under it starts a new run. At most a year.
+    idempotency_window_ms => {optional, {integer, 1000, 31536000000}},
     parent_run => {optional, object(#{workflow_id => id, step_id => id, attempt_id => id,
         span_id => {optional, id}})}});
 schema(question_answer) -> object(#{schema_version => version, command_id => id,

@@ -139,6 +139,16 @@ send the same updates to `POST /v1/worker/metadata` for a started attempt. It ne
 `workflow_not_active` for a finished run. See
 [execution primitives](../../docs/execution-primitives.md#run-metadata).
 
+### Idempotency window
+
+A submission's `command_id` returns the same run when it is repeated, forever by
+default. With `idempotency_window_ms` (1,000 ms to 365 days) it does so only for
+that long after the run was created: within the window the same body returns the
+run and a different body is 409 `idempotency_conflict`; after it, the same
+`command_id` starts a new run. Runs report `idempotency_expires_at_unix_ms` (null
+without a window). A windowed `command_id` and the same one without a window are
+separate identities.
+
 ### Run TTL
 
 A submission may carry `ttl_ms` (1,000 ms to 30 days). If the run is still held,

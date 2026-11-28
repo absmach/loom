@@ -346,6 +346,26 @@ defmodule Loom.Server.ControlTest do
         do: assert({:error, %{status: 422}} = Loom.Client.bulk_select(t.client, bad))
   end
 
+  test "a submission's idempotency window is accepted and reported over HTTP", t do
+    name = "windowed-#{System.unique_integer([:positive])}"
+    body = Map.put(submission(name), "idempotency_window_ms", 60_000)
+    assert {:ok, %{"workflow_id" => id}} = Loom.Client.submit(t.client, body)
+    assert {:ok, %{"workflow_id" => ^id}} = Loom.Client.submit(t.client, body)
+    {:ok, run} = Loom.Client.get(t.client, id)
+    assert run["idempotency_expires_at_unix_ms"] == run["created_at_unix_ms"] + 60_000
+
+    # Without the window the same command ID is another, permanent identity.
+    assert {:ok, %{"workflow_id" => other}} = Loom.Client.submit(t.client, submission(name))
+    assert other != id
+
+    for bad <- [999, 31_536_000_001, "60000"],
+        do:
+          assert(
+            {:error, %{status: 422}} =
+              Loom.Client.submit(t.client, %{body | "idempotency_window_ms" => bad})
+          )
+  end
+
   test "a rewind corrects a step's input over HTTP", t do
     name = "corrected-#{System.unique_integer([:positive])}"
 

@@ -434,6 +434,14 @@ defmodule Loom do
   full command, including on replay. Hosts must derive and validate this identity;
   never copy arbitrary model output or untrusted request fields into it. Membership
   grants no read/command authority and is not inherited by child or scheduled runs.
+
+  The `command_id` makes the submission idempotent: the same command returns the
+  same run, and a different command under it is `idempotency_conflict`. With
+  `idempotency_window_ms` (1 s to 365 days) that holds only for the window after
+  the run was created; afterwards the command ID starts a new run, with the same
+  or another command, for example a per-user key that should run at most once an
+  hour. The run reports `idempotency_expires_at_unix_ms`. A windowed command ID
+  and the same command ID without a window are separate identities.
   """
   @spec submit(instance(), context(), map()) :: result()
   def submit(instance, context, command),

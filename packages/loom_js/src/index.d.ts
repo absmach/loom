@@ -33,6 +33,11 @@ export interface Submission {
   priority?: Priority;
   session?: Json;
   expected_definition_digest?: string;
+  tags?: string[];
+  /** Cancel the run as expired if it is still held this long after submission. */
+  ttl_ms?: number;
+  /** The command_id deduplicates only this long after its run was created (1 s to 365 days). */
+  idempotency_window_ms?: number;
 }
 
 export type BulkItem =

@@ -2410,6 +2410,11 @@
                     "type": "integer",
                     "minimum": 1000,
                     "maximum": 2592000000
+                  },
+                  "idempotency_window_ms": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 31536000000
                   }
                 },
                 "required": [
@@ -2959,6 +2964,11 @@
                           "type": "integer",
                           "minimum": 1000,
                           "maximum": 2592000000
+                        },
+                        "idempotency_window_ms": {
+                          "type": "integer",
+                          "minimum": 1000,
+                          "maximum": 31536000000
                         }
                       },
                       "required": [
@@ -3175,6 +3185,11 @@
                     "type": "integer",
                     "minimum": 1000,
                     "maximum": 2592000000
+                  },
+                  "idempotency_window_ms": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 31536000000
                   },
                   "key": {
                     "type": "string",
@@ -5335,6 +5350,11 @@
                     "type": "integer",
                     "minimum": 1000,
                     "maximum": 2592000000
+                  },
+                  "idempotency_window_ms": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 31536000000
                   },
                   "span_id": {
                     "type": "string",

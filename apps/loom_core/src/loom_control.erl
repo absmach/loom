@@ -152,6 +152,35 @@ start_with(Options, Context, Command, Start) ->
         worker_build => Build}, maps:get(tracing, Options, false)),
     Project = loom_workflow:build(BuildOptions, Context, Command),
     Store = loom_services:store(Options),
+    case unexpired(Options, Context, Command, Project, Store) of
+        {ok, Existing} -> submitted(Existing, Project);
+        none -> start_new(Options, Context, Project, Store, Start)
+    end.
+
+%% The run this submission deduplicates to: the one with its ID, or, under an
+%% idempotency window, the previous bucket's run while its window lasts.
+unexpired(Options, Context, Command, Project, Store) ->
+    case loom_store:get(Store, projects, Project#project.id) of
+        {ok, Existing} -> {ok, Existing};
+        {error, not_found} ->
+            case maps:find(idempotency_window_ms, Command) of
+                {ok, Window} ->
+                    Now = maps:get(created_at, loom_workflow:metadata(Project)),
+                    Previous = loom_workflow:windowed_id(maps:get(instance_id, Options), maps:get(scope, Context),
+                        maps:get(command_id, Command), Window, Now div Window - 1),
+                    case loom_store:get(Store, projects, Previous) of
+                        {ok, Earlier} ->
+                            case maps:get(created_at, loom_workflow:metadata(Earlier)) + Window > Now of
+                                true -> {ok, Earlier};
+                                false -> none
+                            end;
+                        _ -> none
+                    end;
+                error -> none
+            end
+    end.
+
+start_new(Options, Context, Project, Store, Start) ->
     case loom_store:get(Store, projects, Project#project.id) of
         {ok, Existing} -> submitted(Existing, Project);
         {error, not_found} ->
@@ -177,7 +206,7 @@ submission_ready(O,C,P) ->
 submitted(Existing, Project) ->
     case {loom_workflow:metadata(Existing), loom_workflow:metadata(Project)} of
         {#{digest := Digest}, #{digest := Digest}} ->
-            {ok, #{schema_version => 1, workflow_id => Project#project.id}};
+            {ok, #{schema_version => 1, workflow_id => Existing#project.id}};
         _ -> loom_workflow:error_result(idempotency_conflict)
     end.
 
