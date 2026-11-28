@@ -648,6 +648,22 @@ type Waitpoint struct {
 	URL   string
 }
 
+// Patched reports whether this step runs code patched under changeID, to change
+// code while runs are in flight: true the first time a step reaches it, unless an
+// earlier attempt already went past this point without the marker (then false,
+// so that run keeps its old calls). Recorded: later attempts take the same branch.
+func (c *Context) Patched(changeID string) (bool, error) {
+	r, err := c.begin(map[string]any{"key": "patch:" + changeID, "kind": "patch"})
+	if err != nil {
+		return false, err
+	}
+	var patched bool
+	if err := json.Unmarshal(r.Result, &patched); err != nil {
+		return false, err
+	}
+	return patched, nil
+}
+
 // CreateWaitpoint creates (or returns the recorded) token for signal; a POST of
 // {"value": ...} to its URL delivers that signal once. Keep it secret.
 func (c *Context) CreateWaitpoint(key, signal string) (Waitpoint, error) {

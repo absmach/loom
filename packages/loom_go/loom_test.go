@@ -210,6 +210,20 @@ func TestAPausedRunEndsTheAttemptAtACall(t *testing.T) {
 	}
 }
 
+func TestPatchedAsksForAPatchMarker(t *testing.T) {
+	f, client := setup(t)
+	f.pauses["patch:dedupe"] = map[string]any{"state": "completed", "result": true}
+	f.pauses["patch:other"] = map[string]any{"state": "completed", "result": false}
+	c := attempt(t, client, "a1")
+	yes, err := c.Patched("dedupe")
+	if err != nil || !yes || f.bodies["journal_begin"]["kind"] != "patch" {
+		t.Fatalf("patched %v err %v body %v", yes, err, f.bodies["journal_begin"])
+	}
+	if no, err := c.Patched("other"); err != nil || no {
+		t.Fatalf("other %v err %v", no, err)
+	}
+}
+
 func TestSpawnDetachedAsksForATopLevelRun(t *testing.T) {
 	f, client := setup(t)
 	f.pauses["bg"] = map[string]any{"state": "completed", "result": map[string]any{"workflow_id": "w2"}}

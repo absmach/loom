@@ -29,6 +29,13 @@ class ContextTest(unittest.TestCase):
         ctx = Context(FakeClient([{"state": "completed", "result": {"x": 1}}]), IDENTITY, {})
         self.assertEqual(ctx.step("plan", "billable", lambda: self.fail("ran again")), {"x": 1})
 
+    def test_patched_asks_for_a_patch_marker(self):
+        client = FakeClient([{"state": "completed", "result": True}, {"state": "completed", "result": False}])
+        ctx = Context(client, IDENTITY, {})
+        self.assertTrue(ctx.patched("dedupe"))
+        self.assertFalse(ctx.patched("other"))
+        self.assertEqual(client.calls[0][1], {**IDENTITY, "key": "patch:dedupe", "kind": "patch"})
+
     def test_detached_spawn_asks_for_a_top_level_run(self):
         client = FakeClient([{"state": "completed", "result": {"workflow_id": "bg"}},
                              {"state": "completed", "result": {"workflow_id": "fg"}}])

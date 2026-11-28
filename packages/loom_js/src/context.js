@@ -400,6 +400,17 @@ export class Context {
   }
 
   /**
+   * Whether this step runs code patched under `changeId`, to change code while
+   * runs are in flight. True the first time a step reaches it, unless an earlier
+   * attempt already went past this point without the marker (then false, so that
+   * run keeps its old calls). Recorded: later attempts take the same branch.
+   */
+  async patched(changeId) {
+    const reply = await this.#begin({ key: `patch:${changeId}`, kind: "patch" });
+    return reply.result === true;
+  }
+
+  /**
    * Create a waitpoint token for this step's signal `signalName`, to hand to an
    * external system or a person. A POST of `{"value": ...}` to `url` (no Loom
    * credential) delivers that value as the signal, once; then `wait(key, signalName, timeoutMs)` for it. Keep the token

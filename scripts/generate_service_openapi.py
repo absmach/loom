@@ -421,7 +421,7 @@ def generate():
     add("worker_journal_begin", "post", "/v1/worker/journal_begin",
         body=obj({**worker_identity, "key": ID,
                   "kind": enum("call", "sleep", "wait", "spawn", "join", "respond", "event", "continue", "token",
-                               "receive", "rate_limit", "rate_limit_settle"), "effect": effects,
+                               "receive", "rate_limit", "rate_limit_settle", "patch"), "effect": effects,
                   "input": JSON_VALUE, "duration_ms": integer(1, 604800000), "until_unix_ms": integer(),
                   "signal_name": ID, "timeout_ms": integer(0, 604800000), "child": ID, "detached": BOOL, "keys": array(ID, 1, 64),
                   "event_type": string(200, 1), "filter": {"type": "array", "maxItems": 8},

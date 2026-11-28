@@ -24557,7 +24557,8 @@
                       "token",
                       "receive",
                       "rate_limit",
-                      "rate_limit_settle"
+                      "rate_limit_settle",
+                      "patch"
                     ]
                   },
                   "effect": {

@@ -595,6 +595,66 @@ defmodule Loom.Server.RemoteJournalTest do
     eventually(fn -> match?({:ok, %{"status" => "completed"}}, Loom.Client.get(c.app, c.id)) end)
   end
 
+  test "a remote worker's patch marker is answered once and recorded", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+    patch = Map.merge(first, %{"key" => "patch:dedupe", "kind" => "patch"})
+
+    # A fresh step takes the patched code; asking again returns the recorded answer.
+    assert {:ok, %{"state" => "completed", "result" => true}} = W.journal_begin(c.worker, patch)
+    assert {:ok, %{"state" => "completed", "result" => true}} = W.journal_begin(c.worker, patch)
+
+    # A call recorded after it, then a second attempt that has not replayed it:
+    # a new marker there is false, since the step already went past that point.
+    call =
+      Map.merge(first, %{
+        "key" => "later",
+        "kind" => "call",
+        "effect" => "read_only",
+        "input" => 1
+      })
+
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, call)
+
+    commit = Map.merge(first, %{"key" => "later", "outcome" => "completed", "result" => 2})
+    assert {:ok, _} = W.journal_commit(c.worker, commit)
+
+    wait =
+      Map.merge(first, %{
+        "key" => "hold",
+        "kind" => "wait",
+        "signal_name" => "go",
+        "timeout_ms" => 60_000
+      })
+
+    assert {:ok, %{"state" => "yield"}} = W.journal_begin(c.worker, wait)
+    assert {:ok, _} = W.complete(c.worker, yielded(first, "hold"))
+
+    # The step waits once the yield is recorded; then the signal resumes it.
+    eventually(fn ->
+      {:ok, run} = Loom.Client.get(c.app, c.id)
+
+      match?(
+        {:ok, _},
+        Loom.Client.signal(c.app, c.id, %{
+          "command_id" => "go-#{run["revision"]}",
+          "expected_revision" => run["revision"],
+          "step_id" => "draft",
+          "signal_name" => "go",
+          "value" => nil
+        })
+      )
+    end)
+
+    second = claim(c, 2)
+    assert {:ok, _} = W.start(c.worker, second)
+    ids = %{"attempt_id" => second["attempt_id"], "claim_id" => second["claim_id"]}
+    assert {:ok, %{"result" => true}} = W.journal_begin(c.worker, Map.merge(patch, ids))
+
+    assert {:ok, %{"state" => "completed", "result" => false}} =
+             W.journal_begin(c.worker, Map.merge(%{patch | "key" => "patch:newer"}, ids))
+  end
+
   test "a remote worker starts a detached run that outlives the cancelled parent", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)

@@ -125,3 +125,30 @@ Continue-as-new is the natural upgrade point for a long-lived run: the successor
 a new run, so it pins to the build current at that moment.
 
 Embedded Elixir operations run in the Loom host itself and are not versioned.
+
+## Changing code while runs are in flight
+
+Pinning keeps old runs on old code. To ship a change to a journaled step that also
+applies to runs already in flight (with `auto_upgrade`, or in embedded Elixir
+operations, which are not versioned), branch on a patch marker:
+
+```python
+if ctx.patched("dedupe-results"):
+    results = ctx.step("dedupe", "read_only", lambda: dedupe(found))
+else:
+    results = found
+```
+
+`ctx.patched(change_id)` (`await ctx.patched(...)` in JavaScript, `c.Patched` in Go,
+`Loom.Journal.patched/2` in Elixir) is `true` the first time a step reaches it,
+unless an earlier attempt of that step already went past this point under code
+without the marker, that is, it recorded calls this attempt has not replayed. Then
+it is `false`, and the run keeps calling what it called before, so its journal stays
+consistent instead of diverging. An attempt that crashed before reaching the marker
+does not count: it went no further. The answer is recorded as the step's journal
+entry `patch:<change_id>`, so every later attempt takes the same branch. A rewind is
+a new run of the step and takes the new branch.
+
+Once no run that started on the old code remains, delete the old branch and keep
+the call, or remove both. Temporal's `patched`/`getVersion` decide the same way from
+workflow history; Loom decides per step, from its journal.

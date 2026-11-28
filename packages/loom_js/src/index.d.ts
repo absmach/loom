@@ -261,6 +261,8 @@ export class Context {
   ): Promise<{ received: boolean; event: { id: string; type: string; payload: Json } | null }>;
   /** With { detached: true }, a top-level run that outlives this one (not joinable). */
   spawn(key: string, name: string, input?: Json, options?: { detached?: boolean }): Promise<string>;
+  /** Whether this step runs code patched under changeId (false for runs that went past it on old code). */
+  patched(changeId: string): Promise<boolean>;
   join(key: string, spawnKeys: string[]): Promise<Record<string, { status: string; workflow_id: string; output: Json }>>;
 }
 

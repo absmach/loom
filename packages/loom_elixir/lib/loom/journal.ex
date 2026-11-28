@@ -55,6 +55,35 @@ defmodule Loom.Journal do
   end
 
   @doc """
+  Whether this step runs code patched under `change_id`, to change a journaled
+  step's code while runs of it are in flight:
+
+      if Loom.Journal.patched(options, "dedupe-search"),
+        do: dedupe_then_search(options),
+        else: search(options)
+
+  The first time a step reaches the marker it is `true`, unless an earlier
+  attempt of the step went past this point under code without the marker
+  (it recorded calls this attempt has not replayed): then it is `false`, so that
+  run keeps the old calls and its journal stays consistent. The answer is
+  recorded, so every later attempt of the step takes the same branch, and a
+  rewind takes the new one. Once no run on the old code remains, delete the old
+  branch and keep the call (or remove both).
+  """
+  def patched(options, change_id) when is_binary(change_id) do
+    case Map.get(options, :loom_journal) do
+      journal when is_function(journal, 1) ->
+        case journal.(%{action: :begin_entry, key: "patch:" <> change_id, kind: :patch}) do
+          {:ok, %{state: :completed, result: result}} -> result == true
+          error -> raise ArgumentError, "patch marker unavailable: #{inspect(error)}"
+        end
+
+      _ ->
+        raise ArgumentError, "patched/2 needs a journaled operation"
+    end
+  end
+
+  @doc """
   Create a waitpoint token for this step's signal `signal_name`, to hand to an
   external system or a person (for example as a link). Completing it
   (`Loom.complete_waitpoint/3`, or `POST /v1/waitpoints/:token` on a server)

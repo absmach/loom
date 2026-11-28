@@ -202,6 +202,8 @@ normalize(#{kind := 'receive', timeout_ms := T}) when is_integer(T), T >= 0, T =
     {ok, wait, read_only, #{<<"receive">> => true, <<"timeout_ms">> => T},
         #{signal_name => loom_inbox:signal_name(), timeout_ms => T, inbox => true}};
 %% Create a waitpoint token that delivers this step's signal `signal_name`.
+%% A code patch marker: whether this step runs the patched code (patched/3).
+normalize(#{kind := patch}) -> {ok, patch, read_only, #{<<"patch">> => true}, #{patch => true}};
 normalize(#{kind := token, signal_name := S}) when is_binary(S) ->
     case valid_key(S) of
         true -> {ok, token, read_only, #{<<"signal_name">> => S}, #{token => S}};
@@ -340,6 +342,7 @@ begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
                         #{continue := Input} -> continue_entry(Store, Envelope, E, Id, Base, Input);
                         #{token := Signal} ->
                             completed_entry(Store, Id, Base, #{<<"token">> => loom_waitpoint:create(Store, Envelope, Signal)});
+                        #{patch := true} -> completed_entry(Store, Id, Base, patched(Store, Envelope, Attempt));
                         #{keys := Keys} -> join_entry(Store, Envelope, Id, Base, Keys);
                         #{inbox := true, timeout_ms := Timeout} ->
                             case loom_inbox:begin_receive(Store, Envelope) of
@@ -450,6 +453,17 @@ cached_call(Store, Envelope, Id, Base, Cache, Digest) ->
             put(Store, Id, Base#{status => open, cache => #{namespace => Namespace, ttl_ms => maps:get(ttl_ms, Cache)}}),
             {ok, #{state => new}}
     end.
+
+%% A patch marker reached for the first time: the step runs the patched code
+%% unless an earlier attempt recorded entries this attempt has not replayed,
+%% that is, it already went past this point under code without the marker.
+%% Copies a rewind carried over (`rewound_from`) are not this step's history.
+%% The answer is recorded, so every later attempt takes the same branch.
+patched(Store, Envelope, Attempt) ->
+    not lists:any(fun(#journal_entry{data = D}) ->
+        maps:get(attempt_id, D, none) =/= Attempt andalso maps:get(last_reused_by, D, none) =/= Attempt
+            andalso not maps:is_key(rewound_from, D)
+    end, entries(Store, Envelope)).
 
 completed_entry(Store, Id, Base, Result) ->
     put(Store, Id, Base#{status => completed, result => Result, finished_at_unix_ms => loom_clock:now_ms()}),

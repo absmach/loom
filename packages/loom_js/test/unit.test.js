@@ -232,6 +232,14 @@ test("the client sends bulk selections, previews and result reads", async () => 
   assert.deepEqual(calls[1].body, { command_id: "c", reason: "r", operation: "pause", selection: { tag: "x" }, limit: 5 });
 });
 
+test("patched asks for a patch marker and returns its recorded answer", async () => {
+  const client = new FakeClient([{ state: "completed", result: true }, { state: "completed", result: false }]);
+  const ctx = new Context(client, IDENTITY, {});
+  assert.equal(await ctx.patched("dedupe"), true);
+  assert.equal(await ctx.patched("other"), false);
+  assert.deepEqual(client.calls[0][1], { ...IDENTITY, key: "patch:dedupe", kind: "patch" });
+});
+
 test("Yield is an Error so stack traces work, but isYield tells it apart", () => {
   const y = new Yield("k");
   assert.ok(y instanceof Error && isYield(y) && !isYield(new Error("x")));

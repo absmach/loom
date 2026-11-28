@@ -388,6 +388,14 @@ class Context:
             return False, None
         return True, reply.get("result")
 
+    def patched(self, change_id: str) -> bool:
+        """Whether this step runs code patched under ``change_id``, to change code
+        while runs are in flight. True the first time a step reaches it, unless an
+        earlier attempt already went past this point without the marker (then
+        False, so that run keeps its old calls). Recorded: later attempts take the
+        same branch."""
+        return self._begin({"key": f"patch:{change_id}", "kind": "patch"}).get("result") is True
+
     def create_waitpoint(self, key: str, signal_name: str) -> Dict[str, str]:
         """Create a waitpoint token for this step's signal ``signal_name``.
 

@@ -230,7 +230,8 @@ defmodule Loom.Server.Workers do
                 "token" => :token,
                 "receive" => :receive,
                 "rate_limit" => :rate_limit,
-                "rate_limit_settle" => :rate_limit_settle
+                "rate_limit_settle" => :rate_limit_settle,
+                "patch" => :patch
               },
               kind,
               :invalid
