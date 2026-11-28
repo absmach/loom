@@ -71,6 +71,9 @@ defmodule DashboardHost.Access do
         :approve,
         :reject,
         :cancel,
+        :pause,
+        :unpause,
+        :rewind,
         :reconcile,
         :cancel_effect,
         :resume,
@@ -84,7 +87,9 @@ defmodule DashboardHost.Access do
   @impl true
   def bulk_actions(_) do
     if Application.get_env(:dashboard_host, :allow_actions, true) and
-         Application.get_env(:dashboard_host, :allow_bulk, true), do: [:cancel, :retry], else: []
+         Application.get_env(:dashboard_host, :allow_bulk, true),
+       do: [:cancel, :retry, :pause, :unpause],
+       else: []
   end
 
   @impl true
@@ -154,7 +159,7 @@ defmodule DashboardHost.Access do
       not Application.get_env(:dashboard_host, :allow_actions, true) ->
         {:error, :forbidden}
 
-      action in [:bulk_cancel, :bulk_retry] and
+      action in [:bulk_cancel, :bulk_retry, :bulk_select] and
           not Application.get_env(:dashboard_host, :allow_bulk, true) ->
         {:error, :forbidden}
 
@@ -186,7 +191,11 @@ defmodule DashboardHost.Access do
         :set_capacity,
         :bulk_cancel,
         :bulk_retry,
+        :bulk_select,
         :cancel,
+        :pause,
+        :unpause,
+        :rewind,
         :reconcile,
         :cancel_effect,
         :resume,

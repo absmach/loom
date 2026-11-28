@@ -56,6 +56,7 @@ defmodule Loom.Dashboard.Live do
        pending_action: nil,
        action_notice: nil,
        bulk: Bulk.empty(),
+       search_bulk: Loom.Dashboard.SearchBulk.empty(),
        capacity: Capacity.empty(),
        outstanding: OutstandingCapacity.empty(),
        budget: Budget.empty(),
@@ -581,6 +582,9 @@ defmodule Loom.Dashboard.Live do
           :approve,
           :reject,
           :cancel,
+          :pause,
+          :unpause,
+          :rewind,
           :reconcile,
           :cancel_effect,
           :resume,
@@ -630,9 +634,11 @@ defmodule Loom.Dashboard.Live do
     with {:ok, access} <- Access.resolve(socket),
          :ok <- check(Actions.identity(access) == pending.binding, :forbidden),
          {:ok, run} <- Loom.get(access.instance, access.context, pending.command.workflow_id),
+         # Pause, unpause and rewind name no revision; the others the one reviewed.
          :ok <-
            check(
-             not is_nil(pending.prepared) or run.revision == pending.command.expected_revision,
+             not is_nil(pending.prepared) or
+               run.revision == Map.get(pending.command, :expected_revision, run.revision),
              :stale_revision
            ),
          selected <- Enum.find(run.steps, &(&1.id == pending.step_id)),
@@ -649,6 +655,7 @@ defmodule Loom.Dashboard.Live do
              access,
              pending,
              case params do
+               %{"action" => %{"input" => input}} when pending.action == :rewind -> input
                %{"action" => %{"reason" => reason}} -> reason
                _ -> nil
              end
@@ -657,9 +664,18 @@ defmodule Loom.Dashboard.Live do
       socket = assign(socket, pending_action: pending)
 
       case Actions.dispatch(access, pending.action, command) do
-        {:ok, _} ->
+        {:ok, reply} ->
           notice =
             case pending.action do
+              :pause ->
+                "Pause requested. No new attempt starts; a running step stops at its next call."
+
+              :unpause ->
+                "Unpaused. Stopped steps resume without repeating recorded calls."
+
+              :rewind ->
+                "Rewound as a new run: #{Map.get(reply, :workflow_id)}. The original is unchanged."
+
               :schedule_retry ->
                 "Retry scheduled. Authority, evidence and limits will be checked again when it is due."
 
@@ -751,6 +767,12 @@ defmodule Loom.Dashboard.Live do
            ] do
     if socket.assigns.live_action == :index and is_nil(socket.assigns.error),
       do: {:noreply, Bulk.event(event, params, socket)},
+      else: {:noreply, socket}
+  end
+
+  def handle_event("search_bulk_" <> _ = event, params, socket) do
+    if socket.assigns.live_action == :index and is_nil(socket.assigns.error),
+      do: {:noreply, Loom.Dashboard.SearchBulk.event(event, params, socket)},
       else: {:noreply, socket}
   end
 
@@ -910,6 +932,11 @@ defmodule Loom.Dashboard.Live do
             else:
               socket
               |> load_collection_control(access, :bulk, Bulk, "all", "batch")
+              |> then(fn s ->
+                if s.assigns.params["view"] == "all",
+                  do: Loom.Dashboard.SearchBulk.load(s, access),
+                  else: Loom.Dashboard.SearchBulk.reset(s)
+              end)
               |> load_collection_control(access, :capacity, Capacity, "execution", "capacity")
               |> load_collection_control(
                 access,
@@ -1408,6 +1435,7 @@ defmodule Loom.Dashboard.Live do
   defp clear(socket, error) do
     socket
     |> Bulk.reset()
+    |> Loom.Dashboard.SearchBulk.reset()
     |> Capacity.reset()
     |> OutstandingCapacity.reset()
     |> Budget.reset()
@@ -2014,6 +2042,7 @@ defmodule Loom.Dashboard.Live do
           <.runs
             :if={is_nil(@error) && @live_action == :index}
             bulk={@bulk}
+            search_bulk={@search_bulk}
             capacity={@capacity}
             outstanding={@outstanding}
             budget={@budget}

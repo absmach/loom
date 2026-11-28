@@ -254,7 +254,8 @@ The existing session resolver can implement two optional callbacks:
 @impl true
 def actions(%{context: context}, snapshot) do
   MyApp.WorkflowPolicy.allowed_actions(context, snapshot)
-  # A subset of [:approve, :reject, :cancel, :reconcile, :cancel_effect], based on current permissions.
+  # A subset of [:approve, :reject, :cancel, :pause, :unpause, :rewind, :reconcile,
+  # :cancel_effect], based on current permissions.
 end
 
 @impl true
@@ -634,6 +635,18 @@ the confirmation form never auto-submits through form recovery. Switching worksp
 stops the local worker but cannot undo commands already committed by the engine.
 See the [historical bulk contract](../../docs/archive/design/bulk-cancellation.md) for limits,
 recovery, authorization and retention semantics.
+
+## Act on every matching run
+
+Returning `:cancel`, `:pause` or `:unpause` from `bulk_actions/1` also offers
+**Cancel / Pause / Unpause all matching** on the Runs list. It previews what the
+list's current filters (creation range, text search, status) select: how many
+runs match, how many the operation applies to, and the first ones. After a
+required reason it sends one `Loom.bulk_select/3` batch of the newest 100. Implement
+`authorize_action(:bulk_select, access, command)` (the command has `operation`,
+`selection` and `reason`) to return `:ok`; native policy must grant `:bulk_select`,
+and each run's own command is authorized as usual. A batch that ran out of time
+shows **Continue the batch**, which resends the same command.
 
 ## Bulk retries
 

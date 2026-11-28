@@ -28,7 +28,13 @@ defmodule Loom.Dashboard.Actions do
 
     cond do
       run.status in [:running, :waiting_for_approval] ->
-        Enum.filter(legal, &(&1 in offered)) ++ usage
+        Enum.filter(legal ++ [:pause], &(&1 in offered)) ++ usage
+
+      run.status == :paused ->
+        Enum.filter([:unpause, :cancel], &(&1 in offered))
+
+      run.status in [:completed, :failed, :cancelled, :rejected] and is_map(selected) ->
+        Enum.filter([:rewind], &(&1 in offered)) ++ usage
 
       run.status == :suspended ->
         Enum.filter([:reconcile, :cancel_effect], &(&1 in offered and recoverable?(evidence, &1))) ++
@@ -60,6 +66,9 @@ defmodule Loom.Dashboard.Actions do
               :approve,
               :reject,
               :cancel,
+              :pause,
+              :unpause,
+              :rewind,
               :reconcile,
               :cancel_effect,
               :resume,
@@ -114,6 +123,19 @@ defmodule Loom.Dashboard.Actions do
         :cancel ->
           {:ok, Loom.Workflow.cancellation(run, id, "Operator cancellation")}
 
+        # No revision: an operator stopping an agent should not race its progress.
+        pausing when pausing in [:pause, :unpause] ->
+          {:ok, %{schema_version: 1, command_id: id, workflow_id: run.workflow_id, reason: ""}}
+
+        :rewind ->
+          {:ok,
+           %{
+             schema_version: 1,
+             command_id: id,
+             workflow_id: run.workflow_id,
+             step_id: selected.id
+           }}
+
         decision when decision in [:approve, :reject] ->
           with {:ok, command} <-
                  Loom.Workflow.decision(run, selected.id, id, decision, "pending-host-receipt") do
@@ -144,6 +166,9 @@ defmodule Loom.Dashboard.Actions do
         {action, :ok}
         when action in [
                :cancel,
+               :pause,
+               :unpause,
+               :rewind,
                :reconcile,
                :cancel_effect,
                :resume,
@@ -170,15 +195,41 @@ defmodule Loom.Dashboard.Actions do
 
   def prepare(_, _, %{prepared: command}, _), do: {:ok, command}
 
-  defp reason(%{action: :cancel, command: command}, reason) when is_binary(reason) do
+  defp reason(%{action: action, command: command}, reason)
+       when action in [:cancel, :pause, :unpause] and is_binary(reason) do
     reason = String.trim(reason)
 
     if String.valid?(reason) and byte_size(reason) in 1..4096,
       do: {:ok, %{command | reason: reason}},
-      else: {:error, %{code: :invalid_reason}}
+      else: {:error, %{code: missing_reason(action)}}
   end
 
-  defp reason(%{action: :cancel}, _), do: {:error, %{code: :invalid_reason}}
+  defp reason(%{action: action}, _) when action in [:cancel, :pause, :unpause],
+    do: {:error, %{code: missing_reason(action)}}
+
+  defp missing_reason(:cancel), do: :invalid_reason
+  defp missing_reason(_), do: :reason_required
+
+  # A rewind's form field is an optional corrected input for its step, as JSON.
+  defp reason(%{action: :rewind, command: command}, input) when is_binary(input) do
+    case String.trim(input) do
+      "" ->
+        {:ok, command}
+
+      text when byte_size(text) <= 65_536 ->
+        case Jason.decode(text) do
+          {:ok, value} ->
+            {:ok, Map.put(command, :step_inputs, [%{step_id: command.step_id, input: value}])}
+
+          _ ->
+            {:error, %{code: :invalid_step_input}}
+        end
+
+      _ ->
+        {:error, %{code: :invalid_step_input}}
+    end
+  end
+
   defp reason(%{command: command}, _), do: {:ok, command}
 
   defp recoverable?(%{status: :uncertain, reconciliation: check}, action) do
@@ -223,6 +274,15 @@ defmodule Loom.Dashboard.Actions do
 
   def dispatch(access, :cancel, command),
     do: Loom.cancel(access.instance, access.context, command)
+
+  def dispatch(access, :pause, command),
+    do: Loom.pause(access.instance, access.context, command)
+
+  def dispatch(access, :unpause, command),
+    do: Loom.unpause(access.instance, access.context, command)
+
+  def dispatch(access, :rewind, command),
+    do: Loom.rewind(access.instance, access.context, command)
 
   def dispatch(access, _, command), do: Loom.decide_gate(access.instance, access.context, command)
 
@@ -308,6 +368,18 @@ defmodule Loom.Dashboard.Actions do
     do: "This attempt has reached its recovery action limit."
 
   def error(:invalid_reason), do: "Enter a cancellation reason (1–4096 bytes)."
+  def error(:reason_required), do: "Enter a reason (1–4096 bytes)."
+
+  def error(:invalid_step_input),
+    do: "The corrected input must be valid JSON, or left empty to keep the recorded one."
+
+  def error(:run_paused), do: "This run is already paused."
+  def error(:run_not_paused), do: "This run is no longer paused."
+  def error(:run_not_finished), do: "Only a finished run can be rewound."
+
+  def error(:step_input_not_supported),
+    do: "This step takes no input to correct. Leave the input empty to rewind from it."
+
   def error(:forbidden), do: "You are not authorized to perform this action."
 
   def error(:unavailable),

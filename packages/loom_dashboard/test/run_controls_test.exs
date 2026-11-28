@@ -1,0 +1,141 @@
+defmodule Loom.Dashboard.RunControlsTest do
+  # Pause, unpause and rewind on the run page, the run's origin, and acting on
+  # every run a list search selects.
+  use ExUnit.Case, async: true
+  import Phoenix.LiveViewTest
+  alias Loom.Dashboard.{Actions, Components, SearchBulk}
+
+  defmodule Host do
+    def actions(_, _), do: [:cancel, :pause, :unpause, :rewind]
+    def authorize_action(_, _, _), do: :ok
+  end
+
+  defmodule CancelOnly do
+    def actions(_, _), do: [:cancel]
+    def authorize_action(_, _, _), do: :ok
+  end
+
+  test "pause is offered for running runs, unpause for paused ones, rewind for finished ones" do
+    Code.ensure_loaded!(Host)
+    Code.ensure_loaded!(CancelOnly)
+    step = %{id: "draft", status: :completed}
+
+    assert Actions.available(Host, %{}, %{status: :running}, step) == [:cancel, :pause]
+    assert Actions.available(Host, %{}, %{status: :paused}, step) == [:unpause, :cancel]
+    assert Actions.available(Host, %{}, %{status: :failed}, step) == [:rewind]
+    assert Actions.available(Host, %{}, %{status: :failed}, nil) == []
+    # Only what the host offers.
+    assert Actions.available(CancelOnly, %{}, %{status: :running}, step) == [:cancel]
+    assert Actions.available(CancelOnly, %{}, %{status: :paused}, step) == [:cancel]
+  end
+
+  test "a rewind takes an optional corrected input; pause needs a reason" do
+    Code.ensure_loaded!(Host)
+    run = %{workflow_id: "w1", name: "flow", revision: 3}
+    access = %{instance: :i, context: %{}}
+    {:ok, rewind} = Actions.begin(:rewind, run, %{id: "draft"}, access)
+    refute Map.has_key?(rewind.command, :expected_revision)
+
+    assert {:ok, %{step_id: "draft"} = plain} = Actions.prepare(Host, access, rewind, "")
+    refute Map.has_key?(plain, :step_inputs)
+
+    assert {:ok, %{step_inputs: [%{step_id: "draft", input: %{"q" => 1}}]}} =
+             Actions.prepare(Host, access, rewind, ~s({"q": 1}))
+
+    assert {:error, %{code: :invalid_step_input}} = Actions.prepare(Host, access, rewind, "{nope")
+
+    {:ok, pause} = Actions.begin(:pause, run, %{id: "draft"}, access)
+    assert {:error, %{code: :reason_required}} = Actions.prepare(Host, access, pause, " ")
+
+    assert {:ok, %{reason: "looping", workflow_id: "w1"}} =
+             Actions.prepare(Host, access, pause, "looping")
+  end
+
+  test "the confirmation asks for what each action needs" do
+    run = %{workflow_id: "w1", name: "flow", revision: 3, status: :failed}
+
+    for {action, field, absent} <- [
+          {:rewind, "action[input]", "Reviewed revision"},
+          {:pause, "action[reason]", "Reviewed revision"}
+        ] do
+      {:ok, pending} = Actions.begin(action, run, %{id: "draft"}, %{instance: :i, context: %{}})
+
+      html =
+        render_component(&Components.operator_actions/1,
+          run: run,
+          selected: %{id: "draft"},
+          actions: [],
+          pending: pending
+        )
+
+      assert html =~ ~s(name="#{field}")
+      refute html =~ absent
+      refute html =~ "This run changed"
+    end
+  end
+
+  test "the run says when it was paused, started detached or rewound with corrections" do
+    html =
+      render_component(&Components.run_origin/1,
+        run: %{
+          pause: %{actor_id: "ana", reason: "looping", paused_at_unix_ms: 0},
+          started_by: %{workflow_id: "wf-parent", step_id: "agent", key: "bg"},
+          rewound_from: %{workflow_id: "wf-old", step_id: "search", corrected_inputs: ["search"]}
+        },
+        base: "/loom",
+        params: %{}
+      )
+
+    assert html =~ "Paused" and html =~ "looping" and html =~ "ana"
+    assert html =~ "Started detached by" and html =~ "wf-parent"
+    assert html =~ "with corrected input for search"
+
+    quiet =
+      render_component(&Components.run_origin/1,
+        run: %{pause: :null, started_by: :null, rewound_from: :null},
+        base: "/loom",
+        params: %{}
+      )
+
+    refute quiet =~ "run-origin"
+  end
+
+  test "the list's filters become the bulk selection, and the preview says what a batch takes" do
+    assert {:ok, %{created_from_unix_ms: from, created_before_unix_ms: before} = only_range} =
+             SearchBulk.selection(%{"from" => "2026-11-01T00:00", "to" => "2026-11-02T00:00"})
+
+    assert before - from == 86_400_000 and map_size(only_range) == 2
+
+    assert {:ok, %{search: "agent", status: :paused}} =
+             SearchBulk.selection(%{
+               "from" => "2026-11-01T00:00",
+               "to" => "2026-11-02T00:00",
+               "q" => "agent",
+               "status" => "paused"
+             })
+
+    assert :error = SearchBulk.selection(%{"from" => "bad", "to" => "2026-11-02T00:00"})
+
+    state = %{
+      SearchBulk.empty()
+      | operations: [:cancel, :pause],
+        operation: :pause,
+        preview: %{
+          matched: 7,
+          eligible: 5,
+          selected: 5,
+          limit: 100,
+          sample: [%{name: "agent", workflow_id: "wf-1", status: :running}],
+          selection: %{}
+        }
+    }
+
+    html = render_component(&SearchBulk.panel/1, state: state)
+    assert html =~ "7 runs match" and html =~ "5 can be" and html =~ "paused"
+    assert html =~ "wf-1" and html =~ "Pause 5 runs"
+
+    buttons = render_component(&SearchBulk.panel/1, state: %{state | preview: nil})
+    assert buttons =~ "Cancel all matching" and buttons =~ "Pause all matching"
+    assert render_component(&SearchBulk.panel/1, state: SearchBulk.empty()) == ""
+  end
+end

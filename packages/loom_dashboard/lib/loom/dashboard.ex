@@ -15,6 +15,9 @@ defmodule Loom.Dashboard do
               :approve
               | :reject
               | :cancel
+              | :pause
+              | :unpause
+              | :rewind
               | :reconcile
               | :cancel_effect
               | :resume
@@ -29,8 +32,12 @@ defmodule Loom.Dashboard do
   The latter receives the entire frozen command and must authorize every target.
   Native bulk and per-run policies remain authoritative. All host
   callbacks must return promptly; dispatch itself runs outside the LiveView.
+
+  `:cancel`, `:pause` and `:unpause` here also offer acting on every run the
+  list's filters select (`Loom.bulk_select/3`), after a preview, authorized with
+  `authorize_action(:bulk_select, access, command)`.
   """
-  @callback bulk_actions(access :: map()) :: [:cancel | :retry]
+  @callback bulk_actions(access :: map()) :: [:cancel | :retry | :pause | :unpause]
 
   @doc """
   Opt into instance-wide local worker controls with `[:set_capacity]`.

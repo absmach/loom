@@ -91,6 +91,7 @@ defmodule Loom.Dashboard.Components do
   attr(:budget, :map, default: nil)
   attr(:capacity, :map, default: nil)
   attr(:bulk, :map, default: nil)
+  attr(:search_bulk, :map, default: nil)
   attr(:bulk_enabled, :boolean, default: false)
   attr(:bulk_selectable, :list, default: [])
   attr(:cohort_error, :atom, default: nil)
@@ -348,6 +349,7 @@ defmodule Loom.Dashboard.Components do
       </p>
       <section :if={@view == "all"} id="runs-all" class="loom-panel">
         <.bulk_panel :if={@bulk} bulk={@bulk} enabled={@bulk_enabled} batch={@params["batch"]} />
+        <Loom.Dashboard.SearchBulk.panel :if={@search_bulk} state={@search_bulk} />
         <div :if={!@cohort_error} class="loom-table-scroll">
           <table
             class="loom-table"
@@ -1364,6 +1366,7 @@ defmodule Loom.Dashboard.Components do
           </div><.badge status={@run.status} />
         </div>
         <Loom.Dashboard.Sessions.membership session={@run[:session]} base={@base} params={@params} />
+        <.run_origin run={@run} base={@base} params={@params} />
         <.operator_actions
           run={@run}
           selected={@selected}
@@ -2757,6 +2760,42 @@ defmodule Loom.Dashboard.Components do
   end
 
   attr(:run, :map, required: true)
+  attr(:base, :string, required: true)
+  attr(:params, :map, required: true)
+
+  # Where this run came from and whether an operator paused it.
+  def run_origin(assigns) do
+    assigns =
+      assign(assigns,
+        pause: present(assigns.run[:pause]),
+        started_by: present(assigns.run[:started_by]),
+        rewound_from: present(assigns.run[:rewound_from])
+      )
+
+    ~H"""
+    <div :if={@pause || @started_by || @rewound_from} class="loom-run-origin" id="run-origin">
+      <p :if={@pause} id="run-paused" class="loom-callout status-paused">
+        <strong>Paused</strong>
+        by {@pause.actor_id} at {timestamp(@pause.paused_at_unix_ms)}: {@pause.reason}
+      </p>
+      <p :if={@started_by} id="run-started-by">
+        Started detached by
+        <.link navigate={Live.run_path(@base, @started_by.workflow_id, %{})}>{@started_by.workflow_id}</.link>
+        (step {@started_by.step_id}, {@started_by.key}); it outlives that run.
+      </p>
+      <p :if={@rewound_from} id="run-rewound-from">
+        Rewound from
+        <.link navigate={Live.run_path(@base, @rewound_from.workflow_id, %{})}>{@rewound_from.workflow_id}</.link>
+        at step {@rewound_from.step_id}<span :if={Map.get(@rewound_from, :corrected_inputs, []) != []}>, with corrected input for {Enum.join(@rewound_from.corrected_inputs, ", ")}</span>.
+      </p>
+    </div>
+    """
+  end
+
+  defp present(value) when is_map(value), do: value
+  defp present(_), do: nil
+
+  attr(:run, :map, required: true)
   attr(:selected, :map, required: true)
   attr(:actions, :list, required: true)
   attr(:evidence, :any, default: nil)
@@ -2801,9 +2840,9 @@ defmodule Loom.Dashboard.Components do
         </p>
         <dl>
           <dt>Run</dt><dd>{@pending.run_name}</dd>
-          <dt :if={@pending.action not in [:cancel, :resume, :cancel_retry]}>Step</dt><dd :if={
-            @pending.action not in [:cancel, :resume, :cancel_retry]
-          }>
+          <dt :if={@pending.action not in [:cancel, :pause, :unpause, :resume, :cancel_retry]}>
+            Step
+          </dt><dd :if={@pending.action not in [:cancel, :pause, :unpause, :resume, :cancel_retry]}>
             {@pending.step_id}
           </dd>
           <dt :if={@pending.action == :resume}>Remaining steps</dt>
@@ -2816,7 +2855,10 @@ defmodule Loom.Dashboard.Components do
           <dd :if={@pending.action == :cancel_retry} class="loom-digest">
             {@pending.command.schedule_command_id}
           </dd>
-          <dt>Reviewed revision</dt><dd>{@pending.command.expected_revision}</dd>
+          <dt :if={Map.has_key?(@pending.command, :expected_revision)}>Reviewed revision</dt>
+          <dd :if={Map.has_key?(@pending.command, :expected_revision)}>
+            {@pending.command.expected_revision}
+          </dd>
           <dt :if={@pending.action in [:reconcile, :cancel_effect, :retry, :schedule_retry]}>
             Attempt
           </dt>
@@ -2836,7 +2878,10 @@ defmodule Loom.Dashboard.Components do
           </dd>
         </dl>
         <p
-          :if={@run.revision != @pending.command.expected_revision && is_nil(@pending.prepared)}
+          :if={
+            @run.revision != Map.get(@pending.command, :expected_revision, @run.revision) &&
+              is_nil(@pending.prepared)
+          }
           class="loom-action-notice"
         >
           This run changed since you selected the action. Go back and review its current state.
@@ -2846,9 +2891,11 @@ defmodule Loom.Dashboard.Components do
           phx-submit="confirm_action"
           aria-labelledby="action-confirmation-title"
         >
-          <label :if={@pending.action == :cancel} for="cancellation-reason">Cancellation reason</label>
+          <label :if={@pending.action in [:cancel, :pause, :unpause]} for="cancellation-reason">
+            {if @pending.action == :cancel, do: "Cancellation reason", else: "Reason"}
+          </label>
           <textarea
-            :if={@pending.action == :cancel}
+            :if={@pending.action in [:cancel, :pause, :unpause]}
             id="cancellation-reason"
             name="action[reason]"
             required
@@ -2856,6 +2903,18 @@ defmodule Loom.Dashboard.Components do
             rows="2"
             readonly={not is_nil(@pending.prepared)}
           >{if @pending.prepared, do: @pending.prepared.reason, else: ""}</textarea>
+          <label :if={@pending.action == :rewind} for="rewind-input">
+            Corrected input for this step (JSON, optional)
+          </label>
+          <textarea
+            :if={@pending.action == :rewind}
+            id="rewind-input"
+            name="action[input]"
+            maxlength="65536"
+            rows="4"
+            placeholder="Leave empty to rerun with the recorded input"
+            readonly={not is_nil(@pending.prepared)}
+          >{rewind_input(@pending.prepared)}</textarea>
           <div class="loom-action-buttons">
             <button type="button" class="loom-button" phx-click="dismiss_action">Go back</button>
             <button
@@ -2863,7 +2922,8 @@ defmodule Loom.Dashboard.Components do
               class={"loom-button loom-action-#{@pending.action}"}
               phx-disable-with="Submitting…"
               disabled={
-                @run.revision != @pending.command.expected_revision && is_nil(@pending.prepared)
+                @run.revision != Map.get(@pending.command, :expected_revision, @run.revision) &&
+                  is_nil(@pending.prepared)
               }
             >
               {if @pending.prepared,
@@ -2921,6 +2981,18 @@ defmodule Loom.Dashboard.Components do
     do:
       "Ask the host to inspect this exact attempt. This records evidence without restarting work."
 
+  defp action_explanation(:pause),
+    do:
+      "Pause this run: no new attempt starts, and a running journaled step stops at its next call without making it. Nothing it recorded is lost; unpause to go on."
+
+  defp action_explanation(:unpause),
+    do:
+      "Let this run go on. Each stopped step resumes on a new attempt that reuses its recorded calls, and held steps start."
+
+  defp action_explanation(:rewind),
+    do:
+      "Run this finished run again as a new run, from this step: it and every step after it run again, the others keep their results. Give a corrected input for the step if the original was wrong. The original run is unchanged."
+
   defp action_explanation(:cancel),
     do: "Stop admitting new work for this run. An active external effect may remain uncertain."
 
@@ -2939,6 +3011,13 @@ defmodule Loom.Dashboard.Components do
   defp action_label(:approve), do: "Approve step"
   defp action_label(:reject), do: "Reject step"
   defp action_label(:cancel), do: "Cancel run"
+  defp action_label(:pause), do: "Pause run"
+  defp action_label(:unpause), do: "Unpause run"
+  defp action_label(:rewind), do: "Rewind from this step"
+  defp action_word(:pause), do: "pause"
+  defp action_word(:unpause), do: "unpause"
+  defp action_word(:rewind), do: "rewind"
+
   defp action_word(:schedule_retry), do: "retry schedule"
   defp action_word(:cancel_retry), do: "schedule cancellation"
   defp action_word(:retry), do: "retry"
@@ -2948,6 +3027,9 @@ defmodule Loom.Dashboard.Components do
   defp action_word(:approve), do: "approval"
   defp action_word(:reject), do: "rejection"
   defp action_word(:cancel), do: "cancellation"
+
+  defp rewind_input(%{step_inputs: [%{input: input}]}), do: Jason.encode!(input)
+  defp rewind_input(_), do: ""
 
   def statuses,
     do: [
