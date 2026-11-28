@@ -1,0 +1,541 @@
+defmodule LoomCrashRecoveryTest do
+  # Each feature, with its instance restarted at the moment it is most exposed:
+  # nothing is lost, nothing runs twice, and the run finishes. Needs durable
+  # storage (PostgreSQL); time is real, so durations are short.
+  use ExUnit.Case, async: false
+  @moduletag :postgres
+
+  defmodule Policy do
+    @behaviour Loom.Authorization
+    def authorize(_, _, _, _), do: :allow
+  end
+
+  # Counts each run of a named step in the test's table, then completes, or
+  # fails for good when the run input names it in "fail".
+  defmodule Work do
+    @behaviour Loom.Operation
+    def execute(envelope, %{counts: counts}) do
+      # An undo step's input is the undo record; its own input names it.
+      step = envelope.input["step"]
+      name = step["name"] || get_in(step, ["input", "name"])
+      :ets.update_counter(counts, name, 1, {name, 0})
+
+      if is_binary(name) and envelope.input["workflow"]["fail"] == name do
+        Loom.Operation.result(envelope, :failed, %{"reason" => "declined"},
+          retryable: false,
+          receipt_ref: "r"
+        )
+      else
+        Loom.Operation.result(envelope, :completed, %{"done" => name}, receipt_ref: "r")
+      end
+    end
+  end
+
+  # Returns the items a fan-out step maps over.
+  defmodule Source do
+    @behaviour Loom.Operation
+    def execute(envelope, _),
+      do: Loom.Operation.result(envelope, :completed, %{"docs" => ["a", "b", "c"]})
+  end
+
+  # One turn of a session that continues as new until turn 3. The first
+  # attempt of turn 2 hangs after its journaled reply, so a restart finds it
+  # running.
+  defmodule Session do
+    @behaviour Loom.Operation
+    def execute(envelope, %{counts: counts} = options) do
+      turn = envelope.input["workflow"]["turn"]
+
+      {:ok, _} =
+        Loom.Journal.step(options, "reply/#{turn}", :read_only, fn ->
+          :ets.update_counter(counts, "reply/#{turn}", 1, {"reply/#{turn}", 0})
+          {:ok, %{"turn" => turn}}
+        end)
+
+      if turn == 2 and envelope.generation == 1, do: Process.sleep(:infinity)
+
+      if turn < 3,
+        do: Loom.Journal.continue_as_new(options, %{"turn" => turn + 1}),
+        else: Loom.Operation.result(envelope, :completed, %{"final" => turn})
+    end
+  end
+
+  # Creates a waitpoint token and waits for it.
+  defmodule Approval do
+    @behaviour Loom.Operation
+    def execute(envelope, %{owner: owner} = options) do
+      {:ok, token} = Loom.Journal.create_waitpoint(options, "link", "approved")
+      send(owner, {:token, token, envelope.generation})
+
+      case Loom.Journal.wait(options, "approval", "approved", 60_000) do
+        {:ok, value} -> Loom.Operation.result(envelope, :completed, %{"decision" => value})
+        :timeout -> Loom.Operation.result(envelope, :completed, %{"decision" => "timeout"})
+      end
+    end
+  end
+
+  # A chat session: receives messages until "bye".
+  defmodule Chat do
+    @behaviour Loom.Operation
+    def execute(envelope, options), do: loop(envelope, options, 1, [])
+
+    defp loop(envelope, options, n, heard) do
+      case Loom.Journal.receive_message(options, "m#{n}", 60_000) do
+        {:ok, %{"value" => "bye"}} ->
+          Loom.Operation.result(envelope, :completed, %{"heard" => Enum.reverse(heard)})
+
+        {:ok, %{"value" => value}} ->
+          loop(envelope, options, n + 1, [value | heard])
+      end
+    end
+  end
+
+  # Hangs on every attempt; only a step timeout ends it.
+  defmodule Stuck do
+    @behaviour Loom.Operation
+    def execute(_envelope, %{counts: counts}) do
+      :ets.update_counter(counts, "stuck", 1, {"stuck", 0})
+      Process.sleep(:infinity)
+    end
+  end
+
+  @context %{
+    schema_version: 1,
+    scope: %{application: "sdk", tenant: "t", resource: "crash"},
+    actor: %{id: "user", authority_ref: "grant"}
+  }
+
+  @limits %{
+    max_steps: 16,
+    max_attempts: 3,
+    max_duration_ms: 600_000,
+    max_output_bytes: 4096,
+    max_cost_microunits: 0
+  }
+
+  setup do
+    counts = :ets.new(:counts, [:public, :set])
+    options = %{counts: counts, owner: self()}
+    work = %{module: Work, options: options, effect: :idempotent_mutation}
+
+    spec = [
+      id: Loom.PostgresTestStorage.id(),
+      storage: Loom.PostgresTestStorage.storage(),
+      authorization: %{module: Policy, options: %{}},
+      circuit_breakers: %{"dep" => %{failure_threshold: 2, open_ms: 600_000}},
+      rate_limits: %{"api" => %{limit: 1, period_ms: 600_000}},
+      services: %{
+        "billing.slow" => %{
+          scope: %{application: "billing", resource: "payments", tenant: :caller},
+          actor: %{id: "svc-billing", authority_ref: "billing"},
+          definition:
+            new("crash-callee") |> Loom.Workflow.sleep("nap", 1_500) |> work("charge", ["nap"])
+        }
+      },
+      operations: %{
+        {"work", "1"} => work,
+        {"undo", "1"} => work,
+        {"source", "1"} => %{module: Source, options: %{}, effect: :read_only},
+        {"session", "1"} => %{
+          module: Session,
+          options: options,
+          effect: :read_only,
+          journaled: true
+        },
+        {"approval", "1"} => %{
+          module: Approval,
+          options: options,
+          effect: :read_only,
+          journaled: true
+        },
+        {"chat", "1"} => %{module: Chat, options: %{}, effect: :read_only, journaled: true},
+        {"stuck", "1"} => %{module: Stuck, options: options, effect: :read_only, journaled: true}
+      }
+    ]
+
+    %{spec: spec, counts: counts, i: start(spec)}
+  end
+
+  defp start(spec), do: start_supervised!(Supervisor.child_spec({Loom, spec}, id: :loom))
+
+  defp restart(spec) do
+    :ok = stop_supervised(:loom)
+    start(spec)
+  end
+
+  defp new(name),
+    do: Loom.Workflow.new(name, definition_version: "1", policy_version: "1", limits: @limits)
+
+  defp work(d, id, deps \\ [], opts \\ []),
+    do:
+      Loom.Workflow.operation(
+        d,
+        id,
+        "work",
+        "1",
+        [input: %{"name" => id}, dependencies: deps] ++ opts
+      )
+
+  defp submit(i, definition, id, input \\ %{}) do
+    {:ok, %{workflow_id: run}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(definition, id, id, input))
+
+    run
+  end
+
+  defp count(c, name) do
+    case :ets.lookup(c.counts, name) do
+      [{_, n}] -> n
+      [] -> 0
+    end
+  end
+
+  defp await(i, run, status),
+    do: Loom.Testing.await_status(i, @context, run, status, timeout: 20_000)
+
+  # Polls until `fun` returns a truthy value.
+  defp eventually(fun, tries \\ 400) do
+    Enum.find_value(1..tries, fn _ -> fun.() || (Process.sleep(25) && nil) end) ||
+      flunk("condition never held")
+  end
+
+  defp step_status(i, run, id) do
+    case Loom.get(i, @context, run) do
+      {:ok, s} -> Enum.find_value(s.steps, &(&1.id == id && &1.status))
+      _ -> nil
+    end
+  end
+
+  defp list(i, search) do
+    {:ok, %{workflows: rows}} = Loom.list(i, @context, search: search)
+    rows
+  end
+
+  test "a sleeping run wakes after a restart and finishes once", c do
+    d =
+      new("sleeper")
+      |> work("a")
+      |> Loom.Workflow.sleep("pause", 1_500, dependencies: ["a"])
+      |> work("b", ["pause"])
+
+    run = submit(c.i, d, "sleep")
+    eventually(fn -> step_status(c.i, run, "pause") == :sleeping end)
+
+    i = restart(c.spec)
+    {:ok, _} = await(i, run, :completed)
+    assert {count(c, "a"), count(c, "b")} == {1, 1}
+  end
+
+  test "a run waiting for a signal takes it after a restart", c do
+    d =
+      new("waiter")
+      |> work("a")
+      |> Loom.Workflow.wait("review", "go", 60_000, ["a"])
+      |> work("b", ["review"])
+
+    run = submit(c.i, d, "wait")
+    eventually(fn -> step_status(c.i, run, "review") == :waiting_signal end)
+
+    i = restart(c.spec)
+
+    # Recovery saves the run once more after the restart; a signal sent with an
+    # older revision is refused with stale_revision and sent again, as a client would.
+    eventually(fn ->
+      {:ok, waiting} = Loom.get(i, @context, run)
+
+      case Loom.signal(i, @context, %{
+             schema_version: 1,
+             command_id: "go",
+             workflow_id: run,
+             expected_revision: waiting.revision,
+             step_id: "review",
+             signal_name: "go",
+             value: %{"ok" => true}
+           }) do
+        {:ok, _} -> true
+        {:error, %{code: :stale_revision}} -> false
+      end
+    end)
+
+    {:ok, _} = await(i, run, :completed)
+    assert {count(c, "a"), count(c, "b")} == {1, 1}
+  end
+
+  test "a parent waiting on a child finishes after a restart, each step once", c do
+    child = new("crash-child") |> Loom.Workflow.sleep("nap", 1_500) |> work("k", ["nap"])
+
+    d =
+      new("crash-parent")
+      |> work("a")
+      |> Loom.Workflow.child("c", child, %{}, ["a"])
+      |> work("b", ["c"])
+
+    run = submit(c.i, d, "child")
+    eventually(fn -> match?([_], list(c.i, "crash-child")) end)
+
+    i = restart(c.spec)
+    {:ok, _} = await(i, run, :completed)
+    assert {count(c, "a"), count(c, "k"), count(c, "b")} == {1, 1, 1}
+    assert length(list(i, "crash-child")) == 1
+  end
+
+  test "a fan-out finishes after a restart with each item run once", c do
+    item = new("crash-item") |> Loom.Workflow.sleep("nap", 1_500) |> work("item", ["nap"])
+
+    d =
+      new("crash-fan")
+      |> Loom.Workflow.operation("source", "source", "1")
+      |> Loom.Workflow.map("fan", item, {"source", ["docs"]}, max_items: 4)
+
+    run = submit(c.i, d, "fan")
+    eventually(fn -> length(list(c.i, "crash-item")) == 3 end)
+
+    i = restart(c.spec)
+    {:ok, _} = await(i, run, :completed)
+    assert count(c, "item") == 3
+    assert length(list(i, "crash-item")) == 3
+  end
+
+  test "a run that failed just before a restart is compensated exactly once", c do
+    undo = %{operation: "undo", operation_version: "1", input: %{"name" => "undo"}}
+    d = new("crash-order") |> work("reserve", [], compensate: undo) |> work("ship", ["reserve"])
+    run = submit(c.i, d, "saga", %{"fail" => "ship"})
+    {:ok, _} = await(c.i, run, :failed)
+
+    # The compensation run starts when its notification is delivered: maybe
+    # before this restart, maybe after.
+    i = restart(c.spec)
+    {:ok, failed} = Loom.get(i, @context, run)
+    %{workflow_id: undo_run} = failed.compensation
+    eventually(fn -> match?({:ok, _}, Loom.get(i, @context, undo_run)) end)
+    {:ok, _} = await(i, undo_run, :completed)
+
+    Process.sleep(500)
+    assert count(c, "undo") == 1
+    assert length(list(i, "crash-order.compensation")) == 1
+  end
+
+  test "a run continuing as new finishes the chain once after a restart mid-turn", c do
+    d = new("crash-session") |> Loom.Workflow.operation("turn", "session", "1")
+    first = submit(c.i, d, "session", %{"turn" => 1})
+    # Restart once turn 2's call is recorded (a call whose result was not yet
+    # recorded is, correctly, made again by the replacement attempt).
+    eventually(fn ->
+      Enum.any?(list(c.i, "crash-session"), fn row ->
+        case Loom.journal(c.i, @context, row.workflow_id, "turn") do
+          {:ok, %{entries: entries}} ->
+            Enum.any?(entries, &(&1.key == "reply/2" and &1.status == :completed))
+
+          _ ->
+            false
+        end
+      end)
+    end)
+
+    i = restart(c.spec)
+
+    eventually(fn ->
+      Enum.any?(
+        list(i, "crash-session"),
+        &(&1.status == :completed and &1.continued_from != :null and
+            match?(
+              {:ok, %{steps: [%{output: %{"final" => 3}}]}},
+              Loom.get(i, @context, &1.workflow_id)
+            ))
+      )
+    end)
+
+    assert length(list(i, "crash-session")) == 3
+    assert {count(c, "reply/1"), count(c, "reply/2"), count(c, "reply/3")} == {1, 1, 1}
+    {:ok, done} = Loom.get(i, @context, first)
+    assert done.status == :completed
+  end
+
+  test "an interval schedule keeps firing after a restart without repeating a slot", c do
+    d = new("crash-tick") |> work("tick")
+
+    command =
+      Loom.Schedule.create(d, "tick", "create-tick", %{},
+        interval_ms: 1_000,
+        start_at_unix_ms: System.system_time(:millisecond) + 300,
+        misfire: :coalesce,
+        misfire_grace_ms: 500,
+        enabled: true,
+        reason: "crash test"
+      )
+
+    {:ok, _} = Loom.create_schedule(c.i, @context, command)
+
+    history = fn i ->
+      {:ok, %{occurrences: o}} = Loom.schedule_history(i, @context, "tick")
+      o
+    end
+
+    eventually(fn -> length(history.(c.i)) >= 2 end)
+
+    i = restart(c.spec)
+    before = length(history.(i))
+    eventually(fn -> length(history.(i)) >= before + 2 end)
+
+    {:ok, _} =
+      Loom.set_schedule(
+        i,
+        @context,
+        Loom.Schedule.change(elem(Loom.schedule(i, @context, "tick"), 1), "stop", false, "done")
+      )
+
+    occurrences = history.(i)
+    slots = Enum.map(occurrences, & &1.scheduled_for_unix_ms)
+    assert slots == Enum.uniq(slots)
+    accepted = for %{status: :accepted, workflow_id: id} <- occurrences, do: id
+    assert accepted == Enum.uniq(accepted)
+    for id <- accepted, do: assert({:ok, _} = await(i, id, :completed))
+    assert count(c, "tick") == length(accepted)
+  end
+
+  test "an opened circuit breaker stays open across a restart", c do
+    {:ok, _} =
+      Loom.set_circuit_breaker(c.i, @context, %{
+        command_id: "open-dep",
+        circuit_breaker: "dep",
+        state: :open,
+        reason: "provider incident"
+      })
+
+    i = restart(c.spec)
+    {:ok, %{circuit_breakers: breakers}} = Loom.circuit_breakers(i, @context)
+    assert %{state: :open} = Enum.find(breakers, &(&1.name == "dep"))
+  end
+
+  test "a waitpoint token completes its step after a restart", c do
+    d = new("crash-approval") |> Loom.Workflow.operation("approve", "approval", "1")
+    run = submit(c.i, d, "approval")
+    assert_receive {:token, "wp_" <> _ = token, 1}, 5_000
+    eventually(fn -> step_status(c.i, run, "approve") == :waiting_signal end)
+
+    i = restart(c.spec)
+    eventually(fn -> match?({:ok, _}, Loom.complete_waitpoint(i, token, %{"by" => "alice"})) end)
+    {:ok, done} = await(i, run, :completed)
+    assert hd(done.steps).output == %{"decision" => %{"by" => "alice"}}
+    assert {:error, _} = Loom.complete_waitpoint(i, token, %{"by" => "mallory"})
+  end
+
+  test "a chat agent keeps its inbox and history across a restart", c do
+    d = new("crash-chat") |> Loom.Workflow.operation("agent", "chat", "1")
+    run = submit(c.i, d, "chat")
+
+    send = fn i, id, value ->
+      Loom.send_message(i, @context, %{workflow_id: run, message_id: id, value: value})
+    end
+
+    {:ok, _} = send.(c.i, "1", "hello")
+    eventually(fn -> step_status(c.i, run, "agent") == :waiting_signal end)
+
+    i = restart(c.spec)
+    # Sent while the instance restarts, and repeated: kept once, in order.
+    eventually(fn -> match?({:ok, _}, send.(i, "2", "again")) end)
+    {:ok, _} = send.(i, "2", "again")
+    {:ok, _} = send.(i, "3", "bye")
+    {:ok, done} = await(i, run, :completed)
+    assert hd(done.steps).output == %{"heard" => ["hello", "again"]}
+  end
+
+  test "an event trigger survives a restart and starts one run per event", c do
+    d = new("crash-triggered") |> work("echo")
+
+    {:ok, _} =
+      Loom.create_event_trigger(
+        c.i,
+        @context,
+        Loom.EventTrigger.create(d, "on-order", "create-on-order", "order.paid", reason: "test")
+      )
+
+    i = restart(c.spec)
+
+    publish = fn ->
+      Loom.publish_event(i, @context, %{event_id: "e1", type: "order.paid", payload: %{}})
+    end
+
+    {:ok, first} = publish.()
+    {:ok, again} = publish.()
+    assert first == again
+    eventually(fn -> count(c, "echo") == 1 end)
+    Process.sleep(300)
+    assert count(c, "echo") == 1
+    assert length(list(i, "crash-triggered")) == 1
+  end
+
+  test "a rate limiter's used units survive a restart", c do
+    d = new("crash-limited") |> work("call", [], rate_limits: [%{limiter: "api"}])
+    first = submit(c.i, d, "limited-1")
+    {:ok, _} = await(c.i, first, :completed)
+
+    i = restart(c.spec)
+    second = submit(i, d, "limited-2")
+    Process.sleep(1_000)
+    {:ok, waiting} = Loom.get(i, @context, second)
+    assert %{status: :ready, rate_limited: %{limiters: ["api"]}} = hd(waiting.steps)
+    assert count(c, "call") == 1
+  end
+
+  test "a step timeout still ends a hung step after a restart", c do
+    d = new("crash-stuck") |> Loom.Workflow.operation("step", "stuck", "1", timeout_ms: 1_500)
+    run = submit(c.i, d, "stuck")
+    eventually(fn -> count(c, "stuck") == 1 end)
+
+    i = restart(c.spec)
+    # The replacement hangs too; its timeout must still fire and settle the step.
+    eventually(fn -> step_status(i, run, "step") in [:failed, :uncertain] end, 800)
+    {:ok, snapshot} = Loom.get(i, @context, run)
+    assert snapshot.status in [:failed, :suspended]
+    assert count(c, "stuck") <= @limits.max_attempts
+  end
+
+  test "a run held by a paused definition stays held across a restart", c do
+    d = new("crash-paused") |> work("held")
+    {:ok, current} = Loom.definition_pause(c.i, @context, "crash-paused")
+
+    {:ok, _} =
+      Loom.set_definition_pause(c.i, @context, %{
+        command_id: "pause",
+        name: "crash-paused",
+        expected_revision: current.revision,
+        paused: true,
+        reason: "maintenance"
+      })
+
+    run = submit(c.i, d, "paused")
+    i = restart(c.spec)
+    Process.sleep(500)
+    assert count(c, "held") == 0
+    {:ok, paused} = Loom.definition_pause(i, @context, "crash-paused")
+    assert paused.paused
+
+    {:ok, _} =
+      Loom.set_definition_pause(i, @context, %{
+        command_id: "resume",
+        name: "crash-paused",
+        expected_revision: paused.revision,
+        paused: false,
+        reason: "done"
+      })
+
+    {:ok, _} = await(i, run, :completed)
+    assert count(c, "held") == 1
+  end
+
+  test "a service call in flight finishes after a restart, the callee once", c do
+    d =
+      new("crash-caller")
+      |> work("quote")
+      |> Loom.Workflow.service("pay", "billing.slow", dependencies: ["quote"])
+
+    run = submit(c.i, d, "caller")
+    eventually(fn -> step_status(c.i, run, "pay") not in [nil, :waiting_dependencies, :ready] end)
+
+    i = restart(c.spec)
+    {:ok, done} = await(i, run, :completed)
+    assert {count(c, "quote"), count(c, "charge")} == {1, 1}
+    assert %{"service_workflow_id" => _} = Enum.find(done.steps, &(&1.id == "pay")).output
+  end
+end
