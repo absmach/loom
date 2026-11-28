@@ -173,4 +173,28 @@ defmodule Loom.Server.DevServerTest do
     assert ops[{"a", "1"}].effect == :billable and ops[{"g", "1"}].effect == :idempotent_mutation
     assert Enum.all?(Map.values(ops), &(&1.dispatch == :remote and &1.journaled))
   end
+
+  test "an operation can be a built-in HTTP destination" do
+    workflows = %{
+      {"w", "1"} => %{steps: [%{kind: :operation, operation: "h", operation_version: "1"}]}
+    }
+
+    http = %{
+      "base_url" => "https://api.example.com/v2",
+      "allow" => [["POST", "/charges"], ["GET", "/charges/*"]],
+      "headers" => %{"Authorization" => %{"env" => "DEV_TOKEN", "prefix" => "Bearer "}},
+      "idempotency_header" => "Idempotency-Key",
+      "timeout_ms" => 3000
+    }
+
+    %{{"h", "1"} => op} = Loom.Server.Dev.operations(workflows, %{"h@1" => %{"http" => http}})
+    assert op.module == Loom.HTTP and op.effect == :idempotent_mutation
+    refute Map.has_key?(op, :dispatch)
+    assert op.options.headers == %{"authorization" => {:env, "DEV_TOKEN", "Bearer "}}
+    assert op.options.base.prefix == "/v2" and op.options.timeout_ms == 3000
+
+    assert_raise ArgumentError, fn ->
+      Loom.Server.Dev.operations(workflows, %{"h@1" => %{"http" => Map.put(http, "colour", 1)}})
+    end
+  end
 end

@@ -206,6 +206,28 @@ defmodule Loom.Workflow do
     Map.update!(workflow, :steps, &(&1 ++ [step]))
   end
 
+  @request_keys [:method, :path, :params, :query, :headers, :body, :form, :accept, :from]
+
+  @doc """
+  Adds a step that makes one HTTP request to a destination the host registered
+  with `Loom.HTTP.operation/1` (under `destination`, version `version:`, default
+  `"1"`). Request options become the step's input: `method`, `path`, `params`,
+  `query`, `headers`, `body` or `form`, `accept` and `from` (see `Loom.HTTP`).
+  The other options are the operation step's own: `dependencies`, `retry`,
+  `run_if`, `timeout_ms`, `compensate`, ...
+
+      Loom.Workflow.http(d, "fetch", "http.billing",
+        method: "GET", path: "/v1/charges/{id}",
+        from: %{"params.id" => ["dependencies", "charge", "body", "id"]},
+        dependencies: ["charge"], retry: %{max_attempts: 3, initial_delay_ms: 500})
+  """
+  def http(workflow, id, destination, options) do
+    {version, options} = Keyword.pop(options, :version, "1")
+    {request, step} = Keyword.split(options, @request_keys)
+    input = Map.new(request, fn {k, v} -> {Atom.to_string(k), v} end)
+    operation(workflow, id, destination, version, Keyword.put(step, :input, input))
+  end
+
   @doc """
   Adds a step that runs a workflow another team exposes as a service (the
   instance's `services:` option), in that service's scope and under its authority.

@@ -698,6 +698,72 @@ own scope can. Submission rejects a step naming a service the instance does not
 expose (`unknown_service`); the host's denial fails the step
 (`service_forbidden`).
 
+## HTTP requests
+
+A step can make one HTTP request to a destination the host allows, without a
+worker: `Loom.HTTP` is a built-in operation. The host registers each destination
+with its base URL, the methods and paths it may call, and its credentials; a
+definition, or an agent writing one, names the destination and the request, and
+can reach nothing else.
+
+```elixir
+{Loom, operations: %{
+  {"http.billing", "1"} => Loom.HTTP.operation(
+    base_url: "https://billing.example.com",
+    allow: [{"POST", "/v1/charges"}, {"GET", "/v1/charges/*"}],
+    headers: %{"authorization" => {:env, "BILLING_TOKEN", "Bearer "}},
+    idempotency_header: "Idempotency-Key")}, ...}
+
+order
+|> Loom.Workflow.http("charge", "http.billing",
+  method: "POST", path: "/v1/charges", body: %{"currency" => "EUR"},
+  from: %{"body.amount" => ["dependencies", "quote", "amount"]},
+  dependencies: ["quote"], retry: %{max_attempts: 5, initial_delay_ms: 1000})
+```
+
+In a JSON definition the step is an operation step whose `input` is the request:
+`{"kind": "operation", "operation": "http.billing", "operation_version": "1",
+"input": {"method": "POST", "path": "/v1/charges", "body": {...}}}`. The
+development server registers destinations from `operations.json`
+(`{"http.billing@1": {"http": {"base_url": ..., "allow": [["POST", "/v1/charges"]], ...}}}`).
+
+- **Request:** `method`, `path` with `{name}` placeholders filled from `params`
+  (each value is one encoded segment), `query`, `headers`, and a JSON `body` or a
+  form-encoded `form`. `from` copies values from the step's input (the run input,
+  dependency outputs) into `body.k`, `form.k`, `query.k`, `params.k` or
+  `headers.k`.
+- **Allowlist:** a request whose method and path match no `allow` entry, a path
+  with `..` or a query in it, or a header the host sets (credentials, the
+  idempotency header, `host`) is refused without being sent. Redirects are not
+  followed. `*` in an allowed path matches one segment, a final `**` the rest.
+  Plain `http` needs a loopback host or `allow_http: true`; `https` verifies the
+  certificate and host name (`ssl:` adds options such as a private CA).
+- **Secrets:** host headers are read when the request is sent (a value, `{:env,
+  var}`, `{:env, var, prefix}` or a function) and never stored in the run, its
+  events or attempts. An unset variable fails the step (`secret_unavailable`)
+  without sending.
+- **Idempotency:** with `idempotency_header`, every request but `GET` and `HEAD`
+  carries the step's key, the same on every attempt of that step of that run
+  (`Loom.HTTP.idempotency_key/1`), so a provider that deduplicates by it performs a
+  retried request once. A rewind or replay is another run with another key.
+- **Outcome:** 2xx (or a status in `accept`, such as `[404]`) completes the step
+  with `{"status", "headers", "body"}`: a JSON body decoded, text as is, anything
+  else as `body_base64`; only the host's `response_headers` are kept. Other
+  statuses fail it with the same output. 408, 425, 429, 5xx and connections that
+  failed before sending are retryable by the step's `retry` policy, after any
+  `Retry-After` seconds; other failures are final. Each attempt sends exactly one
+  request.
+- **Lost responses:** a timeout, closed connection or malformed response after
+  sending is retried when the destination is `read_only` or deduplicates
+  (`idempotent_mutation`, the default with an idempotency header). Otherwise
+  (`uncertain_mutation`, the default for a destination that may change things
+  without a key) it, a 500, 502 or 504, and a response over `max_response_bytes`
+  (default 64 KiB) make the outcome uncertain: the run is suspended for a
+  person to settle instead of sending the request twice.
+- The entry is an ordinary operation registration, so `rate_limit:`,
+  `circuit_breaker:` and the other registry options can be merged into it, and
+  step `timeout_ms`, `run_if`, caching and `compensate` apply.
+
 ## Fan-out over a list
 
 A `map` step starts one child run of a declared definition per item of a list and

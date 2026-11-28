@@ -110,7 +110,12 @@ defmodule LoomBulkSelectTest do
   end
 
   defp preview(c, operation, selection, extra \\ %{}),
-    do: Loom.bulk_preview(c.i, c.ctx, Map.merge(%{operation: operation, selection: selection}, extra))
+    do:
+      Loom.bulk_preview(
+        c.i,
+        c.ctx,
+        Map.merge(%{operation: operation, selection: selection}, extra)
+      )
 
   defp outcome(view, run), do: Enum.find(view.results, &(&1.workflow_id == run))
 
@@ -251,7 +256,10 @@ defmodule LoomBulkSelectTest do
     }
 
     d = flow("held")
-    d = Map.put(%{d | limits: %{d.limits | max_cost_microunits: 100}}, :admission_policy, :suspend)
+
+    d =
+      Map.put(%{d | limits: %{d.limits | max_cost_microunits: 100}}, :admission_policy, :suspend)
+
     runs = for n <- 1..2, do: submit(held, d, "h#{n}")
     for run <- runs, do: await(held, run, :suspended)
 

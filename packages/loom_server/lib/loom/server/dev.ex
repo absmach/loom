@@ -11,7 +11,11 @@ defmodule Loom.Server.Dev do
   operation those definitions name is registered for remote workers (JavaScript,
   Python, Go) as a journaled operation; `operations.json` in the same directory
   may set an operation's effect, for example
-  `{"agent.research@1": {"effect": "billable"}}` (default `idempotent_mutation`).
+  `{"agent.research@1": {"effect": "billable"}}` (default `idempotent_mutation`),
+  or make it a built-in HTTP destination (`Loom.HTTP`) the server calls itself:
+  `{"http.billing@1": {"http": {"base_url": "https://billing.example.com",
+  "allow": [["POST", "/v1/charges"]], "headers": {"authorization": {"env":
+  "BILLING_TOKEN", "prefix": "Bearer "}}, "idempotency_header": "Idempotency-Key"}}}`.
 
   Two bearer tokens are accepted: `dev` for applications and `dev-worker` for
   workers, in one scope. Every request is allowed. The clock is virtual
@@ -121,19 +125,47 @@ defmodule Loom.Server.Dev do
   @doc "A remote, journaled registration for every operation the definitions name."
   def operations(workflows, overrides \\ %{}) do
     for {_, definition} <- workflows, {name, version} <- named(definition), into: %{} do
-      effect = get_in(overrides, ["#{name}@#{version}", "effect"]) || "idempotent_mutation"
-      true = effect in @effects
-
-      {{name, version},
-       %{
-         module: NeverExecute,
-         options: %{},
-         effect: String.to_existing_atom(effect),
-         dispatch: :remote,
-         journaled: true
-       }}
+      case Map.get(overrides, "#{name}@#{version}", %{}) do
+        %{"http" => http} -> {{name, version}, http(http)}
+        override -> {{name, version}, remote(Map.get(override, "effect", "idempotent_mutation"))}
+      end
     end
   end
+
+  defp remote(effect) do
+    true = effect in @effects
+
+    %{
+      module: NeverExecute,
+      options: %{},
+      effect: String.to_existing_atom(effect),
+      dispatch: :remote,
+      journaled: true
+    }
+  end
+
+  # A built-in HTTP destination (Loom.HTTP), run by the server itself:
+  # `{"base_url", "allow": [["POST", "/v1/x"]], "headers": {"name": "value" |
+  # {"env": "VAR", "prefix": "Bearer "}}, "idempotency_header", "effect",
+  # "timeout_ms", "max_response_bytes", "response_headers", "allow_http"}`.
+  @http_keys ~w(base_url allow headers idempotency_header effect timeout_ms max_response_bytes response_headers allow_http)
+  defp http(%{"base_url" => _, "allow" => allow} = spec) do
+    unknown = Map.keys(spec) -- @http_keys
+    if unknown != [], do: raise(ArgumentError, "unknown http options: #{inspect(unknown)}")
+
+    options =
+      Enum.flat_map(spec, fn
+        {"allow", _} -> [allow: Enum.map(allow, fn [m, p] -> {m, p} end)]
+        {"headers", h} -> [headers: Map.new(h, fn {k, v} -> {k, header(v)} end)]
+        {"effect", e} when e in @effects -> [effect: String.to_existing_atom(e)]
+        {key, value} -> [{String.to_existing_atom(key), value}]
+      end)
+
+    Loom.HTTP.operation(options)
+  end
+
+  defp header(%{"env" => var} = h), do: {:env, var, Map.get(h, "prefix", "")}
+  defp header(value) when is_binary(value), do: value
 
   defp overrides(directory) do
     path = Path.join(directory, "operations.json")
