@@ -158,8 +158,9 @@ def generate():
     add("replay", "post", run + "/replay",
         body=obj({"command_id": ID, "input": JSON_VALUE, "host_run_id": ID}, ["input", "host_run_id"]))
     add("rewind", "post", run + "/rewind",
-        body=obj({"command_id": ID, "step_id": ID, "host_run_id": ID, "journal": enum("reuse", "fresh")},
-                 ["host_run_id", "journal"]))
+        body=obj({"command_id": ID, "step_id": ID, "host_run_id": ID, "journal": enum("reuse", "fresh"),
+                  "step_inputs": array(obj({"step_id": ID, "input": JSON_VALUE}), 1, 32)},
+                 ["host_run_id", "journal", "step_inputs"]))
     add("list", "get", "/v1/runs", LIST)
     add("events", "get", run + "/events", {"after_sequence": integer(), "limit": integer(1, 100), "types": array(ID, 1, 16)}, sse=True)
     add("attempts", "get", run + "/attempts", {**PAGE, "include_waits": BOOL, "attempt_scan_limit": integer(1, 10000)})

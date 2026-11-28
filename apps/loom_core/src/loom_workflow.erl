@@ -21,8 +21,13 @@ build(Options, Context, Command) ->
     %% another step is a conflict rather than the earlier run.
     {Digest, Rewind} = case maps:find(rewind, Options) of
         {ok, #{workflow_id := From, step_id := Step, reused := Reused, seed := Seed,
-                journal := Journal, journal_from := JournalFrom}} ->
-            {hash([Digest0, From, Step, atom_to_binary(Journal)]), #{rewound_from => #{workflow_id => From, step_id => Step},
+                journal := Journal, journal_from := JournalFrom} = Plan} ->
+            %% Steps rerun with a corrected input are named where the run came from.
+            Origin = case maps:get(corrected, Plan, []) of
+                [] -> #{workflow_id => From, step_id => Step};
+                Corrected -> #{workflow_id => From, step_id => Step, corrected_inputs => Corrected}
+            end,
+            {hash([Digest0, From, Step, atom_to_binary(Journal)]), #{rewound_from => Origin,
                 rewind_reused => Reused, rewind_seed => Seed, rewind_journal => JournalFrom}};
         error -> {Digest0, #{}}
     end,

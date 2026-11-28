@@ -174,13 +174,28 @@ Python `client.rewind(run_id, step_id, command_id)`, Elixir `Loom.rewind/3`, and
   to the original run. Copied entries show `rewound_from` in the step's journal.
   `journal: "fresh"` copies nothing, for example to get a new answer from a model
   call whose input did not change.
-- The new run keeps the input, priority, tags and session, and takes the scope's
+- **Corrected step inputs:** when the failure was a bad step input rather than a
+  bug, pass `step_inputs`, a list of up to 32 `{step_id, input}` for operation,
+  service, child or map steps. The new run's definition gives each of those steps
+  the corrected `input`, and each runs again with every step after it, even outside
+  the part `step_id` starts. Its recorded calls whose input did not change are still
+  reused. `rewound_from.corrected_inputs` names the corrected steps:
+
+  ```js
+  await client.rewind(failedRunId, { command_id: "rewind-43", step_id: "search",
+    step_inputs: [{ step_id: "search", input: { query: "invoices 2026" } }] });
+  ```
+
+  Python takes `step_inputs={"search": {...}}`. A step without an input
+  (`step_input_not_supported`) or not in the definition (`unknown_step`) is refused.
+- The new run keeps the run input, priority, tags and session, and takes the scope's
   current worker build, so a fixed worker runs the rewound steps.
 - It needs read access to the original and submit authority. The same `command_id`
   returns the same run; reusing it with another step is an `idempotency_conflict`.
 
 Replay runs the whole definition again, optionally with a new input; rewind keeps
-the input and reuses everything before the chosen step.
+the run input (correcting step inputs if asked) and reuses everything before the
+chosen step.
 
 ## Queries
 

@@ -324,17 +324,25 @@ rewind_call(Instance, Context, Command, Also) ->
                 {ok, P} ->
                     case loom_authorization:check(Options, read, Context, #{workflow_id => Id}) of
                         ok ->
-                            case loom_rewind:plan(P, maps:get(step_id, Command), maps:get(journal, Command, reuse),
-                                    loom_services:store(Options), Also) of
-                                {ok, Plan} ->
-                                    W = loom_workflow:metadata(P), Original = maps:get(submission, W),
-                                    CommandId = maps:get(command_id, Command),
-                                    Rewind = (maps:with([priority, tags, session], Original))#{schema_version => 1,
-                                        command_id => CommandId, host_run_id => maps:get(host_run_id, Command, CommandId),
-                                        definition => maps:get(definition, Original), input => maps:get(input, Original)},
-                                    case submit_call_with(Instance, Options#{rewind => Plan#{workflow_id => Id}}, Context, Rewind) of
-                                        {ok, Reply} -> {ok, Reply#{reused_steps => maps:get(reused, Plan),
-                                            rerun_steps => maps:get(rerun, Plan)}};
+                            W = loom_workflow:metadata(P), Original = maps:get(submission, W),
+                            Inputs = maps:get(step_inputs, Command, []),
+                            case corrected(maps:get(definition, Original), Inputs) of
+                                {ok, Definition} ->
+                                    %% A step given a corrected input runs again, with what depends on it.
+                                    Corrected = [S || #{step_id := S} <- Inputs],
+                                    case loom_rewind:plan(P, maps:get(step_id, Command), maps:get(journal, Command, reuse),
+                                            loom_services:store(Options), Also ++ Corrected) of
+                                        {ok, Plan} ->
+                                            CommandId = maps:get(command_id, Command),
+                                            Rewind = (maps:with([priority, tags, session], Original))#{schema_version => 1,
+                                                command_id => CommandId, host_run_id => maps:get(host_run_id, Command, CommandId),
+                                                definition => Definition, input => maps:get(input, Original)},
+                                            case submit_call_with(Instance, Options#{rewind => Plan#{workflow_id => Id,
+                                                    corrected => lists:sort(Corrected)}}, Context, Rewind) of
+                                                {ok, Reply} -> {ok, Reply#{reused_steps => maps:get(reused, Plan),
+                                                    rerun_steps => maps:get(rerun, Plan)}};
+                                                Error -> Error
+                                            end;
                                         Error -> Error
                                     end;
                                 Error -> Error
@@ -344,6 +352,25 @@ rewind_call(Instance, Context, Command, Also) ->
                 Error -> Error
             end;
         Error -> Error
+    end.
+
+%% The recorded definition with corrected inputs for the named steps: steps
+%% that take an input (operation, service, child and map steps).
+corrected(Definition, []) -> {ok, Definition};
+corrected(Definition, Inputs) ->
+    Steps = maps:get(steps, Definition),
+    Kinds = maps:from_list([{Id, Kind} || #{id := Id, kind := Kind} <- Steps]),
+    Found = [{S, maps:find(S, Kinds)} || #{step_id := S} <- Inputs],
+    case {[S || {S, error} <- Found],
+          [S || {S, {ok, K}} <- Found, not lists:member(K, [operation, service, child, map])]} of
+        {[_ | _], _} -> loom_workflow:error_result(unknown_step);
+        {[], [_ | _]} -> loom_workflow:error_result(step_input_not_supported);
+        {[], []} ->
+            New = maps:from_list([{S, I} || #{step_id := S, input := I} <- Inputs]),
+            {ok, Definition#{steps => [case maps:find(Id, New) of
+                {ok, Input} -> Step#{input => Input};
+                error -> Step
+            end || Step = #{id := Id} <- Steps]}}
     end.
 
 submit_call_with(Instance, Options, Context, Command) ->

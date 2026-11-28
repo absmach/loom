@@ -200,6 +200,17 @@ bulk_select_bounds_test() ->
     ?assertMatch({error, _}, loom_protocol:validate(bulk_preview, P#{command_id => <<"b">>})).
 
 
+rewind_step_inputs_bounds_test() ->
+    I = #{step_id => <<"b">>, input => #{<<"q">> => 1}},
+    C = #{schema_version => 1, command_id => <<"r">>, workflow_id => <<"w">>, step_id => <<"b">>,
+        step_inputs => [I]},
+    ?assertEqual({ok, C}, loom_protocol:validate(rewind, C)),
+    Bad = [C#{step_inputs => []}, C#{step_inputs => [I, I]}, C#{step_inputs => [maps:remove(input, I)]},
+        C#{step_inputs => [I#{kind => operation}]},
+        C#{step_inputs => [I#{step_id => <<"s", (integer_to_binary(N))/binary>>} || N <- lists:seq(1, 33)]}],
+    [?assertMatch({error, #{code := invalid_input}}, loom_protocol:validate(rewind, V)) || V <- Bad].
+
+
 bulk_retry_bounds_test() ->
     T = #{workflow_id => <<"run">>, expected_revision => 1, step_id => <<"draft">>, attempt_id => <<"original">>},
     C = #{schema_version => 1, command_id => <<"bulk-retry">>, reason => <<"verified retry">>, targets => [T]},

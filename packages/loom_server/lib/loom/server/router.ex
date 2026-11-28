@@ -627,11 +627,15 @@ defmodule Loom.Server.Router do
          body
        ) do
     reply =
-      case {keys(body, ~w(command_id step_id), ~w(host_run_id journal)), body["journal"]} do
-        {:ok, journal} when journal not in [nil, "reuse", "fresh"] ->
+      case {keys(body, ~w(command_id step_id), ~w(host_run_id journal step_inputs)),
+            body["journal"], step_inputs(body["step_inputs"])} do
+        {:ok, journal, _} when journal not in [nil, "reuse", "fresh"] ->
           {:error, %{code: :invalid_request}}
 
-        {:ok, _} ->
+        {:ok, _, :error} ->
+          {:error, %{code: :invalid_request}}
+
+        {:ok, _, {:ok, inputs}} ->
           command =
             %{
               schema_version: 1,
@@ -652,10 +656,11 @@ defmodule Loom.Server.Router do
                 nil -> &1
               end
             )
+            |> then(&if(inputs, do: Map.put(&1, :step_inputs, inputs), else: &1))
 
           Loom.rewind(config.instance, p.context, command)
 
-        {{:error, code}, _} ->
+        {{:error, code}, _, _} ->
           {:error, %{code: code}}
       end
 
@@ -1195,6 +1200,24 @@ defmodule Loom.Server.Router do
   end
 
   defp dispatch(conn, _, _, _), do: error(conn, :not_found)
+
+  # Corrected step inputs for a rewind: `[{"step_id", "input"}]`; the engine checks bounds.
+  defp step_inputs(nil), do: {:ok, nil}
+
+  defp step_inputs(values) when is_list(values) do
+    Enum.reduce_while(values, {:ok, []}, fn value, {:ok, acc} ->
+      case Command.object(value, [:step_id, {:input, :json}]) do
+        {:ok, item} -> {:cont, {:ok, [item | acc]}}
+        _ -> {:halt, :error}
+      end
+    end)
+    |> case do
+      {:ok, items} -> {:ok, Enum.reverse(items)}
+      :error -> :error
+    end
+  end
+
+  defp step_inputs(_), do: :error
 
   defp command(conn, body, schema, identity, callback) do
     reply =

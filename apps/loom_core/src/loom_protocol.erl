@@ -201,6 +201,9 @@ validate(Type, Value) ->
             submission -> topology(maps:get(definition, Value));
             workflow_list -> time_range(Value), list_cursor(Value), search_valid(Value);
             workflow_aggregate -> time_range(Value), search_valid(Value);
+            rewind ->
+                Corrected = [S || #{step_id := S} <- maps:get(step_inputs, Value, [])],
+                require(length(Corrected) =:= length(lists:usort(Corrected)), [step_inputs], duplicate_step);
             bulk_select ->
                 time_range(maps:get(selection, Value)), search_valid(maps:get(selection, Value)),
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
@@ -521,7 +524,9 @@ schema(replay) -> object(#{schema_version => version, command_id => id, workflow
 schema(message) -> object(#{schema_version => version, workflow_id => id, message_id => id, value => json});
 %% Run a finished run again from one step, reusing the others' results.
 schema(rewind) -> object(#{schema_version => version, command_id => id, workflow_id => id,
-    step_id => id, host_run_id => {optional, id}, journal => {optional, {enum, [reuse, fresh]}}});
+    step_id => id, host_run_id => {optional, id}, journal => {optional, {enum, [reuse, fresh]}},
+    %% Corrected inputs for steps that run again (each also reruns with its dependents).
+    step_inputs => {optional, {list, object(#{step_id => id, input => json}), 1, 32}}});
 schema(signal) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, step_id => id, signal_name => id, value => json});
 schema(gate_decision) -> object(#{schema_version => version, command_id => id,

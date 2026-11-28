@@ -13,7 +13,8 @@ defmodule LoomRewindTest do
       name = envelope.input["step"]["name"]
       send(owner, {:ran, name})
 
-      if name == "b" and :persistent_term.get(:loom_rewind_broken, false) do
+      if (name == "b" and :persistent_term.get(:loom_rewind_broken, false)) or
+           envelope.input["step"]["bad"] == true do
         # Late enough that the steps beside it have finished.
         Process.sleep(300)
         Loom.Operation.result(envelope, :failed, %{"reason" => "bug"}, retryable: false)
@@ -212,6 +213,92 @@ defmodule LoomRewindTest do
     assert {:error, %{code: :unknown_step}} = rewind(i, original, "rw3", "zz")
 
     assert {:error, %{code: :not_found}} = rewind(i, "wf-missing", "rw4", "a")
+  end
+
+  test "corrected step inputs rerun those steps with their dependents", %{i: i} do
+    # a -> b -> c, and d after a, beside b; b was given a bad input.
+    d =
+      definition([{"a", []}, {"b", ["a"]}, {"c", ["b"]}, {"d", ["a"]}])
+      |> Map.update!(:steps, fn steps ->
+        Enum.map(steps, fn
+          %{id: "b"} = s -> %{s | input: %{"name" => "b", "bad" => true}}
+          s -> s
+        end)
+      end)
+
+    {:ok, %{workflow_id: original}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "ci", "ci", %{}))
+
+    {:ok, _} = Loom.Testing.await_status(i, @context, original, :failed, timeout: 10_000)
+    assert Enum.sort(ran()) == ["a", "b", "d"]
+
+    fixed = [%{step_id: "b", input: %{"name" => "b"}}]
+    {:ok, reply} = rewind(i, original, "fix-b", "b", %{step_inputs: fixed})
+    assert reply.reused_steps == ["a", "d"] and reply.rerun_steps == ["b", "c"]
+
+    {:ok, run} =
+      Loom.Testing.await_status(i, @context, reply.workflow_id, :completed, timeout: 10_000)
+
+    assert Enum.sort(ran()) == ["b", "c"]
+
+    assert run.rewound_from == %{
+             workflow_id: original,
+             step_id: "b",
+             corrected_inputs: ["b"]
+           }
+
+    # A step outside the rewound part runs again when its input is corrected.
+    {:ok, again} =
+      rewind(i, run.workflow_id, "fix-d", "c", %{
+        step_inputs: [%{step_id: "d", input: %{"name" => "d2"}}]
+      })
+
+    assert again.reused_steps == ["a", "b"] and Enum.sort(again.rerun_steps) == ["c", "d"]
+
+    {:ok, rerun} =
+      Loom.Testing.await_status(i, @context, again.workflow_id, :completed, timeout: 10_000)
+
+    assert Enum.sort(ran()) == ["c", "d2"]
+    assert step(rerun, "d").output["step"] == "d2"
+
+    # The same command returns the same run; other corrections under it conflict.
+    assert {:ok, %{workflow_id: same}} = rewind(i, original, "fix-b", "b", %{step_inputs: fixed})
+    assert same == reply.workflow_id
+
+    assert {:error, %{code: :idempotency_conflict}} =
+             rewind(i, original, "fix-b", "b", %{
+               step_inputs: [%{step_id: "b", input: %{"name" => "other"}}]
+             })
+
+    assert {:error, %{code: :unknown_step}} =
+             rewind(i, original, "x1", "b", %{step_inputs: [%{step_id: "zz", input: %{}}]})
+
+    assert {:error, %{code: :invalid_input}} =
+             rewind(i, original, "x2", "b", %{step_inputs: fixed ++ fixed})
+  end
+
+  test "only steps that take an input can be corrected", %{i: i} do
+    d = definition([{"a", []}, {:gate, "g", ["a"]}])
+    :persistent_term.put(:loom_rewind_broken, false)
+
+    {:ok, %{workflow_id: original}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "gi", "gi", %{}))
+
+    {:ok, s} = Loom.Testing.await_status(i, @context, original, :waiting_for_approval)
+
+    {:ok, _} =
+      Loom.cancel(i, @context, %{
+        schema_version: 1,
+        command_id: "stop",
+        workflow_id: original,
+        expected_revision: s.revision,
+        reason: "done"
+      })
+
+    {:ok, _} = Loom.Testing.await_status(i, @context, original, :cancelled, timeout: 10_000)
+
+    assert {:error, %{code: :step_input_not_supported}} =
+             rewind(i, original, "x3", "a", %{step_inputs: [%{step_id: "g", input: %{}}]})
   end
 
   test "a gate before a step that runs again asks again; an unfinished run is refused", %{i: i} do

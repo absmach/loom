@@ -462,6 +462,19 @@ defmodule Loom do
   effect, the rewind is refused with `rewind_repeats_uncertain_effect` and the
   `steps`; rewind from such a step to repeat it deliberately.
 
+  `step_inputs` corrects what steps were given: a list of up to 32
+  `%{step_id: id, input: json}` for operation, service, child or map steps
+  (`step_input_not_supported` for others, `unknown_step` for a step not in the
+  definition), replacing that step's `input` in the new run's definition. Each
+  corrected step runs again, with every step after it, even outside the part
+  `step_id` starts; with `journal: :reuse` its recorded calls whose input is
+  unchanged are still reused. The new run's `rewound_from` names them in
+  `corrected_inputs`. A different correction under the same command ID
+  conflicts.
+
+      Loom.rewind(i, ctx, %{schema_version: 1, command_id: "fix-1", workflow_id: run,
+        step_id: "search", step_inputs: [%{step_id: "search", input: %{"query" => "fixed"}}]})
+
   The original must be completed, failed, rejected or cancelled
   (`run_not_finished`), and `step_id` one of its definition's steps
   (`unknown_step`). Same authority as `replay/3`. The new run reports

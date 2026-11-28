@@ -503,6 +503,11 @@ class BulkClientTest(unittest.TestCase):
         c.bulk_preview("cancel", {"tag": "x"}, limit=5)
         c.bulk_select("stop", "rewind", {"status": "failed"}, "fix", step_id="b", value=None)
         c.bulk_result("a/b")
+        c.rewind("r", "b", "rw", step_inputs={"b": {"q": 1}})
+        self.assertEqual(calls[-1], ("POST", "/v1/runs/r/rewind", {
+            "command_id": "rw", "step_id": "b", "journal": "reuse",
+            "step_inputs": [{"step_id": "b", "input": {"q": 1}}]}))
+        calls.pop()
         self.assertEqual(calls, [
             ("POST", "/v1/bulk/preview", {"operation": "cancel", "selection": {"tag": "x"}, "limit": 5}),
             ("POST", "/v1/bulk/select", {"command_id": "stop", "operation": "rewind",

@@ -210,14 +210,18 @@ class Client:
             "host_run_id": host_run_id or key, "message_id": message_id, "value": value})
 
     def rewind(self, run_id: str, step_id: str, command_id: str, host_run_id: Optional[str] = None,
-               journal: str = "reuse") -> Any:
+               journal: str = "reuse", step_inputs: Optional[dict] = None) -> Any:
         """Run a finished run again from ``step_id``: that step and every step after
         it run again, the others keep their recorded results. With ``journal="reuse"``
         recorded calls whose input is unchanged are reused; ``"fresh"`` runs them all.
+        ``step_inputs`` (``{step_id: input}``) corrects steps' inputs; each corrected
+        step runs again too, with what depends on it.
         Returns the new ``workflow_id`` with ``reused_steps`` and ``rerun_steps``."""
         body = {"command_id": command_id, "step_id": step_id, "journal": journal}
         if host_run_id is not None:
             body["host_run_id"] = host_run_id
+        if step_inputs:
+            body["step_inputs"] = [{"step_id": k, "input": v} for k, v in step_inputs.items()]
         return self.post(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/rewind", body)
 
     def send_request(self, run_id: str, step_id: str, name: str, value: Any, request_id: str,

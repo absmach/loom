@@ -346,6 +346,40 @@ defmodule Loom.Server.ControlTest do
         do: assert({:error, %{status: 422}} = Loom.Client.bulk_select(t.client, bad))
   end
 
+  test "a rewind corrects a step's input over HTTP", t do
+    name = "corrected-#{System.unique_integer([:positive])}"
+
+    {:ok, %{"workflow_id" => id}} =
+      Loom.Client.submit(t.client, %{submission(name) | "workflow" => "simple"})
+
+    await_status(id, :completed)
+    input = %{"note" => "fixed"}
+
+    command = %{
+      "command_id" => name <> "-rw",
+      "step_id" => "draft",
+      "step_inputs" => [%{"step_id" => "draft", "input" => input}]
+    }
+
+    assert {:ok, %{"workflow_id" => new, "rerun_steps" => ["draft"]}} =
+             Loom.Client.rewind(t.client, id, command)
+
+    run = await_status(new, :completed)
+    assert run["rewound_from"]["corrected_inputs"] == ["draft"]
+
+    for bad <- [
+          %{command | "step_inputs" => [%{"step_id" => "draft"}]},
+          %{command | "step_inputs" => [%{"step_id" => "draft", "input" => 1, "x" => 2}]},
+          %{command | "step_inputs" => %{"draft" => input}},
+          %{command | "step_inputs" => [%{"step_id" => "nope", "input" => input}]}
+        ],
+        do:
+          assert(
+            {:error, %{status: 422}} =
+              Loom.Client.rewind(t.client, id, %{bad | "command_id" => name <> "-bad"})
+          )
+  end
+
   test "timezone schedules cross the independent HTTP client unchanged", t do
     first = DateTime.to_unix(~U[2099-10-25 00:30:00Z], :millisecond)
 
