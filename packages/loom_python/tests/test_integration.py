@@ -80,6 +80,40 @@ class IntegrationTest(unittest.TestCase):
         statuses = [a["status"] for a in sorted(run["steps"][0]["attempts"], key=lambda a: a["number"])]
         self.assertEqual(statuses, ["yielded", "completed"])
 
+    def test_the_run_client_drives_runs_end_to_end(self):
+        tag, cmd = f"client-{uuid.uuid4().hex[:6]}", f"client-{uuid.uuid4().hex[:8]}"
+        input = {"mode": "wait", "log": self.log}
+        run_id = self.app.submit(cmd, "research", "1", input, tags=[tag])
+        self.assertEqual(self.app.submit(cmd, "research", "1", input, tags=[tag]), run_id)
+        deadline = time.time() + 10
+        run = self.app.get_run(run_id)
+        while run["steps"][0]["status"] != "waiting_signal" and time.time() < deadline:
+            self.worker.run_once()
+            run = self.app.get_run(run_id)
+        # No revision named: the client reads the current one.
+        self.app.signal(run_id, "agent", "approved", {"by": "client"}, "approve")
+        self.run_until(run_id, "completed", timeout=20)
+        done = self.app.wait_for(run_id, timeout=5)
+        self.assertEqual(done["steps"][0]["output"], {"signalled": True, "value": {"by": "client"}})
+        self.assertIn("workflow_submitted", [e["type"] for e in self.app.events(run_id)["events"]])
+        self.assertTrue(any(e["key"] == "approval" for e in self.app.journal(run_id, "agent")["entries"]))
+        self.assertEqual([r["workflow_id"] for r in self.app.list_runs(tag=tag)["workflows"]], [run_id])
+
+        again = self.app.replay(run_id, cmd + "-again")["workflow_id"]
+        self.app.cancel(again, "stop", "not needed")
+        self.assertEqual(self.app.wait_for(again, timeout=10)["status"], "cancelled")
+
+        results = self.app.submit_many([
+            {"command_id": cmd + "-later", "workflow": "research", "version": "1", "input": input,
+             "delay_ms": 600_000},
+            {"command_id": cmd + "-unknown", "workflow": "missing", "version": "1", "input": {}}])
+        self.assertEqual([r["status"] for r in results], ["accepted", "rejected"])
+        later = results[0]["workflow_id"]
+        self.assertEqual(self.app.get_run(later)["status"], "held")
+        self.app.cancel(later, "stop-later", "done")
+        with self.assertRaises(TimeoutError):
+            self.app.wait_for(later, statuses=("completed",), timeout=0.3)
+
     def test_wait_resumes_with_the_signal_value(self):
         run_id = self.submit("wait")
         run = self.run_until(run_id, "running", timeout=10)

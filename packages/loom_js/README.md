@@ -40,7 +40,10 @@ await loom.signal(workflow_id, { command_id: "approve-42", expected_revision: ru
 | `submit(body)` | `POST /v1/runs`; `idempotency_window_ms` makes `command_id` deduplicate only for that long ([idempotency window](../loom_server/API.md#idempotency-window)); `start_at_unix_ms` or `delay_ms` [starts it later](../loom_server/API.md#delayed-start) |
 | `submitMany(runs)` | `POST /v1/runs/bulk` |
 | `getRun(id)`, `listRuns(query)` | `GET /v1/runs/{id}`, `GET /v1/runs`; `query.where` takes [search conditions](../../docs/execution-primitives.md#searching-runs-by-metadata-and-input) on metadata and input |
-| `signal(id, body)`, `cancel(id, body)` | `POST /v1/runs/{id}/signals`, `/cancel` |
+| `signal(id, body)`, `cancel(id, body)`, `resume(id, body)` | `POST /v1/runs/{id}/signals`, `/cancel`, `/resume`; without `expected_revision` they act on the run's current revision (read again if the run moved on meanwhile) |
+| `waitFor(id, { statuses?, timeoutMs? })` | Reads the run until it finishes (or reaches one of `statuses`) |
+| `events(id, { afterSequence, limit, types })`, `journal(id, stepId)` | `GET /v1/runs/{id}/events`, `/steps/{step}/journal` |
+| `completeWaitpoint(token, value)`, `publishEvent({ event_id, type, payload })` | `POST /v1/waitpoints/{token}`, `POST /v1/events` |
 | `pause(id, { command_id, reason })`, `unpause(id, ...)` | `POST /v1/runs/{id}/pause`, `/unpause`: [pause a run](../../docs/execution-primitives.md#pausing-a-run) |
 | `bulkSelect({ command_id, reason, operation, selection, limit? })`, `bulkPreview({ operation, selection })`, `bulkResult(commandId)` | `POST /v1/bulk/select`, `/v1/bulk/preview`, `GET /v1/bulk-commands/{id}`: [act on the runs a search selects](../../docs/execution-primitives.md#bulk-actions-on-a-search) |
 | `updateMetadata(id, updates)` | `POST /v1/runs/{id}/metadata`: set or delete the run's metadata keys |

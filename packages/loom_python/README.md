@@ -128,6 +128,27 @@ because every worker route replays exactly.
 
 ### Controlling runs
 
+`Client(url, token)` is also the application's run client:
+
+```python
+from loom_worker import Client
+
+loom = Client("http://localhost:4000", "app")
+run = loom.submit("order-42", "research", "1", {"topic": "pricing"}, tags=["customer:acme"])
+loom.signal(run, "review", "approved", {"by": "ana"}, "approve-42")
+done = loom.wait_for(run, timeout=300)
+```
+
+| Method | Does |
+| --- | --- |
+| `submit(command_id, workflow, version, input, host_run_id=None, **options)`, `submit_many(runs)` | Start runs; options `priority`, `tags`, `session`, `ttl_ms`, `idempotency_window_ms`, `start_at_unix_ms` or `delay_ms` |
+| `get_run(id)`, `list_runs(where=None, **filters)`, `wait_for(id, statuses, timeout)` | Read runs; `wait_for` returns once the run finishes (or reaches `statuses`) |
+| `events(id, after_sequence, limit, types)`, `journal(id, step_id)`, `follow(id)` | A run's events, a journaled step's entries, its output stream |
+| `signal(id, step_id, signal_name, value, command_id)`, `cancel(id, command_id, reason)`, `resume(id, command_id)` | Without `expected_revision` they act on the run's current revision, read again if the run moved on meanwhile |
+| `replay(id, command_id, input=...)`, `rewind(id, step_id, command_id, step_inputs=...)` | Run it again, whole or from a step |
+| `send_message`, `message_with_start`, `query`, `send_request`, `update_metadata` | Talk to a running run |
+| `create_read_token(id)`, `complete_waitpoint(token, value)`, `publish_event(event_id, type, payload)` | Browser tokens, waitpoints, events |
+
 `client.pause(run_id, command_id, reason)` and `client.unpause(...)` [pause a run](../../docs/execution-primitives.md#pausing-a-run): no new attempt starts and a running step stops at its next `ctx.step`; unpausing resumes it without repeating recorded calls.
 
 `client.bulk_select(command_id, operation, selection, reason, limit=..., step_id=..., value=...)`

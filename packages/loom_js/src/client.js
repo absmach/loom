@@ -230,14 +230,71 @@ export class Client {
     return this.post("/v1/dev/faults/clear", {});
   }
 
-  /** Deliver a signal: { command_id, expected_revision, step_id, signal_name, value }. */
+  /** Deliver a signal: { command_id, step_id, signal_name, value, expected_revision? }. */
   async signal(runId, body) {
-    return this.post(`/v1/runs/${encodeURIComponent(runId)}/signals`, await this.#encodeValue(body));
+    return this.#revised(runId, "signals", await this.#encodeValue(body));
   }
 
-  /** Cancel a run: { command_id, expected_revision, reason }. */
+  /** Cancel a run: { command_id, reason, expected_revision? } (the current revision when omitted). */
   cancel(runId, body) {
-    return this.post(`/v1/runs/${encodeURIComponent(runId)}/cancel`, body);
+    return this.#revised(runId, "cancel", body);
+  }
+
+  /** Resume a suspended run: { command_id, expected_revision? }. */
+  resume(runId, body) {
+    return this.#revised(runId, "resume", body);
+  }
+
+  // A command naming a revision. Given one, a stale revision is the caller's to
+  // handle; otherwise the current one is read, and read again if the run moved on
+  // before the command arrived (a step's own progress).
+  async #revised(runId, action, body) {
+    const path = `/v1/runs/${encodeURIComponent(runId)}/${action}`;
+    if (body.expected_revision !== undefined) return this.post(path, body);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.post(path, { ...body, expected_revision: (await this.getRun(runId)).revision });
+      } catch (error) {
+        if (!(error instanceof LoomError) || error.code !== "stale_revision" || attempt === 4) throw error;
+        await sleep(50 * (attempt + 1));
+      }
+    }
+  }
+
+  /**
+   * Read the run until its status is one of `statuses` (default: finished) and
+   * resolve it; rejects after `timeoutMs` (default 60000).
+   */
+  async waitFor(runId, { statuses = ["completed", "failed", "cancelled", "rejected"], timeoutMs = 60000, intervalMs = 250 } = {}) {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const run = await this.getRun(runId);
+      if (statuses.includes(run.status)) return run;
+      if (Date.now() >= deadline) throw new Error(`run ${runId} is still ${run.status}`);
+      await sleep(intervalMs);
+    }
+  }
+
+  /** One page of the run's events: { events, next_cursor, has_more }. */
+  events(runId, { afterSequence = 0, limit = 100, types } = {}) {
+    const params = new URLSearchParams({ after_sequence: String(afterSequence), limit: String(limit) });
+    if (types) params.set("types", JSON.stringify(types));
+    return this.get(`/v1/runs/${encodeURIComponent(runId)}/events?${params}`);
+  }
+
+  /** A journaled step's recorded calls, sleeps, waits and markers. */
+  async journal(runId, stepId) {
+    return this.codec.decode(await this.get(`/v1/runs/${encodeURIComponent(runId)}/steps/${encodeURIComponent(stepId)}/journal`));
+  }
+
+  /** Deliver `value` to the step that created the waitpoint `token`. */
+  async completeWaitpoint(token, value = null) {
+    return this.post(`/v1/waitpoints/${encodeURIComponent(token)}`, { value: await this.codec.encode(value) });
+  }
+
+  /** Publish an event: { event_id, type, payload }; starts matching triggers and wakes matching waits. */
+  publishEvent(body) {
+    return this.post("/v1/events", body);
   }
 
   /**

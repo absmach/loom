@@ -510,6 +510,43 @@ class PushHandlerTest(unittest.TestCase):
 
 
 
+class RunClientTest(unittest.TestCase):
+    def test_commands_read_the_current_revision_and_values_are_encoded(self):
+        from loom_worker.client import Client
+
+        calls = []
+
+        class Upper:
+            def encode(self, v):
+                return {"enc": v}
+
+            def decode(self, v):
+                return v
+
+        class Recording(Client):
+            def post(self, path, body, timeout=None):
+                calls.append(("POST", path, body))
+                return {"workflow_id": "w1", "runs": [{"status": "accepted"}]}
+
+            def get(self, path):
+                calls.append(("GET", path, None))
+                return {"revision": 7, "status": "running"}
+
+        c = Recording("http://loom", "t", codec=Upper())
+        self.assertEqual(c.submit("c1", "research", "1", {"q": 1}, tags=["x"], delay_ms=None), "w1")
+        self.assertEqual(calls[-1], ("POST", "/v1/runs", {"command_id": "c1", "workflow": "research",
+                                                          "version": "1", "host_run_id": "c1",
+                                                          "input": {"enc": {"q": 1}}, "tags": ["x"]}))
+        c.cancel("w/1", "stop", "why")
+        self.assertEqual(calls[-2], ("GET", "/v1/runs/w%2F1", None))
+        self.assertEqual(calls[-1][2], {"command_id": "stop", "reason": "why", "expected_revision": 7})
+        c.signal("w1", "agent", "go", 1, "s1", expected_revision=3)
+        self.assertEqual(calls[-1][2]["expected_revision"], 3)
+        self.assertEqual(calls[-1][2]["value"], {"enc": 1})
+        self.assertEqual(c.submit_many([{"command_id": "a", "workflow": "w", "version": "1"}]),
+                         [{"status": "accepted"}])
+
+
 class BulkClientTest(unittest.TestCase):
     def test_bulk_select_preview_and_result_routes(self):
         from loom_worker.client import Client

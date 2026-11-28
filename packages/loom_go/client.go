@@ -52,6 +52,9 @@ type Client struct {
 	Token   func() string
 	HTTP    *http.Client
 	Retries int
+	// Codec, when set, encrypts the inputs and values the run calls send and
+	// decrypts the runs they read (payload encryption).
+	Codec Codec
 }
 
 // NewClient returns a client with a fixed bearer token, a 10 s timeout and 3 retries.

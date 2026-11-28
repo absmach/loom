@@ -13,6 +13,90 @@ import (
 	"time"
 )
 
+// Against a running Loom host: the Go run client submits a run, signals the step
+// waiting for it, reads its events, journal and list, and replays and cancels it.
+func TestIntegrationRunClient(t *testing.T) {
+	url := os.Getenv("LOOM_URL")
+	if url == "" {
+		t.Skip("LOOM_URL is not set")
+	}
+	ctx := context.Background()
+	app := NewClient(url, "app")
+	worker := &Worker{Client: NewClient(url, "worker"), Name: fmt.Sprintf("go-client-%d", time.Now().UnixNano()), Logger: quiet,
+		Handlers: map[Operation]Handler{{"agent.research", "1"}: func(c *Context) (any, error) {
+			value, ok, err := c.Wait("approval", "approved", time.Minute)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"signalled": ok, "value": value}, nil
+		}}}
+	tag := fmt.Sprintf("go-client-%d", time.Now().UnixNano())
+	sub := Submission{CommandID: tag, Workflow: "research", Version: "1", Input: map[string]any{}, Tags: []string{tag}}
+	id, err := app.Submit(ctx, sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same, err := app.Submit(ctx, sub); err != nil || same != id {
+		t.Fatalf("resubmission %v %v", same, err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := worker.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		run, err := app.GetRun(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		steps, _ := run["steps"].([]any)
+		if len(steps) > 0 && steps[0].(map[string]any)["status"] == "waiting_signal" {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if _, err := app.Signal(ctx, id, "agent", "approved", map[string]any{"by": "go"}, "approve"); err != nil {
+		t.Fatal(err)
+	}
+	wait, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	done := make(chan Run, 1)
+	go func() { run, _ := app.WaitFor(wait, id); done <- run }()
+	var run Run
+	for run == nil {
+		_, _ = worker.RunOnce(wait)
+		select {
+		case run = <-done:
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	if run.Status() != "completed" {
+		t.Fatalf("run %v", run.Status())
+	}
+	events, err := app.Events(ctx, id, 0, 100)
+	if err != nil || !strings.Contains(fmt.Sprint(events["events"]), "workflow_submitted") {
+		t.Fatalf("events %v %v", events, err)
+	}
+	journal, err := app.Journal(ctx, id, "agent")
+	if err != nil || !strings.Contains(fmt.Sprint(journal["entries"]), "approval") {
+		t.Fatalf("journal %v %v", journal, err)
+	}
+	page, err := app.ListRuns(ctx, ListOptions{Tag: tag})
+	if err != nil || len(page.Workflows) != 1 || page.Workflows[0].ID() != id {
+		t.Fatalf("list %v %v", page, err)
+	}
+	again, err := app.Replay(ctx, id, tag+"-again", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	againID, _ := again["workflow_id"].(string)
+	if _, err := app.Cancel(ctx, againID, "stop", "not needed"); err != nil {
+		t.Fatal(err)
+	}
+	if run, err := app.WaitFor(wait, againID, "cancelled"); err != nil || run.Status() != "cancelled" {
+		t.Fatalf("replay %v %v", run.Status(), err)
+	}
+}
+
 // Against a running Loom host (LOOM_URL; see scripts/check_python_worker.py): a Go
 // worker records a step, sleeps, then receives a message sent to the run, across
 // three attempts, and the step's work runs once.

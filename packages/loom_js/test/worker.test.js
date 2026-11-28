@@ -71,6 +71,32 @@ test("a killed worker is replaced and no call is repeated", { skip, timeout: 120
   assert.deepEqual(run.steps[0].output.plan, { called: "plan" });
 });
 
+test("the run client drives runs end to end", { skip, timeout: 60_000 }, async () => {
+  const tag = `client-${rand()}`;
+  const id = `js-client-${rand()}`;
+  const body = { command_id: id, workflow: "research", version: "1", host_run_id: id, input: { mode: "wait", log }, tags: [tag] };
+  const { workflow_id: run } = await app.submit(body);
+  assert.equal((await app.submit(body)).workflow_id, run);
+  const deadline = Date.now() + 10_000;
+  let state = await app.getRun(run);
+  while (state.steps[0].status !== "waiting_signal" && Date.now() < deadline) {
+    await worker.runOnce();
+    state = await app.getRun(run);
+  }
+  // No revision named: the client reads the current one.
+  await app.signal(run, { command_id: "approve", step_id: "agent", signal_name: "approved", value: { by: "client" } });
+  await runUntil(run, "completed", 20_000);
+  const done = await app.waitFor(run, { timeoutMs: 5_000 });
+  assert.deepEqual(done.steps[0].output, { signalled: true, value: { by: "client" } });
+  assert.ok((await app.events(run)).events.some((e) => e.type === "workflow_submitted"));
+  assert.ok((await app.journal(run, "agent")).entries.some((e) => e.key === "approval"));
+  assert.deepEqual((await app.listRuns({ tag })).workflows.map((r) => r.workflow_id), [run]);
+
+  const { workflow_id: again } = await app.replay(run, { command_id: `${id}-again` });
+  await app.cancel(again, { command_id: "stop", reason: "not needed" });
+  assert.equal((await app.waitFor(again, { timeoutMs: 10_000 })).status, "cancelled");
+});
+
 test("a handler error recovers at once", { skip }, async () => {
   const started = Date.now();
   await runUntil(await submit("raise"), "completed", 20_000);

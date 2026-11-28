@@ -97,6 +97,32 @@ only by its workers; see [worker versioning](../../docs/worker-versioning.md).
 `Worker.Hooks` (`OnStart`, `OnSuccess`, `OnFailure`, `OnWait`, `OnComplete`,
 `Middleware`) run around every attempt, as in the JavaScript and Python SDKs.
 
+## Run client
+
+`Client` is also the application's run client, with typed calls:
+
+```go
+app := loom.NewClient("http://localhost:4000", "app")
+id, err := app.Submit(ctx, loom.Submission{CommandID: "order-42", Workflow: "research",
+	Version: "1", Input: map[string]any{"topic": "pricing"}, Tags: []string{"customer:acme"}})
+_, err = app.Signal(ctx, id, "review", "approved", map[string]any{"by": "ana"}, "approve-42")
+run, err := app.WaitFor(ctx, id) // until it finishes, or ctx ends
+```
+
+| Method | Does |
+| --- | --- |
+| `Submit`, `SubmitMany` | Start runs (`Submission` has tags, session, TTL, idempotency window and delayed start) |
+| `GetRun`, `ListRuns(ListOptions)`, `WaitFor(ctx, id, statuses...)` | Read runs; `Run` has `Status()`, `ID()` and `Revision()` |
+| `Events`, `Journal`, `Stream` | A run's events, a journaled step's entries, its output stream |
+| `Signal`, `Cancel`, `Resume` | At the run's current revision, read again if the run moved on meanwhile |
+| `Pause`, `Unpause`, `Rewind`, `Replay` | Control a run |
+| `SendMessage`, `MessageWithStart`, `Query`, `SendRequest`, `UpdateMetadata` | Talk to a running run |
+| `BulkSelect`, `BulkPreview`, `BulkResult` | Act on the runs a search selects |
+| `CreateReadToken`, `CompleteWaitpoint`, `PublishEvent` | Browser tokens, waitpoints, events |
+
+Set `Client.Codec` to encrypt the inputs and values these calls send and decrypt
+the runs they read.
+
 ## Test
 
 ```sh

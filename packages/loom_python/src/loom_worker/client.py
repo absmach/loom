@@ -7,7 +7,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Callable, Optional, Union
+from typing import Any, Callable, Dict, Optional, Union
 
 
 class LoomError(Exception):
@@ -116,9 +116,131 @@ class Client:
         """Development server only: remove every injected fault."""
         return self.post("/v1/dev/faults/clear", {})
 
+    # --- Runs ---------------------------------------------------------------
+
+    def submit(self, command_id: str, workflow: str, version: str, input: Any = None,
+               host_run_id: Optional[str] = None, **options: Any) -> str:
+        """Start a run of a workflow the server serves; returns its ``workflow_id``.
+
+        The ``command_id`` makes it idempotent: the same command returns the same
+        run. ``options``: ``priority``, ``tags``, ``session``, ``ttl_ms``,
+        ``idempotency_window_ms``, ``start_at_unix_ms`` or ``delay_ms``,
+        ``expected_definition_digest``."""
+        return self.post("/v1/runs", self._submission(command_id, workflow, version, input,
+                                                      host_run_id, options))["workflow_id"]
+
+    def submit_many(self, runs: list) -> list:
+        """Submit 1..100 runs (each a dict with the ``submit`` fields); returns one
+        result per run, in order: ``{"status": "accepted", "workflow_id"}`` or
+        ``{"status": "rejected", "error"}``."""
+        body = [self._submission(r["command_id"], r["workflow"], r["version"], r.get("input"),
+                                 r.get("host_run_id"),
+                                 {k: v for k, v in r.items()
+                                  if k not in ("command_id", "workflow", "version", "input", "host_run_id")})
+                for r in runs]
+        return self.post("/v1/runs/bulk", {"runs": body})["runs"]
+
+    def _submission(self, command_id, workflow, version, input, host_run_id, options) -> dict:
+        body = {"command_id": command_id, "workflow": workflow, "version": version,
+                "host_run_id": host_run_id or command_id, "input": self._encode(input)}
+        body.update({k: v for k, v in options.items() if v is not None})
+        return body
+
     def get_run(self, run_id: str) -> Any:
         """The run's projection: status, steps, outputs and metadata."""
-        return self.get(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}")
+        return self._decode(self.get(f"/v1/runs/{self._id(run_id)}"))
+
+    def wait_for(self, run_id: str, statuses: tuple = ("completed", "failed", "cancelled", "rejected"),
+                 timeout: float = 60.0, interval: float = 0.25) -> Any:
+        """Read the run until its status is one of ``statuses`` (by default, finished)
+        and return it; raises ``TimeoutError`` after ``timeout`` seconds."""
+        deadline = time.monotonic() + timeout
+        while True:
+            run = self.get_run(run_id)
+            if run["status"] in statuses:
+                return run
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"run {run_id} is still {run['status']}")
+            time.sleep(interval)
+
+    def events(self, run_id: str, after_sequence: int = 0, limit: int = 100,
+               types: Optional[list] = None) -> Any:
+        """One page of the run's events: ``{"events", "next_cursor", "has_more"}``."""
+        params = [("after_sequence", str(after_sequence)), ("limit", str(limit))]
+        if types:
+            params.append(("types", json.dumps(types)))
+        return self.get(f"/v1/runs/{self._id(run_id)}/events?{urllib.parse.urlencode(params)}")
+
+    def journal(self, run_id: str, step_id: str) -> Any:
+        """A journaled step's recorded calls, sleeps, waits and markers."""
+        return self._decode(self.get(f"/v1/runs/{self._id(run_id)}/steps/{self._id(step_id)}/journal"))
+
+    def cancel(self, run_id: str, command_id: str, reason: str,
+               expected_revision: Optional[int] = None) -> Any:
+        """Cancel a run. Without ``expected_revision`` it acts on the current revision."""
+        return self._revised(run_id, "cancel", {"command_id": command_id, "reason": reason},
+                             expected_revision)
+
+    def resume(self, run_id: str, command_id: str, expected_revision: Optional[int] = None) -> Any:
+        """Resume a suspended run (after its uncertain effects are settled)."""
+        return self._revised(run_id, "resume", {"command_id": command_id}, expected_revision)
+
+    def signal(self, run_id: str, step_id: str, signal_name: str, value: Any, command_id: str,
+               expected_revision: Optional[int] = None) -> Any:
+        """Deliver a signal to a step waiting for it (a wait step or ``ctx.wait``).
+        Without ``expected_revision`` it acts on the current revision."""
+        return self._revised(run_id, "signals", {"command_id": command_id, "step_id": step_id,
+                                                 "signal_name": signal_name, "value": self._encode(value)},
+                             expected_revision)
+
+    def _revised(self, run_id: str, action: str, body: dict, given: Optional[int]) -> Any:
+        """A command naming a revision. Given one, a stale revision is the caller's
+        to handle; otherwise the current one is read, and read again if the run moved
+        on before the command arrived (a step's own progress)."""
+        path = f"/v1/runs/{self._id(run_id)}/{action}"
+        if given is not None:
+            return self.post(path, {**body, "expected_revision": given})
+        for attempt in range(5):
+            try:
+                return self.post(path, {**body, "expected_revision": self.get_run(run_id)["revision"]})
+            except LoomError as error:
+                if error.code != "stale_revision" or attempt == 4:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
+
+    def replay(self, run_id: str, command_id: str, input: Any = ..., host_run_id: Optional[str] = None) -> Any:
+        """Run a recorded run's definition again as a new run, with its input or ``input``."""
+        body: Dict[str, Any] = {"command_id": command_id}
+        if input is not ...:
+            body["input"] = self._encode(input)
+        if host_run_id is not None:
+            body["host_run_id"] = host_run_id
+        return self.post(f"/v1/runs/{self._id(run_id)}/replay", body)
+
+    def create_read_token(self, run_id: str, ttl_seconds: Optional[int] = None) -> Any:
+        """A token that reads only this run and its stream, for a browser:
+        ``{"token", "workflow_id", "expires_at_unix_ms"}``."""
+        return self.post(f"/v1/runs/{self._id(run_id)}/read-tokens",
+                         {"ttl_seconds": ttl_seconds} if ttl_seconds else {})
+
+    def complete_waitpoint(self, token: str, value: Any = None) -> Any:
+        """Deliver ``value`` to the step that created the waitpoint ``token``."""
+        return self.post(f"/v1/waitpoints/{self._id(token)}", {"value": self._encode(value)})
+
+    def publish_event(self, event_id: str, type: str, payload: Any) -> Any:
+        """Publish an event: it starts matching triggers' runs and wakes matching
+        waits. The ``event_id`` makes a resend harmless."""
+        return self.post("/v1/events", {"event_id": event_id, "type": type, "payload": payload})
+
+    def _encode(self, value: Any) -> Any:
+        return self.codec.encode(value) if self.codec is not None else value
+
+    def _decode(self, value: Any) -> Any:
+        return self.codec.decode(value) if self.codec is not None else value
+
+    @staticmethod
+    def _id(value: str) -> str:
+        return urllib.parse.quote(value, safe="")
 
     def list_runs(self, where: Optional[list] = None, **query: Any) -> Any:
         """One page of runs. ``where`` holds up to 8 search conditions on the run's
@@ -129,7 +251,7 @@ class Client:
         if where is not None:
             params.append(("where", json.dumps(where, separators=(",", ":"))))
         qs = urllib.parse.urlencode(params)
-        return self.get("/v1/runs" + (f"?{qs}" if qs else ""))
+        return self._decode(self.get("/v1/runs" + (f"?{qs}" if qs else "")))
 
     def update_metadata(self, run_id: str, updates: list) -> Any:
         """Set or delete a run's metadata keys (``[{"op": "set", "key": k, "value": v}]``)."""
