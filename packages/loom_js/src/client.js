@@ -253,6 +253,27 @@ export class Client {
   }
 
   /**
+   * Act on the runs a search selects, in a bounded batch: { command_id, reason,
+   * operation, selection, limit?, step_id?, journal?, value? }. operation is
+   * cancel, pause, unpause, resume, retry, rewind or message; selection takes
+   * the list filters (status, name, tag, search, where, time range), at least one.
+   * Resolves with the batch view; call again with the same body while it is pending.
+   */
+  bulkSelect(body) {
+    return this.post("/v1/bulk/select", body);
+  }
+
+  /** What bulkSelect would act on, without acting: { operation, selection, limit? }. */
+  bulkPreview(body) {
+    return this.post("/v1/bulk/preview", body);
+  }
+
+  /** A bulk command's per-run results. */
+  bulkResult(commandId) {
+    return this.get(`/v1/bulk-commands/${encodeURIComponent(commandId)}`);
+  }
+
+  /**
    * Send a synchronous request to a step waiting in code; resolves with its response.
    * Retrying the same requestId returns the same response. Rejects with LoomError
    * code `request_not_accepted` if the step is not waiting for `name`, and

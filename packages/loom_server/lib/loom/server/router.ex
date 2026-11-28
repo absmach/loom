@@ -937,6 +937,19 @@ defmodule Loom.Server.Router do
     )
   end
 
+  # Bulk action on the runs a search selects, and its preview (a read).
+  defp dispatch(%{method: "POST", path_info: ["v1", "bulk", "select"]} = conn, config, p, body) do
+    command(conn, body, :bulk_select, %{}, &Loom.bulk_select(config.instance, p.context, &1))
+  end
+
+  defp dispatch(%{method: "POST", path_info: ["v1", "bulk", "preview"]} = conn, config, p, body) do
+    reply =
+      with {:ok, query} <- Command.decode(body, :bulk_preview),
+           do: Loom.bulk_preview(config.instance, p.context, query)
+
+    result(conn, reply)
+  end
+
   defp dispatch(%{method: "POST", path_info: ["v1", "bulk", action]} = conn, config, p, body)
        when action in ["cancel", "retry"] do
     function = if action == "cancel", do: :bulk_cancel, else: :bulk_retry

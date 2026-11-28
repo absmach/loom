@@ -849,6 +849,52 @@ refused with `run_paused`, unpausing a running one with `run_not_paused`; policy
 actions `pause` and `unpause`. The signal name `loom:unpause` is reserved for the
 engine.
 
+## Bulk actions on a search
+
+`Loom.bulk_select/3` (`POST /v1/bulk/select`, `bulk_select` in the clients) acts on
+every run a search finds, such as stopping all runs of an agent started before a bad
+prompt, or rewinding last night's failed runs once a bug is fixed.
+`Loom.bulk_preview/3` (`POST /v1/bulk/preview`) says first what it would act on.
+
+```elixir
+selection = %{name: "research-agent", status: :failed, tag: "customer:acme"}
+{:ok, %{matched: 40, eligible: 40, selected: 40, sample: runs}} =
+  Loom.bulk_preview(i, context, %{operation: :rewind, selection: selection})
+
+Loom.bulk_select(i, context, %{schema_version: 1, command_id: "fix-1042", operation: :rewind,
+  reason: "tool bug fixed", selection: selection})
+```
+
+- **Selection:** the run list filters: `status`, `name` (exact definition name),
+  `tag`, `search` (text in the name, host run ID or workflow ID), `where`
+  ([search conditions](#searching-runs-by-metadata-and-input)), `worker_build` and
+  the creation time range. At least one is needed (`empty_selection`).
+- **Operations:**
+
+  | Operation | Applies to runs that are | Each item |
+  | --- | --- | --- |
+  | `cancel` | running, waiting for approval, paused, suspended or held | cancels the run |
+  | `pause`, `unpause` | running or waiting for approval; paused | [pauses](#pausing-a-run) or unpauses it |
+  | `resume` | suspended | resumes it |
+  | `retry` | suspended | retries its retry-safe attempt |
+  | `rewind` | finished | [rewinds](#rewind-from-a-step) from `step_id`, or else from its first step in definition order that did not complete |
+  | `message` | running, waiting or paused | sends `value` to its [inbox](#run-inbox-messages-for-agent-sessions) |
+
+- **Bounded batches:** the first `limit` (default 100, at most 1000) matching runs
+  the operation applies to, newest first, are the batch's targets, fixed when the
+  command is first accepted. A run that matches later is not added; take the next
+  batch with a new command ID.
+- **Each item** is the ordinary single-run command, with the run's current revision
+  and its own permission check, so a refusal (a run that finished meanwhile, a
+  denied permission) is that item's result and does not stop the others.
+- **Result:** the batch view of `Loom.bulk_result/3`: each target with `accepted`
+  (and the command's receipt, such as the new run of a rewind) or `rejected` (with
+  the code), and the counts. A batch that ran out of time is `pending`: send the
+  same command again to continue it. A changed command under the same ID is
+  refused (`idempotency_conflict`).
+- **Permissions:** policy action `bulk_select`, then the operation's own for each
+  run. The preview needs only `list`.
+
 ## Restarts
 
 When an instance restarts (a deploy, a crash, `kill -9`), every run that was active

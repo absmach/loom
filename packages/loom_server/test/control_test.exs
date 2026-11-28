@@ -293,6 +293,59 @@ defmodule Loom.Server.ControlTest do
     for target <- retry_targets, do: await_status(target["workflow_id"], :waiting_for_approval)
   end
 
+  test "bulk commands select their runs by a search, after a preview", t do
+    # Unique host run IDs keep other runs in the scope out of the search.
+    tag = "picked-#{System.unique_integer([:positive])}"
+    retry = for n <- 1..2, do: retry_ready(t, "#{tag}-r#{n}")
+    waiting = for n <- 1..2, do: submit_run(t, "#{tag}-c#{n}")
+    selection = %{"search" => tag, "status" => "suspended"}
+
+    assert {:ok, %{"matched" => 2, "eligible" => 2, "sample" => sample}} =
+             Loom.Client.bulk_preview(t.client, %{
+               "operation" => "retry",
+               "selection" => selection
+             })
+
+    assert Enum.sort(Enum.map(sample, & &1["workflow_id"])) ==
+             Enum.sort(Enum.map(retry, & &1["workflow_id"]))
+
+    command = %{
+      "command_id" => tag <> "-retry",
+      "reason" => "inspected",
+      "operation" => "retry",
+      "selection" => selection
+    }
+
+    assert {:ok, retried} = Loom.Client.bulk_select(t.client, command)
+    assert retried["counts"]["accepted"] == 2 and retried["operation"] == "retry"
+    assert retried["selection"] == selection
+    assert {:ok, ^retried} = Loom.Client.bulk_result(t.client, tag <> "-retry")
+    for run <- retry, do: await_status(run["workflow_id"], :waiting_for_approval)
+
+    assert {:error, %{status: 409}} =
+             Loom.Client.bulk_select(t.client, %{command | "reason" => "changed"})
+
+    # Every run of the search waits for approval now; cancel them all.
+    cancel = %{command | "command_id" => tag <> "-cancel", "operation" => "cancel"}
+
+    assert {:ok, cancelled} =
+             Loom.Client.bulk_select(t.client, %{
+               cancel
+               | "selection" => %{"search" => tag, "status" => "waiting_for_approval"}
+             })
+
+    assert cancelled["counts"]["accepted"] == 4
+    for run <- retry ++ waiting, do: await_status(run["workflow_id"], :cancelled)
+
+    for bad <- [
+          %{cancel | "selection" => %{}},
+          %{cancel | "operation" => "delete"},
+          Map.put(cancel, "value", 1),
+          %{cancel | "selection" => %{"colour" => "red"}}
+        ],
+        do: assert({:error, %{status: 422}} = Loom.Client.bulk_select(t.client, bad))
+  end
+
   test "timezone schedules cross the independent HTTP client unchanged", t do
     first = DateTime.to_unix(~U[2099-10-25 00:30:00Z], :millisecond)
 
@@ -622,7 +675,13 @@ defmodule Loom.Server.ControlTest do
   test "a schedule backfills past slots over HTTP and its runs report their slot", t do
     day = 86_400_000
     start = div(System.system_time(:millisecond), day) * day - 3 * day
-    assert {:ok, _} = Loom.Client.create_schedule(t.client, %{schedule_command("past") | "start_at_unix_ms" => start})
+
+    assert {:ok, _} =
+             Loom.Client.create_schedule(t.client, %{
+               schedule_command("past")
+               | "start_at_unix_ms" => start
+             })
+
     {:ok, current} = Loom.Client.schedule(t.client, "past")
 
     backfill = %{
@@ -639,8 +698,11 @@ defmodule Loom.Server.ControlTest do
     occurrences =
       Enum.find_value(1..100, fn _ ->
         case Loom.Client.schedule_history(t.client, "past") do
-          {:ok, %{"occurrences" => [_, _] = o}} -> if Enum.all?(o, &(&1["status"] == "accepted")), do: o
-          _ -> Process.sleep(50) && nil
+          {:ok, %{"occurrences" => [_, _] = o}} ->
+            if Enum.all?(o, &(&1["status"] == "accepted")), do: o
+
+          _ ->
+            Process.sleep(50) && nil
         end
       end)
 

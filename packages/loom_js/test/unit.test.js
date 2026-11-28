@@ -215,6 +215,17 @@ test("the client builds run paths and queries", async () => {
   assert.deepEqual(calls[2].body, { request_id: "q", step_id: "s", name: "n", value: 1, timeout_ms: 100 });
 });
 
+test("the client sends bulk selections, previews and result reads", async () => {
+  const { impl, calls } = fakeFetch([{ body: {} }, { body: {} }, { body: {} }]);
+  const client = new Client({ url: "http://loom", token: "t", fetch: impl });
+  await client.bulkPreview({ operation: "pause", selection: { tag: "x" } });
+  await client.bulkSelect({ command_id: "c", reason: "r", operation: "pause", selection: { tag: "x" }, limit: 5 });
+  await client.bulkResult("a/b");
+  assert.deepEqual(calls.map((c) => c.url), [
+    "http://loom/v1/bulk/preview", "http://loom/v1/bulk/select", "http://loom/v1/bulk-commands/a%2Fb"]);
+  assert.deepEqual(calls[1].body, { command_id: "c", reason: "r", operation: "pause", selection: { tag: "x" }, limit: 5 });
+});
+
 test("Yield is an Error so stack traces work, but isYield tells it apart", () => {
   const y = new Yield("k");
   assert.ok(y instanceof Error && isYield(y) && !isYield(new Error("x")));

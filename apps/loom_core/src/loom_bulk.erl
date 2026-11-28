@@ -1,5 +1,11 @@
-%% Bounded, explicit fan-out through existing control commands. No scheduler,
-%% filter expansion or automatic restart dispatch. Receipts bridge interrupted calls.
+%% Bounded, explicit fan-out through existing control commands. No scheduler
+%% or automatic restart dispatch. Receipts bridge interrupted calls.
+%%
+%% A selected batch (`select`) acts on the runs a search finds: the run list
+%% filters (loom_query) choose, newest first, the first `limit` runs whose
+%% status the operation applies to, and they are fixed when the command is
+%% first accepted. Each item is the ordinary single-run command, with the run's
+%% current revision; `preview` answers what a batch would act on.
 %%
 %% Bad-deploy recovery (`recover_build`) is the one batch whose targets Loom
 %% chooses: the finished runs pinned to the bad worker build (or the named
@@ -12,7 +18,7 @@
 %% the command again continues a batch that ran out of time.
 -module(loom_bulk).
 -include_lib("loom_store/include/loom_store.hrl").
--export([cancel/3, retry/3, result/3, recover_build/3]).
+-export([cancel/3, retry/3, result/3, recover_build/3, select/3, preview/3]).
 
 cancel(Instance, Context, Command) -> command(cancel, Instance, Context, Command).
 retry(Instance, Context, Command) -> command(retry, Instance, Context, Command).
@@ -42,6 +48,156 @@ recover_build(Instance, Context, Command) ->
                 Error -> Error
             end;
         Error -> Error
+    end.
+
+select(Instance, Context, Command) ->
+    case loom_workflow:boundary(bulk_select, Context, Command) of
+        ok ->
+            case check_select(Command) of
+                ok ->
+                    Options = loom_instance:options(Instance),
+                    case loom_authorization:check(Options, bulk_select, Context, Command) of
+                        ok ->
+                            Store = loom_services:store(Options),
+                            Operation = {select, maps:get(operation, Command)},
+                            %% Like build recovery, the search runs outside the
+                            %% batch's transaction, and only for a new batch.
+                            Chosen = case loom_store:get(Store, bulk_commands, key(Context, maps:get(command_id, Command))) of
+                                {ok, _} -> {[], #{}};
+                                _ -> selected_targets(Instance, Options, Context, Command)
+                            end,
+                            case Chosen of
+                                {error, _} = Error -> Error;
+                                _ ->
+                                    case bind(Store, Context, Operation, Command, fun() -> Chosen end) of
+                                        {ok, Batch} -> drive(Instance, Options, Context, Batch);
+                                        Error -> Error
+                                    end
+                            end;
+                        Error -> Error
+                    end;
+                Error -> Error
+            end;
+        Error -> Error
+    end.
+
+%% How many runs the selection matches, how many of them the operation applies
+%% to by status, and the first of those (newest first). Needs list authority.
+preview(Instance, Context, Query) ->
+    case loom_workflow:boundary(bulk_preview, Context, Query) of
+        ok ->
+            case check_selection(maps:get(selection, Query)) of
+                ok ->
+                    Operation = maps:get(operation, Query), Limit = maps:get(limit, Query, 100),
+                    Selection = maps:get(selection, Query),
+                    case loom_query:list(Instance, Context, Selection#{schema_version => 1, after_id => <<>>, limit => 1}) of
+                        {ok, #{aggregate := #{total := Total, by_status := By, as_of_unix_ms := AsOf}}} ->
+                            Eligible = lists:sum([maps:get(S, By, 0) || S <- eligible(Operation)]),
+                            case matching(Instance, Context, Selection, Operation, min(20, Limit)) of
+                                {ok, Sample} ->
+                                    {ok, #{schema_version => 1, operation => Operation, matched => Total,
+                                        eligible => Eligible, selected => min(Eligible, Limit), limit => Limit,
+                                        by_status => By, as_of_unix_ms => AsOf,
+                                        sample => [maps:with([workflow_id, name, status, created_at_unix_ms, tags], S)
+                                            || S <- Sample]}};
+                                Error -> Error
+                            end;
+                        {error, _} = Error -> Error
+                    end;
+                Error -> Error
+            end;
+        Error -> Error
+    end.
+
+%% An operation's own fields only, and a message needs its value.
+check_select(Command) ->
+    Operation = maps:get(operation, Command),
+    Extra = [F || F <- [step_id, journal], maps:is_key(F, Command), Operation =/= rewind]
+        ++ [value || maps:is_key(value, Command), Operation =/= message],
+    case {check_selection(maps:get(selection, Command)), Extra, Operation =:= message andalso not maps:is_key(value, Command)} of
+        {ok, [], false} -> ok;
+        {ok, [], true} -> loom_workflow:error_result(value_required);
+        {ok, _, _} -> loom_workflow:error_result(option_not_allowed);
+        {Error, _, _} -> Error
+    end.
+
+%% A selection names at least one filter: never every run by omission.
+check_selection(Selection) ->
+    case map_size(maps:without([scan_limit], Selection)) of
+        0 -> loom_workflow:error_result(empty_selection);
+        _ -> ok
+    end.
+
+%% The run statuses each operation applies to.
+eligible(cancel) -> [running, waiting_for_approval, paused, suspended, held];
+eligible(pause) -> [running, waiting_for_approval];
+eligible(unpause) -> [paused];
+eligible(resume) -> [suspended];
+eligible(retry) -> [suspended];
+eligible(rewind) -> [completed, failed, cancelled, rejected];
+eligible(message) -> [running, waiting_for_approval, paused].
+
+selected_targets(Instance, Options, Context, Command) ->
+    Operation = maps:get(operation, Command),
+    case matching(Instance, Context, maps:get(selection, Command), Operation, maps:get(limit, Command, 100)) of
+        {ok, Runs} ->
+            Ids = [maps:get(workflow_id, R) || R <- Runs],
+            case {Operation, maps:find(step_id, Command)} of
+                {rewind, {ok, Step}} -> {[#{workflow_id => Id, step_id => Step} || Id <- Ids], #{}};
+                {rewind, error} ->
+                    Store = loom_services:store(Options),
+                    Found = [{Id, unfinished_step(Options, Context, Store, Id)} || Id <- Ids],
+                    {[#{workflow_id => Id, step_id => S} || {Id, {ok, S}} <- Found],
+                     maps:from_list([{Id, #{status => rejected, code => Code}} || {Id, {skip, Code}} <- Found])};
+                _ -> {[#{workflow_id => Id} || Id <- Ids], #{}}
+            end;
+        Error -> Error
+    end.
+
+%% Up to `Limit` matching run summaries the operation applies to, newest first.
+matching(Instance, Context, Selection, Operation, Limit) ->
+    Eligible = eligible(Operation),
+    case maps:find(status, Selection) of
+        {ok, Status} ->
+            case lists:member(Status, Eligible) of
+                true -> matching(Instance, Context, Selection, Eligible, Limit, <<>>, []);
+                false -> {ok, []}
+            end;
+        error ->
+            Narrowed = case Eligible of [Only] -> Selection#{status => Only}; _ -> Selection end,
+            matching(Instance, Context, Narrowed, Eligible, Limit, <<>>, [])
+    end.
+
+matching(_, _, _, _, Left, _, Acc) when Left =< 0 -> {ok, lists:reverse(Acc)};
+matching(Instance, Context, Selection, Eligible, Left, Cursor, Acc) ->
+    Query = Selection#{schema_version => 1, after_id => <<>>, limit => 100, order => created_desc, cursor => Cursor},
+    case loom_query:list(Instance, Context, Query) of
+        {ok, #{workflows := Page, has_more := More, next_cursor := Next}} ->
+            Runs = lists:sublist([W || W <- Page, lists:member(maps:get(status, W), Eligible)], Left),
+            Found = lists:reverse(Runs, Acc),
+            case More andalso Page =/= [] of
+                true -> matching(Instance, Context, Selection, Eligible, Left - length(Runs), Next, Found);
+                false -> {ok, lists:reverse(Found)}
+            end;
+        {error, _} = Error -> Error
+    end.
+
+%% A rewind without a step starts from the run's first step, in definition
+%% order, that did not complete.
+unfinished_step(Options, Context, Store, Id) ->
+    case loom_workflow:lookup(Options, Context, Id) of
+        {ok, P} ->
+            W = loom_workflow:metadata(P),
+            Roles = maps:get(loop_steps, W, #{}),
+            Owner = fun(Expanded) -> maps:get(loop_id, maps:get(Expanded, Roles, #{}), Expanded) end,
+            Steps = maps:from_list([{TaskId, Owner(StepId)} || {StepId, TaskId} <- maps:to_list(maps:get(task_ids, W))]),
+            Unfinished = [maps:get(T#task.id, Steps) || T <- loom_store:workflow_records(Store, tasks, P#project.id),
+                maps:is_key(T#task.id, Steps), T#task.status =/= completed, T#task.status =/= skipped],
+            case [S || #{id := S} <- maps:get(steps, maps:get(definition, W)), lists:member(S, Unfinished)] of
+                [First | _] -> {ok, First};
+                [] -> {skip, no_unfinished_step}
+            end;
+        _ -> {skip, not_found}
     end.
 
 %% {Targets, Settled}: each target `#{workflow_id, step_id, rerun_steps}`, and
@@ -234,10 +390,15 @@ view(Options, Context, #bulk_command{data = D}) ->
     %% Counts describe the currently visible result, not hidden workflow outcomes.
     Counts = maps:from_list([{Status, length([R || #{status := S} = R <- Rows, S =:= Status])}
         || Status <- [accepted, rejected, pending, withheld]]),
-    {ok, #{schema_version => 1, command_id => maps:get(command_id, C), operation => operation(D),
+    View = #{schema_version => 1, command_id => maps:get(command_id, C),
         status => case map_size(Outcomes) =:= length(Targets) of true -> complete; false -> pending end,
         reason => maps:get(reason, C), created_at_unix_ms => maps:get(created_at, D),
-        updated_at_unix_ms => maps:get(updated_at, D), results => Rows, counts => Counts}}.
+        updated_at_unix_ms => maps:get(updated_at, D), results => Rows, counts => Counts},
+    case operation(D) of
+        {select, Operation} -> {ok, View#{operation => Operation, selection => maps:get(selection, C),
+            limit => maps:get(limit, C, 100)}};
+        Operation -> {ok, View#{operation => Operation}}
+    end.
 
 visible(Options, Context, #{workflow_id := Id}, Outcome) ->
     case loom_workflow:lookup(Options, Context, Id) of
@@ -253,25 +414,82 @@ visible(Options, Context, #{workflow_id := Id}, Outcome) ->
 %% Retry uses version 2 so cancellation-only readers fail closed on downgrade.
 format(cancel) -> #{version => 1};
 format(retry) -> #{version => 2, operation => retry};
-format(recover_build) -> #{version => 3, operation => recover_build}.
+format(recover_build) -> #{version => 3, operation => recover_build};
+format({select, Operation}) -> #{version => 4, operation => select, select => Operation}.
 operation(#{version := 1} = Data) ->
     case maps:get(operation, Data, cancel) of cancel -> cancel; _ -> unsupported end;
 operation(#{version := 2, operation := retry}) -> retry;
 operation(#{version := 3, operation := recover_build}) -> recover_build;
+operation(#{version := 4, operation := select, select := Operation}) -> {select, Operation};
 operation(_) -> unsupported.
 action(cancel) -> bulk_cancel;
 action(retry) -> bulk_retry;
-action(recover_build) -> recover_build.
+action(recover_build) -> recover_build;
+action({select, _}) -> bulk_select.
 item(cancel, Id, Workflow, Target, Command) ->
     Target#{schema_version => 1, command_id => item_id(Id, Workflow), reason => maps:get(reason, Command)};
 item(retry, Id, Workflow, Target, _) ->
     Target#{schema_version => 1, command_id => item_id(Id, Workflow)};
 item(recover_build, Id, Workflow, #{step_id := Step, rerun_steps := Also}, Command) ->
     {#{schema_version => 1, command_id => item_id(Id, Workflow), workflow_id => Workflow, step_id => Step,
-        journal => maps:get(journal, Command, fresh)}, Also}.
+        journal => maps:get(journal, Command, fresh)}, Also};
+item({select, Operation}, Id, Workflow, Target, Command) ->
+    {Operation, item_id(Id, Workflow), Target, Command}.
 dispatch(cancel, Instance, Context, Item) -> loom_control:cancel(Instance, Context, Item);
 dispatch(retry, Instance, Context, Item) -> loom_control:retry(Instance, Context, Item);
-dispatch(recover_build, Instance, Context, {Item, Also}) -> loom_control:rewind_with(Instance, Context, Item, Also).
+dispatch(recover_build, Instance, Context, {Item, Also}) -> loom_control:rewind_with(Instance, Context, Item, Also);
+dispatch({select, _}, Instance, Context, {Operation, ItemId, Target, Command}) ->
+    selected(Operation, Instance, Context, ItemId, Target, Command).
+
+%% One selected item as the ordinary single-run command.
+selected(Operation, Instance, Context, ItemId, #{workflow_id := W}, Command)
+        when Operation =:= pause; Operation =:= unpause ->
+    loom_control:Operation(Instance, Context, #{schema_version => 1, command_id => ItemId,
+        workflow_id => W, reason => maps:get(reason, Command)});
+selected(message, Instance, Context, ItemId, #{workflow_id := W}, Command) ->
+    loom_inbox:send(Instance, Context, #{schema_version => 1, workflow_id => W, message_id => ItemId,
+        value => maps:get(value, Command)});
+selected(rewind, Instance, Context, ItemId, #{workflow_id := W, step_id := Step}, Command) ->
+    loom_control:rewind(Instance, Context, (maps:with([journal], Command))#{schema_version => 1,
+        command_id => ItemId, workflow_id => W, step_id => Step});
+selected(Operation, Instance, Context, ItemId, #{workflow_id := W}, Command) ->
+    revised(Operation, Instance, Context, ItemId, W, Command, 3).
+
+%% Cancel, resume and retry name the revision they act on: the run's current
+%% one, read again if the run moved on in between. An item already recorded
+%% on the run (an earlier call that timed out) returns its receipt.
+revised(Operation, Instance, Context, ItemId, W, Command, Tries) ->
+    Options = loom_instance:options(Instance),
+    case loom_workflow:lookup(Options, Context, W) of
+        {ok, P} ->
+            Run = loom_workflow:metadata(P),
+            case maps:find(ItemId, maps:get(commands, Run, #{})) of
+                {ok, #{reply := Reply}} -> {ok, Reply};
+                error ->
+                    Base = #{schema_version => 1, command_id => ItemId, workflow_id => W,
+                        expected_revision => maps:get(revision, Run)},
+                    Item = case Operation of
+                        cancel -> {ok, Base#{reason => maps:get(reason, Command)}};
+                        resume -> {ok, Base};
+                        retry ->
+                            case maps:get(retry, loom_continuation:projection(P, Options)) of
+                                #{step_id := Step, attempt_id := Attempt} when Step =/= null ->
+                                    {ok, Base#{step_id => Step, attempt_id => Attempt}};
+                                #{reason := Code} -> loom_workflow:error_result(Code)
+                            end
+                    end,
+                    case Item of
+                        {ok, Single} ->
+                            case loom_control:Operation(Instance, Context, Single) of
+                                {error, #{code := stale_revision}} when Tries > 1 ->
+                                    revised(Operation, Instance, Context, ItemId, W, Command, Tries - 1);
+                                Result -> Result
+                            end;
+                        Error -> Error
+                    end
+            end;
+        Error -> Error
+    end.
 
 actor(Context) -> maps:get(id, maps:get(actor, Context)).
 key(Context, CommandId) -> hash({maps:get(scope, Context), CommandId}).

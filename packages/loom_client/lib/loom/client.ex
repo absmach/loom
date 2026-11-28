@@ -232,6 +232,15 @@ defmodule Loom.Client do
   def bulk_cancel(client, command), do: request(client, :post, "/v1/bulk/cancel", command)
   def bulk_retry(client, command), do: request(client, :post, "/v1/bulk/retry", command)
 
+  @doc """
+  Act on the runs a search selects: `%{"command_id", "reason", "operation",
+  "selection" => %{...list filters}}`. See `Loom.bulk_select/3`.
+  """
+  def bulk_select(client, command), do: request(client, :post, "/v1/bulk/select", command)
+
+  @doc "What `bulk_select/2` would act on, without acting. See `Loom.bulk_preview/3`."
+  def bulk_preview(client, query), do: request(client, :post, "/v1/bulk/preview", query)
+
   def bulk_result(client, command_id),
     do: request(client, :get, "/v1/bulk-commands/" <> segment(command_id))
 

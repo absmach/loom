@@ -4,7 +4,7 @@
 -export([event_feed/3, scheduled_runs/3]).
 -export([schedule/3, schedules/3, schedule_history/3, schedule_result/3]).
 -export([resources/3, sessions/3, attention/3, measurements/3, attempts/3, spans/3, child_runs/3]).
--export([budget/3, budget_result/3, outstanding_capacity/3, outstanding_capacity_result/3, capacity/3, capacity_result/3, bulk_result/3, get/3, attempt/3, activity/3, events/3, list/3, aggregate/3, history/3, executors/3, telemetry/3]).
+-export([budget/3, budget_result/3, outstanding_capacity/3, outstanding_capacity_result/3, capacity/3, capacity_result/3, bulk_result/3, bulk_preview/3, get/3, attempt/3, activity/3, events/3, list/3, aggregate/3, history/3, executors/3, telemetry/3]).
 
 schedule_call(Instance, Context, Query) -> loom_schedule:query(schedule_get, Instance, Context, Query).
 schedules_call(Instance, Context, Query) -> loom_schedule:query(schedule_list, Instance, Context, Query).
@@ -158,8 +158,10 @@ cursor_binding(Instance, Context, Query) ->
         status => maps:get(status, Query, all), search => maps:get(search, Query, <<>>),
         tag => maps:get(tag, Query, none), worker_build => maps:get(worker_build, Query, none),
         where => maps:get(where, Query, [])},
+    %% Added later: present only when used, so earlier cursors stay valid.
+    Named = maps:merge(Filters, maps:with([name], Query)),
     binary:encode_hex(crypto:hash(sha256, term_to_binary({maps:get(instance_id, loom_instance:options(Instance)),
-        maps:get(scope, Context), Filters}, [deterministic])), lowercase).
+        maps:get(scope, Context), Named}, [deterministic])), lowercase).
 encode_cursor({Created, Id}, Binding) ->
     base64:encode(iolist_to_binary(json:encode(#{created => Created, id => Id, binding => Binding}))).
 decode_cursor(<<>>, _) -> {ok, first};
@@ -324,6 +326,7 @@ matches(Summary, Query) ->
         Created < maps:get(created_before_unix_ms, Query, 9007199254740991),
     InRange andalso Status =:= maps:get(status, Summary) andalso matches_search(Summary, maps:get(search, Query, <<>>))
         andalso matches_tag(Summary, maps:get(tag, Query, none))
+        andalso (not maps:is_key(name, Query) orelse maps:get(name, Summary) =:= maps:get(name, Query))
         andalso (not maps:is_key(worker_build, Query) orelse maps:get(worker_build, Summary, null) =:= maps:get(worker_build, Query)).
 %% Search attributes: every condition matches the run's metadata (set by its steps
 %% or the application) or its input, as `{"metadata": ..., "input": ...}`.
@@ -388,6 +391,9 @@ capacity_result(Instance, Context, Value) ->
 
 bulk_result(Instance, Context, Value) ->
     loom_api:call(fun() -> bulk_result_call(Instance, Context, Value) end).
+
+bulk_preview(Instance, Context, Value) ->
+    loom_api:call(fun() -> loom_bulk:preview(Instance, Context, Value) end).
 
 get(Instance, Context, Value) ->
     loom_api:call(fun() -> get_call(Instance, Context, Value) end).

@@ -15,6 +15,7 @@ defmodule Loom.Server.Query do
     ],
     list: [
       where: :conditions,
+      name: {:text, 256},
       tag: {:text, 64},
       worker_build: {:text, 256},
       after_id: {:text, 256},

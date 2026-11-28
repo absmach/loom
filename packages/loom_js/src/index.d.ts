@@ -56,6 +56,19 @@ export interface FollowOptions {
 }
 
 /** A path and exactly one operator: equals, not_equals, in, not_in, gt, gte, lt, lte, exists, contains or starts_with. */
+export type BulkOperation = "cancel" | "pause" | "unpause" | "resume" | "retry" | "rewind" | "message";
+/** The run list filters a bulk command selects by; at least one. */
+export interface RunSelection {
+  status?: string;
+  name?: string;
+  tag?: string;
+  search?: string;
+  where?: SearchCondition[];
+  worker_build?: string;
+  created_from_unix_ms?: number;
+  created_before_unix_ms?: number;
+  scan_limit?: number;
+}
 export type SearchCondition = ({ path: string[] } & { [operator: string]: Json })
   | { any_of: SearchCondition[] } | { all_of: SearchCondition[] };
 
@@ -74,6 +87,18 @@ export class Client {
   cancel(runId: string, body: { command_id: string; expected_revision: number; reason: string }): Promise<any>;
   pause(runId: string, body: { command_id: string; reason: string; expected_revision?: number }): Promise<any>;
   unpause(runId: string, body: { command_id: string; reason: string; expected_revision?: number }): Promise<any>;
+  bulkSelect(body: {
+    command_id: string;
+    reason: string;
+    operation: BulkOperation;
+    selection: RunSelection;
+    limit?: number;
+    step_id?: string;
+    journal?: "reuse" | "fresh";
+    value?: unknown;
+  }): Promise<any>;
+  bulkPreview(body: { operation: BulkOperation; selection: RunSelection; limit?: number }): Promise<any>;
+  bulkResult(commandId: string): Promise<any>;
   updateMetadata(runId: string, updates: MetadataUpdate[]): Promise<{ workflow_id: string; metadata: Record<string, Json> }>;
   sendMessage(runId: string, body: { message_id: string; value: Json }): Promise<{ workflow_id: string; message_id: string; sequence: number }>;
   /** Ask the running step's code (ctx.onQuery) for live state; nothing is recorded. */

@@ -146,6 +146,31 @@ class Client:
         return self.post(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/unpause",
                          {"command_id": command_id, "reason": reason})
 
+    def bulk_select(self, command_id: str, operation: str, selection: dict, reason: str,
+                    **options: Any) -> Any:
+        """Act on the runs a search selects, in a bounded batch. ``operation`` is
+        ``cancel``, ``pause``, ``unpause``, ``resume``, ``retry``, ``rewind`` or
+        ``message``; ``selection`` takes the list filters (``status``, ``name``,
+        ``tag``, ``search``, ``where``, the creation time range), at least one.
+        ``options``: ``limit`` (default 100, at most 1000), ``step_id`` and
+        ``journal`` for rewind, ``value`` for message. Returns the batch view;
+        call again with the same arguments while its status is ``pending``."""
+        body = {"command_id": command_id, "operation": operation, "selection": selection,
+                "reason": reason, **{k: v for k, v in options.items() if v is not None}}
+        return self.post("/v1/bulk/select", body)
+
+    def bulk_preview(self, operation: str, selection: dict, limit: Optional[int] = None) -> Any:
+        """What ``bulk_select`` would act on, without acting: the matched and
+        eligible counts and the first runs it would take."""
+        body = {"operation": operation, "selection": selection}
+        if limit is not None:
+            body["limit"] = limit
+        return self.post("/v1/bulk/preview", body)
+
+    def bulk_result(self, command_id: str) -> Any:
+        """A bulk command's per-run results."""
+        return self.get(f"/v1/bulk-commands/{urllib.parse.quote(command_id, safe='')}")
+
     def send_message(self, run_id: str, message_id: str, value: Any) -> Any:
         """Send a message to a run's inbox; it queues until a step receives it."""
         if self.codec is not None:

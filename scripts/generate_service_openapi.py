@@ -58,7 +58,7 @@ STATUS = enum("running", "waiting_for_approval", "paused", "cancelling", "comple
 PAGE = {"limit": integer(1, 100), "cursor": string(1024)}
 # A path and one operator, or an any_of / all_of group (components/schemas/Condition).
 CONDITION = {"$ref": "#/components/schemas/Condition"}
-LIST = {**PAGE, "where": array(CONDITION, 1, 8), "tag": string(64), "worker_build": ID, "after_id": string(), "order": enum("workflow_id", "created_desc"),
+LIST = {**PAGE, "where": array(CONDITION, 1, 8), "name": ID, "tag": string(64), "worker_build": ID, "after_id": string(), "order": enum("workflow_id", "created_desc"),
         "search": string(), "status": STATUS, "created_from_unix_ms": integer(),
         "created_before_unix_ms": integer(), "scan_limit": integer(1, 200000),
         "include_execution": BOOL, "execution_scan_limit": integer(1, 200000),
@@ -192,6 +192,18 @@ def generate():
         if name == "retry":
             target.update(step_id=ID, attempt_id=ID)
         add("bulk_" + name, "post", "/v1/bulk/" + name, body=obj({"command_id": ID, "reason": string(4096), "targets": array(obj(target), 1, 20)}))
+    # Bulk action on the runs a search selects, and its preview.
+    OPERATION = enum("cancel", "pause", "unpause", "resume", "retry", "rewind", "message")
+    SELECTION = obj({k: LIST[k] for k in ["status", "name", "tag", "search", "where", "worker_build",
+                                          "created_from_unix_ms", "created_before_unix_ms", "scan_limit"]},
+                    ["status", "name", "tag", "search", "where", "worker_build",
+                     "created_from_unix_ms", "created_before_unix_ms", "scan_limit"])
+    add("bulk_select", "post", "/v1/bulk/select", body=obj({
+        "command_id": ID, "reason": string(4096), "operation": OPERATION, "selection": SELECTION,
+        "limit": integer(1, 1000), "step_id": ID, "journal": enum("reuse", "fresh"), "value": JSON_VALUE},
+        ["limit", "step_id", "journal", "value"]))
+    add("bulk_preview", "post", "/v1/bulk/preview", body=obj({
+        "operation": OPERATION, "selection": SELECTION, "limit": integer(1, 1000)}, ["limit"]))
     add("bulk_result", "get", "/v1/bulk-commands/{command}")
     for name, path, key, value, role in [
         ("capacity", "capacity", "max_workers", integer(0, 1024), "operator"),

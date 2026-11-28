@@ -7,7 +7,38 @@ defmodule Loom.Server.Command do
     {:status, {:enum, [:reported, :not_applicable, :unknown]}},
     {:counters, {:objects, [:name, :unit, :value], 0, 16}}
   ]
+  @bulk_operations [:cancel, :pause, :unpause, :resume, :retry, :rewind, :message]
+  # A bulk selection: the run list filters; the engine checks bounds and requires one.
+  @selection [
+    {:status,
+     {:optional,
+      {:enum,
+       ~w(running waiting_for_approval paused cancelling completed failed rejected cancelled suspended held)a}}},
+    {:name, :optional},
+    {:tag, :optional},
+    {:search, :optional},
+    {:where, {:optional, {:conditions, 1, 8}}},
+    {:worker_build, :optional},
+    {:created_from_unix_ms, :optional},
+    {:created_before_unix_ms, :optional},
+    {:scan_limit, :optional}
+  ]
   @schemas %{
+    bulk_select: [
+      :command_id,
+      :reason,
+      {:operation, {:enum, @bulk_operations}},
+      {:selection, {:object, @selection}},
+      {:limit, :optional},
+      {:step_id, :optional},
+      {:journal, {:optional, {:enum, [:reuse, :fresh]}}},
+      {:value, {:optional, :json}}
+    ],
+    bulk_preview: [
+      {:operation, {:enum, @bulk_operations}},
+      {:selection, {:object, @selection}},
+      {:limit, :optional}
+    ],
     lease_get: [:resource_id],
     lease_prepare: [:resource_id, :command_id, :expected_fence, :holder_id, :ttl_ms],
     lease_activate: [:resource_id, :command_id, :expected_fence, :receipt_ref],

@@ -201,6 +201,10 @@ validate(Type, Value) ->
             submission -> topology(maps:get(definition, Value));
             workflow_list -> time_range(Value), list_cursor(Value), search_valid(Value);
             workflow_aggregate -> time_range(Value), search_valid(Value);
+            bulk_select ->
+                time_range(maps:get(selection, Value)), search_valid(maps:get(selection, Value)),
+                require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
+            bulk_preview -> time_range(maps:get(selection, Value)), search_valid(maps:get(selection, Value));
             workflow_history ->
                 From = maps:get(from_unix_ms, Value), Before = maps:get(before_unix_ms, Value),
                 Width = maps:get(bucket_ms, Value),
@@ -362,7 +366,7 @@ schema(activity) -> object(#{schema_version => version, kind => {enum, [log, eve
     level => {enum, [debug, info, warning, error]}, text => {text, 2048},
     metadata => {optional, json}});
 %% `where`: up to 8 conditions on a run's metadata or input (loom_query).
-schema(workflow_list) -> object(#{schema_version => version, tag => {optional, {text, 64}}, worker_build => {optional, id}, after_id => {text, 256}, limit => {integer, 1, 100},
+schema(workflow_list) -> object(#{schema_version => version, name => {optional, id}, tag => {optional, {text, 64}}, worker_build => {optional, id}, after_id => {text, 256}, limit => {integer, 1, 100},
     where => {optional, {list, event_filter(), 1, 8}},
     include_execution => {optional, {enum, [true, false]}},
     execution_scan_limit => {optional, {integer, 1, 200000}},
@@ -536,6 +540,17 @@ schema(recover_build) -> object(#{schema_version => version, command_id => id,
     workflow_ids => {optional, {list, id, 1, 100}},
     journal => {optional, {enum, [reuse, fresh]}},
     limit => {optional, {integer, 1, 100}}});
+%% Bulk action on the runs a search selects (loom_bulk): the first `limit`
+%% eligible matches, newest first, are fixed when the command is first accepted.
+schema(bulk_select) -> object(#{schema_version => version, command_id => id, reason => {text, 4096},
+    operation => {enum, [cancel, pause, unpause, resume, retry, rewind, message]},
+    selection => selection_schema(), limit => {optional, {integer, 1, 1000}},
+    step_id => {optional, id}, journal => {optional, {enum, [reuse, fresh]}},
+    value => {optional, json}});
+%% What a `bulk_select` with this operation and selection would act on; no effect.
+schema(bulk_preview) -> object(#{schema_version => version,
+    operation => {enum, [cancel, pause, unpause, resume, retry, rewind, message]},
+    selection => selection_schema(), limit => {optional, {integer, 1, 1000}}});
 schema(bulk_cancel) -> object(#{schema_version => version, command_id => id,
     reason => {text, 4096}, targets => {list,
         object(#{workflow_id => id, expected_revision => revision}), 1, 20}});
@@ -599,6 +614,11 @@ schema(_) -> invalid([], unknown_contract).
 
 session_schema() -> object(#{namespace => id, id => id}).
 scope_schema() -> object(#{application => id, tenant => id, resource => id}).
+%% A bulk selection: the run list filters (loom_query), at least one of them.
+selection_schema() ->
+    {object, Fields} = schema(workflow_list),
+    object(maps:with([status, name, tag, search, where, worker_build,
+        created_from_unix_ms, created_before_unix_ms, scan_limit], Fields)).
 limits_schema() -> object(#{max_steps => {integer, 1, 1024},
     max_tokens => {optional, {integer, 0, ?MAX_INTEGER}},
     max_attempts => {integer, 1, 100}, max_duration_ms => {integer, 1, 604800000},

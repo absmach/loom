@@ -160,8 +160,9 @@ URL-encoded), keeps only runs matching all of them, on `/v1/runs` and
 | `after_id` | Text, at most 256 bytes | Empty; ascending workflow-ID order |
 | `order` | `workflow_id` or `created_desc` | `workflow_id` |
 | `cursor` | Text, at most 1024 bytes | Empty; opaque cursor for `created_desc` |
-| `search` | Text, at most 256 bytes | Native search filter |
-| `status` | `running`, `waiting_for_approval`, `cancelling`, `completed`, `failed`, `rejected`, `cancelled`, `suspended` | All readable statuses |
+| `search` | Text, at most 256 bytes | Native search filter (name, host run ID or workflow ID) |
+| `name` | Definition name | Any; only runs of exactly that definition |
+| `status` | `running`, `waiting_for_approval`, `paused`, `cancelling`, `completed`, `failed`, `rejected`, `cancelled`, `suspended`, `held` | All readable statuses |
 | `created_from_unix_ms`, `created_before_unix_ms` | Integer 0–9007199254740991 | Supply both; half-open range, start before end |
 | `scan_limit` | Integer 1–200000 | 10000; bounds candidates before filtering |
 | `include_execution` | Boolean | false |
@@ -284,6 +285,30 @@ reviewed evidence under an existing command ID conflicts. Receipts bind the orig
 actor and exact scope. `bulk_result` requires `read_bulk`; another actor receives 404.
 Receipt reads are passive. Explicitly resubmit the identical command to advance
 pending items; neither reading a receipt nor restarting the service drives a batch.
+
+### Bulk actions on a search
+
+`bulk_select(client, command)` POSTs to `/v1/bulk/select`: `command_id`, nonblank
+`reason`, `operation` (`cancel`, `pause`, `unpause`, `resume`, `retry`, `rewind` or
+`message`) and `selection`, an object of the run list filters (`status`, `name`,
+`tag`, `search`, `where` as a JSON array, `worker_build`, `created_from_unix_ms` with
+`created_before_unix_ms`, `scan_limit`), at least one (`empty_selection`, 422).
+Optional: `limit` (1–1000, default 100); `step_id` and `journal` for `rewind`;
+`value` (JSON) for `message`, where it is required (`value_required`); others are
+refused with `option_not_allowed`. The first `limit` matching runs the operation
+applies to, newest first, are fixed as targets when the command is first accepted,
+and each is sent the ordinary single-run command with its current revision. The
+reply is the bulk view, with `operation`, `selection` and `limit`; continuation,
+receipts, withheld rows and conflicts work as in bulk controls. Policy action
+`bulk_select`, then each item's own. See
+[bulk actions on a search](../../docs/execution-primitives.md#bulk-actions-on-a-search).
+
+`bulk_preview(client, query)` POSTs `operation`, `selection` and optional `limit` to
+`/v1/bulk/preview` and acts on nothing. It returns `matched` and `by_status` (runs
+the selection matches), `eligible` (those the operation applies to), `selected` (how
+many a batch would take), `sample` (the first 20 of them: `workflow_id`, `name`,
+`status`, `created_at_unix_ms`, `tags`) and `as_of_unix_ms`, with `list` and per-run
+`read` authority.
 
 ## Recurring schedules
 

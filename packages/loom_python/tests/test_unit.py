@@ -483,5 +483,31 @@ class PushHandlerTest(unittest.TestCase):
         self.assertEqual((result["statusCode"], _json.loads(result["body"])["outcome"]), (200, "completed"))
 
 
+
+class BulkClientTest(unittest.TestCase):
+    def test_bulk_select_preview_and_result_routes(self):
+        from loom_worker.client import Client
+
+        calls = []
+
+        class Recording(Client):
+            def post(self, path, body):
+                calls.append(("POST", path, body))
+                return {}
+
+            def get(self, path):
+                calls.append(("GET", path, None))
+                return {}
+
+        c = Recording("http://loom", "t")
+        c.bulk_preview("cancel", {"tag": "x"}, limit=5)
+        c.bulk_select("stop", "rewind", {"status": "failed"}, "fix", step_id="b", value=None)
+        c.bulk_result("a/b")
+        self.assertEqual(calls, [
+            ("POST", "/v1/bulk/preview", {"operation": "cancel", "selection": {"tag": "x"}, "limit": 5}),
+            ("POST", "/v1/bulk/select", {"command_id": "stop", "operation": "rewind",
+                                         "selection": {"status": "failed"}, "reason": "fix", "step_id": "b"}),
+            ("GET", "/v1/bulk-commands/a%2Fb", None)])
+
 if __name__ == "__main__":
     unittest.main()

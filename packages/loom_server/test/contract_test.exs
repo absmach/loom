@@ -134,6 +134,7 @@ defmodule Loom.Server.ContractTest do
         # send_message is keyed by its message_id, which returns the same sequence;
         # update_metadata only sets and deletes keys, so a repeated request is harmless;
         # submit_many carries a command_id in every item;
+        # bulk_preview is a read whose selection is too large for a query string;
         # dev time controls move a local virtual clock and deduplicate nothing.
         unless operation["x-client-module"] in [
                  "Loom.Client.Worker",
@@ -153,7 +154,8 @@ defmodule Loom.Server.ContractTest do
                    "clear_step_cache",
                    "create_read_token",
                    "complete_waitpoint",
-                   "submit_many"
+                   "submit_many",
+                   "bulk_preview"
                  ],
                do: assert("command_id" in schema["required"])
 

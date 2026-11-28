@@ -182,6 +182,24 @@ bulk_bounds_test() ->
     ?assertMatch({ok, _}, loom_protocol:validate(bulk_result, #{schema_version => 1, command_id => <<"bulk">>})).
 
 
+bulk_select_bounds_test() ->
+    C = #{schema_version => 1, command_id => <<"b">>, reason => <<"stop">>, operation => cancel,
+        selection => #{name => <<"agent">>, where => [#{path => [<<"input">>, <<"k">>], equals => 1}]}},
+    ?assertEqual({ok, C}, loom_protocol:validate(bulk_select, C)),
+    ?assertMatch({ok, _}, loom_protocol:validate(bulk_select, C#{operation => rewind, step_id => <<"s">>,
+        journal => fresh, limit => 1000})),
+    Bad = [C#{operation => delete}, C#{limit => 0}, C#{limit => 1001}, C#{reason => <<" ">>},
+        C#{selection => #{colour => red}}, C#{selection => #{status => gone}},
+        C#{selection => #{created_from_unix_ms => 0}},
+        C#{selection => #{created_from_unix_ms => 5, created_before_unix_ms => 5}},
+        C#{selection => #{where => [#{path => [<<"other">>, <<"k">>], equals => 1}]}},
+        maps:remove(selection, C), C#{targets => []}],
+    [?assertMatch({error, #{code := invalid_input}}, loom_protocol:validate(bulk_select, V)) || V <- Bad],
+    P = #{schema_version => 1, operation => pause, selection => #{tag => <<"t">>}},
+    ?assertEqual({ok, P}, loom_protocol:validate(bulk_preview, P)),
+    ?assertMatch({error, _}, loom_protocol:validate(bulk_preview, P#{command_id => <<"b">>})).
+
+
 bulk_retry_bounds_test() ->
     T = #{workflow_id => <<"run">>, expected_revision => 1, step_id => <<"draft">>, attempt_id => <<"original">>},
     C = #{schema_version => 1, command_id => <<"bulk-retry">>, reason => <<"verified retry">>, targets => [T]},

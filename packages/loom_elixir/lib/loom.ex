@@ -617,6 +617,64 @@ defmodule Loom do
   def recover_build(instance, context, command),
     do: call(fn -> :loom_control.recover_build(instance, context, command) end)
 
+  @doc """
+  Acts on the runs a search selects: cancel, pause, unpause, resume, retry,
+  rewind or message every match, in bounded batches.
+
+      Loom.bulk_select(i, ctx, %{schema_version: 1, command_id: "stop-old-agents",
+        operation: :cancel, reason: "superseded prompt",
+        selection: %{name: "research-agent", created_before_unix_ms: cutoff,
+          created_from_unix_ms: 0}})
+
+  `selection` takes the `list/3` filters: `status`, `name` (exact definition
+  name), `tag`, `search`, `where` (search conditions on metadata or input),
+  `worker_build`, `created_from_unix_ms` with `created_before_unix_ms`, and
+  `scan_limit`; at least one of them (`empty_selection`). The first `limit`
+  (default 100, at most 1000) matching runs, newest first, whose status the
+  operation applies to are fixed as the batch's targets when the command is
+  first accepted; runs that match later are not added. Run it again under a new
+  command ID for the next batch.
+
+  The statuses each operation applies to: `:cancel` running, waiting for
+  approval, paused, suspended or held runs; `:pause` running or waiting for
+  approval; `:unpause` paused; `:resume` and `:retry` suspended (retry takes
+  the run's retry-safe attempt, as the `continuation` projection of `get/3`
+  names it); `:rewind` finished runs, from `step_id`, or else from each run's
+  first step in definition order that did not complete (`no_unfinished_step`
+  when every step completed), with an optional `journal`; `:message` sends
+  `value` to the inbox of running, waiting or paused runs (`value_required`).
+  `step_id` and `journal` are for rewind only, `value` for message only
+  (`option_not_allowed`).
+
+  Each item is the ordinary single-run command, with the run's current
+  revision, and its own authority; a refusal is that item's result (for
+  example `workflow_not_active` for a run that finished meanwhile). Returns the
+  batch view of `bulk_result/3`, with the `operation`, `selection` and `limit`.
+  A `:pending` batch that ran out of time is continued by calling again with
+  the same command. Requires `:bulk_select`. Preview first with `bulk_preview/3`.
+  """
+  @spec bulk_select(instance(), context(), map()) :: result()
+  def bulk_select(instance, context, command),
+    do:
+      call(fn ->
+        :loom_control.bulk_select(instance, context, Map.put_new(command, :schema_version, 1))
+      end)
+
+  @doc """
+  What `bulk_select/3` with this `operation`, `selection` and `limit` would
+  act on now, without acting: `matched` (runs the selection matches, with
+  `by_status`), `eligible` (those whose status the operation applies to),
+  `selected` (how many a batch would take) and `sample` (the first 20 of
+  them, newest first: `workflow_id`, `name`, `status`, `created_at_unix_ms`,
+  `tags`). Needs `:list` authority, and `:read` for each run counted.
+  """
+  @spec bulk_preview(instance(), context(), map()) :: result()
+  def bulk_preview(instance, context, query),
+    do:
+      call(fn ->
+        :loom_query.bulk_preview(instance, context, Map.put_new(query, :schema_version, 1))
+      end)
+
   @doc "Read the current actor's durable batch outcomes with `:read_bulk`; never dispatches work."
   @spec bulk_result(instance(), context(), binary()) :: result()
   def bulk_result(instance, context, command_id),
@@ -772,6 +830,8 @@ defmodule Loom do
   Use `order: :created_desc` with `cursor: page.next_cursor` for newest-first
   pagination. Cursors bind the instance, scope, time range and filters; they do
   not grant authority. The default keeps the original `after_id` ordering.
+  `name:` keeps only runs of exactly that definition name; `search:` matches
+  text in the name, host run ID or workflow ID.
   `where:` takes up to 8 conditions (`%{path: ["metadata" | "input", ...], equals: v}`
   or another operator, see the conditions in `docs/execution-primitives.md`) that
   must all match the run's metadata or input; `aggregate/3` takes it too.

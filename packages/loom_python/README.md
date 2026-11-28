@@ -124,9 +124,18 @@ The worker renews each claimed attempt's lease every 10 seconds and sets
 check it between steps. A request whose reply is lost is retried with the same body,
 because every worker route replays exactly.
 
-### Payload encryption
+### Controlling runs
 
 `client.pause(run_id, command_id, reason)` and `client.unpause(...)` [pause a run](../../docs/execution-primitives.md#pausing-a-run): no new attempt starts and a running step stops at its next `ctx.step`; unpausing resumes it without repeating recorded calls.
+
+`client.bulk_select(command_id, operation, selection, reason, limit=..., step_id=..., value=...)`
+[acts on the runs a search selects](../../docs/execution-primitives.md#bulk-actions-on-a-search):
+`operation` is `cancel`, `pause`, `unpause`, `resume`, `retry`, `rewind` or `message`, and
+`selection` takes the list filters (`status`, `name`, `tag`, `search`, `where`, the creation
+time range). `client.bulk_preview(operation, selection)` counts what it would act on first,
+and `client.bulk_result(command_id)` reads a batch's per-run results.
+
+### Payload encryption
 
 `codec=AesGcmCodec(keys, current)` on `Worker` and `PushHandler` (and `Client` for
 `send_message` and `follow`) encrypts what goes to Loom and decrypts what comes back;

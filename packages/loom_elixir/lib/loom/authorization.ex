@@ -44,6 +44,11 @@ defmodule Loom.Authorization do
   `:bulk_retry` receives its complete frozen retry batch at the same boundaries;
   each item still needs `:retry` permission and verified retry-safe evidence. Bulk
   authority does not replace the existing admission, dispatch or worker checks.
+  `:bulk_select` receives the complete search-selected batch command (its
+  `operation` and `selection`) before the search and before each pending item;
+  each item still needs that operation's own permission (`:cancel`, `:pause`,
+  `:unpause`, `:resume`, `:retry`, `:signal` for a message, or `:read` and
+  `:submit` for a rewind). `Loom.bulk_preview/3` needs `:list` and `:read`, like a list.
   `:read_bulk` receives `%{schema_version: 1, command_id: id}` and permits reading
   only the creating actor's batch in the current scope. Batch responses recheck
   per-workflow `:read`; revoked or missing workflows have withheld outcomes.
