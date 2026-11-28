@@ -320,6 +320,199 @@ defmodule Loom.ScheduleTest do
     assert {:error, :invalid_timezone} = Loom.Schedule.next_cron("* * * * *", first, "Made/Up")
   end
 
+  # The shared test storage (PostgreSQL in the PostgreSQL run), its own instance
+  # ID and scope; the spec restarts the same instance.
+  defp durable_fixture do
+    operation = %{module: Operation, options: %{}, effect: :read_only}
+
+    spec = [
+      id: Loom.PostgresTestStorage.id(),
+      storage: Loom.PostgresTestStorage.storage(),
+      authorization: %{module: Policy, options: %{}},
+      operations: %{{"fixture.draft", "1"} => operation}
+    ]
+
+    context = %{
+      schema_version: 1,
+      scope: %{application: "sdk", tenant: "tenant", resource: Loom.PostgresTestStorage.id()},
+      actor: %{id: "operator", authority_ref: "grant"}
+    }
+
+    definition = %{Loom.Testing.fixture() | steps: [hd(Loom.Testing.fixture().steps)]}
+    {start_durable(spec), context, definition, spec}
+  end
+
+  defp start_durable(spec),
+    do: start_supervised!(Supervisor.child_spec({Loom, spec}, id: :durable))
+
+  # One scheduler pass at an explicit instant, with the owner's own passes held.
+  defp pass(instance, now) do
+    owner = :loom_instance.service(instance, :loom_instance_recovery)
+    {registry, options} = :sys.get_state(owner)
+    :ok = :sys.suspend(owner)
+
+    try do
+      :ok = :loom_schedule.run_due(registry, options, now)
+    after
+      :sys.resume(owner)
+    end
+  end
+
+  defp gated(definition),
+    do: %{
+      definition
+      | steps: [%{id: "review", kind: :gate, dependencies: [], policy: "review"}]
+    }
+
+  defp overlapping(definition, id, overlap, start),
+    do:
+      Loom.Schedule.create(definition, id, "create-" <> id, %{},
+        interval_ms: 60_000,
+        start_at_unix_ms: start,
+        misfire: :coalesce,
+        misfire_grace_ms: 1000,
+        enabled: true,
+        overlap: overlap,
+        reason: "Overlap fixture"
+      )
+
+  @tag :postgres
+  test "a waiting occurrence survives a restart and starts when the previous run finishes" do
+    {instance, context, definition, spec} = durable_fixture()
+    start = DateTime.to_unix(~U[2099-01-01 00:00:00Z], :millisecond)
+
+    {:ok, _} =
+      Loom.create_schedule(
+        instance,
+        context,
+        overlapping(gated(definition), "kept", :buffer_one, start)
+      )
+
+    pass(instance, start)
+    pass(instance, start + 60_000)
+
+    {:ok, %{occurrences: [%{workflow_id: first}, %{status: :buffered}]}} =
+      Loom.schedule_history(instance, context, "kept")
+
+    :ok = stop_supervised(:durable)
+    instance = start_durable(spec)
+
+    {:ok, %{buffered_sequence: 2, overlap: :buffer_one}} =
+      Loom.schedule(instance, context, "kept")
+
+    {:ok, %{occurrences: [_, %{status: :buffered}]}} =
+      Loom.schedule_history(instance, context, "kept")
+
+    # Restart recovery may still move the run's revision on: read it again until
+    # the cancel names the current one.
+    Enum.find_value(1..200, fn _ ->
+      with {:ok, %{status: :waiting_for_approval} = s} <- Loom.get(instance, context, first),
+           {:ok, _} <- Loom.cancel(instance, context, Loom.Workflow.cancellation(s, "end", "end")) do
+        true
+      else
+        _ -> Process.sleep(25) && nil
+      end
+    end) || flunk("the previous run could not be cancelled")
+
+    {:ok, _} = Loom.Testing.await_status(instance, context, first, :cancelled, timeout: 10_000)
+    pass(instance, start + 60_000)
+
+    assert {:ok, %{occurrences: [_, %{status: :accepted, workflow_id: second}]}} =
+             Loom.schedule_history(instance, context, "kept")
+
+    assert {:ok, %{status: :waiting_for_approval}} =
+             Loom.Testing.await_status(instance, context, second, :waiting_for_approval)
+  end
+
+  test "buffer_one keeps the newest waiting occurrence; cancel_other cancels the previous run" do
+    {instance, context, definition, _} = durable_fixture()
+    start = DateTime.to_unix(~U[2099-01-01 00:00:00Z], :millisecond)
+    minute = 60_000
+    definition = gated(definition)
+
+    for overlap <- [:buffer_one, :cancel_other] do
+      id = Atom.to_string(overlap)
+
+      {:ok, _} =
+        Loom.create_schedule(instance, context, overlapping(definition, id, overlap, start))
+
+      assert {:ok, %{overlap: ^overlap}} = Loom.schedule(instance, context, id)
+    end
+
+    pass = &pass(instance, &1)
+
+    history = fn id ->
+      {:ok, %{occurrences: o}} = Loom.schedule_history(instance, context, id)
+      o
+    end
+
+    cancel = fn run, command_id ->
+      {:ok, s} = Loom.get(instance, context, run)
+      {:ok, _} = Loom.cancel(instance, context, Loom.Workflow.cancellation(s, command_id, "end"))
+      {:ok, _} = Loom.Testing.await_status(instance, context, run, :cancelled, timeout: 10_000)
+    end
+
+    pass.(start)
+    [%{status: :accepted, workflow_id: first}] = history.("buffer_one")
+    [%{status: :accepted, workflow_id: other}] = history.("cancel_other")
+
+    # Due while the previous run waits: kept, not skipped.
+    pass.(start + minute)
+    assert [_, %{status: :buffered, workflow_id: :null}] = history.("buffer_one")
+    assert {:ok, %{buffered_sequence: 2}} = Loom.schedule(instance, context, "buffer_one")
+
+    # A manual run is refused while one is unfinished.
+    {:ok, snapshot} = Loom.schedule(instance, context, "buffer_one")
+
+    assert {:error, %{code: :schedule_overlap}} =
+             Loom.trigger_schedule(
+               instance,
+               context,
+               Loom.Schedule.trigger(snapshot, "now", "manual")
+             )
+
+    # cancel_other stopped the previous run; the next pass starts the waiting one.
+    {:ok, _} = Loom.Testing.await_status(instance, context, other, :cancelled, timeout: 10_000)
+    pass.(start + minute)
+
+    assert [
+             %{status: :accepted},
+             %{status: :accepted, workflow_id: second, cancelled_workflow_id: ^other}
+           ] =
+             history.("cancel_other")
+
+    assert second != other
+
+    # A newer occurrence replaces the waiting one, which is recorded skipped.
+    pass.(start + 2 * minute)
+
+    assert [_, %{status: :skipped, reason: :superseded, superseded_by: 3}, %{status: :buffered}] =
+             history.("buffer_one")
+
+    {:ok, still} = Loom.get(instance, context, first)
+    assert still.status == :waiting_for_approval
+
+    # When the previous run finishes, the waiting one starts.
+    cancel.(first, "end-first")
+    pass.(start + 2 * minute)
+    assert [_, _, %{status: :accepted, workflow_id: third}] = history.("buffer_one")
+    assert {:ok, %{buffered_sequence: :null}} = Loom.schedule(instance, context, "buffer_one")
+
+    # Pausing the schedule drops a waiting occurrence instead of starting it later.
+    pass.(start + 3 * minute)
+    assert %{status: :buffered} = List.last(history.("buffer_one"))
+    {:ok, current} = Loom.schedule(instance, context, "buffer_one")
+
+    {:ok, _} =
+      Loom.set_schedule(instance, context, Loom.Schedule.change(current, "pause", false, "stop"))
+
+    assert %{status: :skipped, reason: :paused} = List.last(history.("buffer_one"))
+    cancel.(third, "end-third")
+    pass.(start + 3 * minute)
+    assert %{status: :skipped} = List.last(history.("buffer_one"))
+    assert length(history.("buffer_one")) == 4
+  end
+
   defp await_new_owner(_, _, 0), do: flunk("recovery owner did not restart")
 
   defp await_new_owner(instance, old, tries) do

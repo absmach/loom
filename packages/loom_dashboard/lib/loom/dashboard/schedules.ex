@@ -267,6 +267,7 @@ defmodule Loom.Dashboard.Schedules do
             "timezone" => "UTC",
             "start" => start,
             "misfire" => "coalesce",
+            "overlap" => "allow",
             "grace" => "0",
             "reason" => ""
           }
@@ -384,9 +385,9 @@ defmodule Loom.Dashboard.Schedules do
 
   defp valid_fields?(fields),
     do:
-      map_size(fields) <= 9 &&
+      map_size(fields) <= 10 &&
         Enum.all?(fields, fn {key, value} ->
-          key in ~w(template interval cadence cron timezone start misfire grace reason) and
+          key in ~w(template interval cadence cron timezone start misfire overlap grace reason) and
             is_binary(value) and byte_size(value) <= 4096 and String.valid?(value)
         end)
 
@@ -417,7 +418,8 @@ defmodule Loom.Dashboard.Schedules do
          {:ok, timing, seconds} <- cadence(fields),
          {:ok, start} <- NaiveDateTime.from_iso8601(normalize_start(fields["start"])),
          ms <- start |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_unix(:millisecond),
-         {:ok, policy, grace} <- misfire(fields, seconds) do
+         {:ok, policy, grace} <- misfire(fields, seconds),
+         {:ok, overlap} <- overlap(fields["overlap"]) do
       command =
         Loom.Schedule.create(
           template.definition,
@@ -429,6 +431,7 @@ defmodule Loom.Dashboard.Schedules do
           start_at_unix_ms: ms,
           misfire: policy,
           misfire_grace_ms: grace * 1000,
+          overlap: overlap,
           reason: reason
         )
 
@@ -461,6 +464,15 @@ defmodule Loom.Dashboard.Schedules do
   defp normalize_start(value) when is_binary(value) and byte_size(value) == 16, do: value <> ":00"
   defp normalize_start(value) when is_binary(value), do: value
   defp normalize_start(_), do: ""
+  defp overlap(nil), do: {:ok, :allow}
+
+  defp overlap(value) do
+    case Enum.find(~w(allow forbid buffer_one cancel_other)a, &(Atom.to_string(&1) == value)) do
+      nil -> :error
+      policy -> {:ok, policy}
+    end
+  end
+
   defp misfire(%{"misfire" => "coalesce"}, _), do: {:ok, :coalesce, 0}
 
   defp misfire(%{"misfire" => "skip", "grace" => grace}, interval) do

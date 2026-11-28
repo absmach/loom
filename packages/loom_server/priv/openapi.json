@@ -13553,7 +13553,9 @@
                     "type": "string",
                     "enum": [
                       "allow",
-                      "forbid"
+                      "forbid",
+                      "buffer_one",
+                      "cancel_other"
                     ]
                   }
                 },

@@ -837,9 +837,12 @@ under their own current permissions, so revocation does not prevent cleanup.
   retain capacity until authorized observed-stop evidence is recorded.
 - `claim` returns 429 `pool_waiting` when named-pool admission must wait. Retry the
   same claim ID; this does not fail the workflow or start execution.
-- `create_schedule` accepts optional `overlap: "allow" | "forbid"`. Existing callers
-  retain `allow`. Manual overlap is 409 `schedule_overlap`; automatic overlap
-  records a skipped occurrence. The policy is immutable in that schedule template.
+- `create_schedule` accepts optional `overlap: "allow" | "forbid" | "buffer_one" |
+  "cancel_other"`. Existing callers retain `allow`. Manual overlap is 409
+  `schedule_overlap`; automatic overlap records a skipped occurrence under `forbid`
+  and a `buffered` one, started when the previous run finishes, under the others
+  (see [overlap](../../docs/scheduling.md#overlap)). The policy is immutable in
+  that schedule template.
 
 See [runtime admission](../../docs/runtime-admission.md)
 for exact bounds, grants, stop-proof requirements and the Airlock accounting bridge.

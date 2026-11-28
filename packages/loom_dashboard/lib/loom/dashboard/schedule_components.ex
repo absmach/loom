@@ -118,6 +118,16 @@ defmodule Loom.Dashboard.ScheduleComponents do
             {time(@state.snapshot.next_due_unix_ms)}{if !@state.snapshot.enabled, do: " · paused"}
           </dd>
           <dt>Missed slots</dt><dd>{policy(@state.snapshot)}</dd>
+          <dt>Overlap</dt><dd>
+            {overlap(Map.get(@state.snapshot, :overlap, :allow))}{if is_integer(
+                                                                       Map.get(
+                                                                         @state.snapshot,
+                                                                         :buffered_sequence
+                                                                       )
+                                                                     ),
+                                                                     do:
+                                                                       " · occurrence #{@state.snapshot.buffered_sequence} waiting"}
+          </dd>
           <dt>Revision</dt><dd>{@state.snapshot.revision}</dd>
           <dt>Automatic actor</dt><dd>{@state.snapshot.owner_actor_id}</dd>
         </dl>
@@ -241,6 +251,18 @@ defmodule Loom.Dashboard.ScheduleComponents do
                 Skip if too late
               </option>
             </select></label>
+            <label for="schedule-overlap">While the previous run is unfinished<select
+              id="schedule-overlap"
+              name="schedule[overlap]"
+            >
+              <option
+                :for={{value, label} <- overlap_choices()}
+                value={value}
+                selected={Map.get(@state.fields, "overlap", "allow") == value}
+              >
+                {label}
+              </option>
+            </select></label>
             <label for="schedule-grace" hidden={@state.fields["misfire"] != "skip"}>Grace period (seconds)<input
               id="schedule-grace"
               name="schedule[grace]"
@@ -292,7 +314,10 @@ defmodule Loom.Dashboard.ScheduleComponents do
             </dd>
             <dt>Start (UTC)</dt><dd>{time(@state.command.start_at_unix_ms)}</dd>
             <dt>Cadence</dt><dd>{cadence(@state.command)} · {@state.command.timezone}</dd>
-            <dt>Missed slots</dt><dd>{policy(@state.command)}</dd><dt>Definition version</dt><dd>
+            <dt>Missed slots</dt><dd>{policy(@state.command)}</dd>
+            <dt>Overlap</dt><dd>{overlap(Map.get(@state.command, :overlap, :allow))}</dd><dt>
+              Definition version
+            </dt><dd>
               {@state.command.definition.definition_version}
             </dd><dt>Policy version</dt><dd>{@state.command.definition.policy_version}</dd><dt>
               Initial state
@@ -439,6 +464,21 @@ defmodule Loom.Dashboard.ScheduleComponents do
   end
 
   defp time(_), do: "—"
+  @doc false
+  def overlap_choices,
+    do: [
+      {"allow", "Start the next run anyway"},
+      {"forbid", "Skip the next run"},
+      {"buffer_one", "Start the next run when it finishes"},
+      {"cancel_other", "Cancel it and start the next run"}
+    ]
+
+  @doc false
+  def overlap(:forbid), do: "Skip a slot due while the previous run is unfinished"
+  def overlap(:buffer_one), do: "Keep the newest due slot until the previous run finishes"
+  def overlap(:cancel_other), do: "Cancel the previous run and start the newest due slot"
+  def overlap(_), do: "Start every due slot"
+
   defp policy(%{misfire: :coalesce}), do: "Run only the latest due slot"
 
   defp policy(s),

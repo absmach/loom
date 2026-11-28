@@ -172,7 +172,7 @@ defmodule Loom do
   range, as `backfill` occurrences (`Loom.Schedule.backfill/5` builds the command).
   At most 1,000 slots per command and 8 queued commands per schedule; works while
   the schedule is paused. Slots start oldest first: one at a time, each after the
-  previous run finished, under `overlap: :forbid`, else up to 10 per pass. Each run
+  previous run finished, under any `overlap` but `:allow`, else up to 10 per pass. Each run
   reports its `schedule` slot (`scheduled_for_unix_ms`), and so do operation
   envelopes. The receipt has `slots`, `first_slot_unix_ms` and `last_slot_unix_ms`;
   errors are `backfill_in_future`, `backfill_too_large`, `backfill_empty` and

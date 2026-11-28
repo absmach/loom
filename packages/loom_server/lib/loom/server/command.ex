@@ -94,7 +94,7 @@ defmodule Loom.Server.Command do
       :misfire_grace_ms,
       :enabled,
       {:misfire, {:enum, [:skip, :coalesce]}},
-      {:overlap, {:optional, {:enum, [:allow, :forbid]}}},
+      {:overlap, {:optional, {:enum, [:allow, :forbid, :buffer_one, :cancel_other]}}},
       {:interval_ms, :optional},
       {:cron, :optional},
       {:once, :optional}

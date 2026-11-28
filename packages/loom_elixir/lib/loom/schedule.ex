@@ -11,6 +11,12 @@ defmodule Loom.Schedule do
   start, interval and misfire policy. `:coalesce` submits only the latest due slot;
   `:skip` also skips that slot when it exceeds the configured grace period.
   This interval builder accepts only UTC. Use `cron/6` for numeric five-field calendars with an IANA `:timezone`. Missing local times are skipped; repeated times produce two UTC occurrences.
+
+  `:overlap` decides what happens to an occurrence due while the schedule's
+  previous run is unfinished: `:allow` (default) starts it anyway, `:forbid`
+  skips it, `:buffer_one` keeps it waiting (one at a time; a newer one replaces
+  it) and starts it when the previous run finishes, and `:cancel_other` also
+  cancels the previous run so the newest starts soon.
   """
   def create(definition, schedule_id, command_id, input, options) do
     %{

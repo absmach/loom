@@ -253,7 +253,7 @@ def generate():
     schedule = obj({"command_id": ID, "schedule_id": ID, "workflow": ID, "version": ID, "input": JSON_VALUE,
                     "reason": string(4096), "start_at_unix_ms": integer(1), "timezone": {**string(128), "description": "IANA timezone for cron; UTC required for fixed intervals. DST gaps are skipped and folds run twice. Rules are pinned when created."},
                     "misfire": enum("skip", "coalesce"), "misfire_grace_ms": integer(0, 31535999999),
-                    "enabled": BOOL, "interval_ms": integer(1000, 31536000000), "cron": string(), "once": {"const": True, "description": "Run once at start_at_unix_ms (UTC)."}, "overlap": enum("allow", "forbid")}, ["interval_ms", "cron", "once", "overlap"])
+                    "enabled": BOOL, "interval_ms": integer(1000, 31536000000), "cron": string(), "once": {"const": True, "description": "Run once at start_at_unix_ms (UTC)."}, "overlap": enum("allow", "forbid", "buffer_one", "cancel_other")}, ["interval_ms", "cron", "once", "overlap"])
     schedule["oneOf"] = [{"required": ["interval_ms"], "properties": {"timezone": {"const": "UTC"}}, "not": {"anyOf": [{"required": ["cron"]}, {"required": ["once"]}]}},
                          {"required": ["cron"], "not": {"anyOf": [{"required": ["interval_ms"]}, {"required": ["once"]}]}},
                          {"required": ["once"], "properties": {"timezone": {"const": "UTC"}}, "not": {"anyOf": [{"required": ["interval_ms"]}, {"required": ["cron"]}]}}]

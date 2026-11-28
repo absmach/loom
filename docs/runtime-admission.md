@@ -219,8 +219,9 @@ Capture retries are idempotent; session recovery never starts another command.
 Finished session records can be removed only after the server has recorded both
 completion and stop. Unknown effects stay visible for application reconciliation.
 
-`overlap: forbid` is an optional immutable schedule setting. Legacy schedules default
-to `allow`. A manual trigger is refused with `schedule_overlap` while its previous
+`overlap: forbid` is an optional immutable schedule setting (`buffer_one` and
+`cancel_other` instead start the occurrence once the previous run finishes; see
+[overlap](scheduling.md#overlap)). Legacy schedules default to `allow`. A manual trigger is refused with `schedule_overlap` while its previous
 run is unresolved. Automatic occurrences are recorded as skipped with reason
 `overlap`, advancing the cadence without starting another run. Suspended or missing
 previous-run evidence blocks overlap. Existing coalesce/skip semantics bound missed

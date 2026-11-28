@@ -9,6 +9,12 @@
 %% each waits for the previous run to finish instead of being skipped; otherwise
 %% up to 10 slots start per pass. Every run of a schedule carries its slot
 %% (`schedule` in its projection and operation envelopes).
+%%
+%% Overlap: `allow` starts every occurrence; `forbid` skips one that is due while
+%% the previous run is unfinished; `buffer_one` keeps it (one at a time: a newer
+%% one replaces it, recorded skipped as `superseded`) and starts it when the
+%% previous run finishes; `cancel_other` also cancels the previous run, as the
+%% schedule's owner with its `cancel` authority, so the newest starts soon.
 -module(loom_schedule).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([call/4, query/4, initialize/1, command/5, run_due/2, run_due/3]).
@@ -103,10 +109,10 @@ apply_command(Action, {ok, #workflow_schedule{data = #{version := 1} = S}}, Opti
     end;
 apply_command(_, _, _, _, _) -> err(unsupported_schedule_version).
 
-update(set_schedule, _, _, C, #{revision := R} = S) when R < ?MAX ->
+update(set_schedule, Options, Context, C, #{revision := R} = S) when R < ?MAX ->
     case maps:get(enabled, C) andalso maps:get(next_due, S) =:= null of
         true -> err(schedule_exhausted);
-        false -> {ok, S#{revision => R + 1, enabled => maps:get(enabled, C)},
+        false -> {ok, (drop_buffered(Options, Context, C, S))#{revision => R + 1, enabled => maps:get(enabled, C)},
             #{expected_revision => R, previous_enabled => maps:get(enabled, S)}}
     end;
 update(set_schedule, _, _, _, _) -> err(schedule_revision_exhausted);
@@ -210,7 +216,8 @@ projection(Options, S) ->
         schedule_id => maps:get(schedule_id, C), name => maps:get(name, D),
         definition_version => maps:get(definition_version, D), policy_version => maps:get(policy_version, D),
         owner_actor_id => actor(maps:get(context, S)), next_due_unix_ms => maps:get(next_due, S),
-        pending_sequence => maps:get(pending, S), interval_ms => maps:get(interval_ms, C, null),
+        pending_sequence => maps:get(pending, S), buffered_sequence => maps:get(buffered, S, null),
+        interval_ms => maps:get(interval_ms, C, null),
         cron => maps:get(cron, C, null), once => maps:get(once, C, false),
         start_at_unix_ms => maps:get(start_at_unix_ms, C), timezone => maps:get(timezone, C),
         timezone_database => maps:get(version, maps:get(timezone_rules, S, #{version => <<"UTC">>})),
@@ -227,7 +234,8 @@ run_due(Registry, Options) -> run_due(Registry, Options, utc_ms()).
 run_due(Registry, Options, Now) ->
     Rows = schedules(Options),
     Due = lists:sort([Key || #workflow_schedule{id = Key, data = #{version := 1} = S} <- Rows,
-        maps:get(pending, S) =/= null orelse maps:get(backfill, S, []) =/= [] orelse (maps:get(enabled, S) andalso
+        maps:get(pending, S) =/= null orelse maps:get(backfill, S, []) =/= [] orelse
+            maps:get(buffered, S, null) =/= null orelse (maps:get(enabled, S) andalso
             is_integer(maps:get(next_due, S)) andalso maps:get(next_due, S) =< Now)]),
     %% Round-robin discovery prevents unavailable submissions from starving other
     %% schedules. This cursor is only a fairness hint; all work identity is durable.
@@ -237,6 +245,8 @@ run_due(Registry, Options, Now) ->
     Batch = lists:sublist(Ordered, 16),
     lists:foreach(fun(Key) ->
         claim_due(Options, Key, Now),
+        cancel_previous(Registry, Options, Key),
+        release_buffered(Options, Key),
         finish_pending(Registry, Options, Key),
         backfill(Registry, Options, Key, ?BACKFILL_PER_PASS)
     end, Batch),
@@ -251,13 +261,92 @@ claim_due(Options, Key, Now) ->
                 case loom_schedule_time:due(S, Now) of
                     not_due -> ok;
                     Plan0 ->
-                        Plan = case overlap(Options,S) of true->Plan0#{status=>skipped,reason=>overlap};false->Plan0 end,
+                        Policy = policy(S),
+                        Plan = case {overlap(Options, S), Policy, maps:get(status, Plan0)} of
+                            {true, forbid, _} -> Plan0#{status => skipped, reason => overlap};
+                            {true, _, pending} -> Plan0#{status => buffered};
+                            _ -> Plan0
+                        end,
                         Occ = occurrence(Options, S, maps:get(context, S),
                             {scheduled, maps:get(scheduled_for_unix_ms, Plan)},
                             (maps:remove(next_due, Plan))#{kind => scheduled}),
                         Next = maps:get(next_due, Plan),
-                        Updated = save_occurrence(Options, S#{next_due => Next, enabled => Next =/= null}, Occ),
+                        S1 = S#{next_due => Next, enabled => Next =/= null},
+                        Updated = case maps:get(status, Occ) of
+                            buffered -> buffer(Options, Key, S1, Occ, Policy);
+                            _ -> save_occurrence(Options, S1, Occ)
+                        end,
                         put_schedule(Store, Key, Updated)
+                end;
+            _ -> ok
+        end
+    end).
+
+%% Keep one occurrence waiting for the previous run; a waiting one it replaces
+%% is recorded skipped. Under cancel_other, ask for the previous run's cancellation.
+buffer(Options, Key, S, Occ, Policy) ->
+    Store = store(Options), N = maps:get(sequence, Occ),
+    case maps:get(buffered, S, null) of
+        null -> ok;
+        Old ->
+            {ok, #schedule_occurrence{data = O}} = loom_store:get(Store, schedule_occurrences, {Key, Old}),
+            ok = loom_store:put(Store, schedule_occurrences, #schedule_occurrence{id = {Key, Old},
+                data = O#{status => skipped, reason => superseded, superseded_by => N,
+                    finished_at_unix_ms => utc_ms()}})
+    end,
+    ok = loom_store:put(Store, schedule_occurrences, #schedule_occurrence{id = {Key, N}, data = Occ}),
+    Cancel = case Policy of cancel_other -> maps:get(last_workflow_id, S); _ -> null end,
+    S#{last_sequence => N, buffered => N, cancel_previous => Cancel}.
+
+%% Pausing a schedule drops the occurrence waiting for the previous run: a
+%% paused schedule starts nothing on its own.
+drop_buffered(Options, Context, #{enabled := false}, #{buffered := N} = S) when is_integer(N) ->
+    Store = store(Options), Key = key(Context, maps:get(schedule_id, maps:get(template, S))),
+    {ok, #schedule_occurrence{data = O}} = loom_store:get(Store, schedule_occurrences, {Key, N}),
+    ok = loom_store:put(Store, schedule_occurrences, #schedule_occurrence{id = {Key, N},
+        data = O#{status => skipped, reason => paused, finished_at_unix_ms => utc_ms()}}),
+    S#{buffered => null, cancel_previous => null};
+drop_buffered(_, _, _, S) -> S.
+
+%% Ask once per pass, idempotently, for the previous run to stop.
+cancel_previous(Registry, Options, Key) ->
+    Store = store(Options),
+    case loom_store:get(Store, workflow_schedules, Key) of
+        {ok, #workflow_schedule{data = #{cancel_previous := Id, buffered := N} = S}} when is_binary(Id) ->
+            case loom_store:get(Store, projects, Id) of
+                {ok, P = #project{status = active}} ->
+                    Context = maps:get(context, S),
+                    case authorize(Options, cancel, Context, #{workflow_id => Id}) of
+                        ok ->
+                            Cancel = #{schema_version => 1, workflow_id => Id,
+                                command_id => <<"schedule-cancel-", (integer_to_binary(N))/binary>>,
+                                expected_revision => maps:get(revision, loom_workflow:metadata(P)),
+                                reason => <<"schedule_overlap: a newer occurrence is due">>},
+                            _ = loom_control:cancel_child(Registry, Options, Context, Cancel),
+                            ok;
+                        _ -> ok
+                    end;
+                _ -> ok
+            end;
+        _ -> ok
+    end.
+
+%% A waiting occurrence becomes the pending one once the previous run finished.
+release_buffered(Options, Key) ->
+    Store = store(Options),
+    loom_store:transaction(Store, fun() ->
+        case loom_store:get(Store, workflow_schedules, Key) of
+            {ok, #workflow_schedule{data = #{version := 1, pending := null, buffered := N} = S}} when is_integer(N) ->
+                case overlap(Options, S) of
+                    true -> ok;
+                    false ->
+                        {ok, #schedule_occurrence{data = O}} = loom_store:get(Store, schedule_occurrences, {Key, N}),
+                        Released = case maps:get(cancel_previous, S, null) of
+                            null -> O#{status => pending, released_at_unix_ms => utc_ms()};
+                            Id -> O#{status => pending, released_at_unix_ms => utc_ms(), cancelled_workflow_id => Id}
+                        end,
+                        ok = loom_store:put(Store, schedule_occurrences, #schedule_occurrence{id = {Key, N}, data = Released}),
+                        put_schedule(Store, Key, S#{pending => N, buffered => null, cancel_previous => null})
                 end;
             _ -> ok
         end
@@ -372,14 +461,16 @@ finish(Store, Key, N, Result) ->
 %% Called under the same writer transaction as occurrence admission. Suspended
 %% or missing history cannot prove cleanup and therefore prevents overlap.
 overlap(Options,S)->
-    case {maps:get(overlap,maps:get(template,S),allow),maps:get(last_workflow_id,S,none)} of
-        {forbid,Id} when Id=/=none->
+    case {policy(S),maps:get(last_workflow_id,S,none)} of
+        {Policy,Id} when Policy=/=allow, Id=/=none->
             case loom_store:get(store(Options),projects,Id) of
                 {ok,#project{status=Status}}->not lists:member(Status,[completed,failed,cancelled,rejected]);
                 _->true
             end;
         _->false
     end.
+
+policy(S) -> maps:get(overlap, maps:get(template, S), allow).
 
 action(trigger_schedule) -> trigger_schedule;
 action(_) -> manage_schedules.

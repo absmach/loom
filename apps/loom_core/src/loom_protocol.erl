@@ -317,7 +317,7 @@ schema(create_schedule) -> object(#{schema_version => version, command_id => id,
     definition => schema(definition), input => json, reason => {text, 4096},
     interval_ms => {optional, {integer, 1000, 31536000000}}, cron => {optional, {text, 256}},
     once => {optional, {enum, [true]}}, start_at_unix_ms => {integer, 1, ?MAX_INTEGER},
-    overlap => {optional, {enum, [allow, forbid]}},
+    overlap => {optional, {enum, [allow, forbid, buffer_one, cancel_other]}},
     timezone => {text, 128}, misfire => {enum, [skip, coalesce]},
     misfire_grace_ms => {integer, 0, 31535999999}, enabled => {enum, [true, false]}});
 schema(set_schedule) -> object(#{schema_version => version, command_id => id, schedule_id => id,

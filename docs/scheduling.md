@@ -34,7 +34,9 @@ instants are always UTC, and the cadence is labelled with its timezone.
 - Non-hour changes and skipped dates use the same rule. This includes Lord Howe's
   half-hour changes and Samoa's skipped December 30, 2011.
 - `overlap: :forbid` skips the second occurrence if the preceding workflow remains
-  unresolved. `:allow` permits both. DST policy never bypasses overlap or authority.
+  unresolved, and `:buffer_one` or `:cancel_other` start it after the first
+  ([overlap](#overlap)). `:allow` permits both. DST policy never bypasses overlap
+  or authority.
 
 These policies are fixed. There is no implicit move to a later local time or
 configurable choice of the first/second repeated occurrence.
@@ -45,6 +47,30 @@ existing 1970–2199 UTC horizon. Cron supports numbers, wildcards, ranges, list
 steps with the existing day-of-month/day-of-week semantics. Fixed intervals still
 require `timezone: "UTC"` and measure elapsed milliseconds; a 24-hour interval is
 not a daily local-time calendar.
+
+## Overlap
+
+`overlap` decides what happens to an occurrence that is due while the schedule's
+previous run has not finished:
+
+| Policy | The occurrence |
+| --- | --- |
+| `allow` (default) | starts anyway, beside the previous run |
+| `forbid` | is skipped (recorded `skipped`, reason `overlap`) |
+| `buffer_one` | waits (recorded `buffered`) and starts when the previous run finishes |
+| `cancel_other` | waits, and the previous run is cancelled so it starts soon |
+
+At most one occurrence waits: a newer due occurrence replaces it, and the replaced
+one is recorded `skipped` with reason `superseded` and `superseded_by` (its
+sequence). The schedule's projection reports the waiting one as
+`buffered_sequence`. A started waiting occurrence records `released_at_unix_ms`,
+and under `cancel_other` the run it cancelled (`cancelled_workflow_id`).
+`cancel_other` cancels as the schedule's owner and needs its `cancel` authority
+for that run; without it the occurrence simply waits. Pausing the schedule drops
+a waiting occurrence (`skipped`, reason `paused`), so a paused schedule starts
+nothing by itself. Under every policy but `allow`, a manual trigger is refused
+with `schedule_overlap` while the previous run is unfinished, backfilled slots
+wait for it, and a suspended previous run counts as unfinished.
 
 ## Catch-up and restart
 
@@ -81,7 +107,7 @@ backfill commands can be queued per schedule. The range must have ended
 (`backfill_too_large`); slots before the schedule's `start_at_unix_ms` do not
 exist. Backfill works while the schedule is paused and does not move its cursor.
 
-Slots start oldest first. Under `overlap: :forbid` each waits until the previous
+Slots start oldest first. Under any `overlap` but `allow` each waits until the previous
 run of the schedule has finished (it is not skipped); otherwise up to 10 start per
 scheduler pass, about every second. Each occurrence's identity derives from the
 command and slot, so a restart neither loses nor repeats one. The schedule's
