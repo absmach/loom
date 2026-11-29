@@ -128,6 +128,34 @@ class IntegrationTest(unittest.TestCase):
         done = self.run_until(run_id, "completed", timeout=20)
         self.assertEqual(done["steps"][0]["output"], {"signalled": True, "value": {"by": "reviewer"}})
 
+    def test_a_recorded_run_is_replayed_against_changed_code(self):
+        from agent_handlers import research
+        from loom_worker import replay, StepError  # noqa: F401
+        run_id = self.submit("replay")
+        self.run_until(run_id, "completed", timeout=20)
+        with open(self.log) as log:
+            before = log.read()
+        same = replay(self.app, run_id, "agent", research)
+        self.assertEqual((same["status"], same["completed"], same["requested"]), ("ok", True, ["search", "charge"]))
+        self.assertEqual(same["result"]["charge"], {"called": "charge"})
+
+        def changed(ctx):
+            ctx.step("search", "read_only", lambda: 1, input={"q": "café ☕", "limit": 3})
+            return None
+        report = replay(self.app, run_id, "agent", changed)
+        self.assertEqual(report["status"], "diverged")
+        self.assertEqual(report["divergences"][0]["key"], "search")
+        self.assertEqual(report["divergences"][0]["reason"], "input_changed")
+
+        def dropped(ctx):
+            ctx.step("search", "read_only", lambda: 1,
+                     input={"q": "café ☕", "limit": 2.5, "filters": {"z": [1, None, True], "a": {}}})
+            return "short"
+        report = replay(self.app, run_id, "agent", dropped)
+        self.assertEqual((report["status"], report["divergences"][0]["reason"]), ("diverged", "not_requested"))
+        with open(self.log) as log:
+            self.assertEqual(log.read(), before)
+
     def test_a_call_retries_by_its_own_policy(self):
         run_id = self.submit("retry")
         done = self.run_until(run_id, "completed", timeout=30)

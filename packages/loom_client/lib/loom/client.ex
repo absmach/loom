@@ -179,6 +179,17 @@ defmodule Loom.Client do
   def journal(client, id, step),
     do: get_query(client, path(id) <> "/steps/" <> segment(step) <> "/journal", [])
 
+  @doc "A recorded step's envelope and status, for replay checking."
+  def replay_step(client, id, step),
+    do: get_query(client, path(id) <> "/steps/" <> segment(step) <> "/replay", [])
+
+  @doc """
+  Answer one journal request of code being replay-checked against the recorded
+  step: `%{"requested" => keys, "request" => begin}` or `%{"requested" => keys, "done" => true}`.
+  """
+  def replay_check(client, id, step, body),
+    do: request(client, :post, path(id) <> "/steps/" <> segment(step) <> "/replay-check", body)
+
   def attempts(client, id, options \\ []),
     do: get_query(client, path(id) <> "/attempts", options)
 

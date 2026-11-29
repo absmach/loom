@@ -171,6 +171,12 @@ defmodule Loom.Server.Workers do
     end
   end
 
+  @doc false
+  # A journal begin as a worker sends it, without attempt identity (replay checks).
+  def journal_request(body) when is_map(body) do
+    if Enum.all?(Map.keys(body), &Map.has_key?(@fields, &1)), do: decode(body), else: :error
+  end
+
   @json_fields [:input, :result, :data, :push, :filter, :updates, :question, :answer_schema]
 
   defp decode(body) do

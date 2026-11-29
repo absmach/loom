@@ -639,6 +639,74 @@ defmodule Loom.Server.RemoteJournalTest do
              Loom.Client.resolve_step(c.app, c.id, %{body | "outcome" => "maybe"})
   end
 
+  test "a recorded remote step is replay-checked over HTTP", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+
+    call =
+      Map.merge(first, %{"key" => "search", "effect" => "read_only", "input" => %{"q" => 1.5}})
+
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, call)
+
+    assert {:ok, _} =
+             W.journal_commit(
+               c.worker,
+               Map.merge(first, %{"key" => "search", "outcome" => "completed", "result" => [1, 2]})
+             )
+
+    wait =
+      Map.merge(first, %{
+        "key" => "approval",
+        "kind" => "wait",
+        "signal_name" => "go",
+        "timeout_ms" => 600_000
+      })
+
+    assert {:ok, %{"state" => "yield"}} = W.journal_begin(c.worker, wait)
+    assert {:ok, _} = W.complete(c.worker, yielded(first, "approval"))
+
+    assert {:ok,
+            %{
+              "envelope" => %{"workflow_id" => id, "input" => _},
+              "step_status" => "waiting_signal"
+            }} =
+             eventually(fn ->
+               case Loom.Client.replay_step(c.app, c.id, "draft") do
+                 {:ok, %{"step_status" => "waiting_signal"}} = ok -> ok
+                 _ -> false
+               end
+             end)
+
+    assert id == c.id
+    request = Map.take(call, ["key", "effect", "input"])
+    check = &Loom.Client.replay_check(c.app, c.id, "draft", &1)
+
+    assert {:ok, %{"state" => "completed", "result" => [1, 2]}} =
+             check.(%{"requested" => [], "request" => request})
+
+    assert {:ok,
+            %{
+              "state" => "stop",
+              "reason" => "diverged",
+              "divergence" => %{"key" => "search", "reason" => "input_changed"}
+            }} =
+             check.(%{"requested" => [], "request" => %{request | "input" => %{"q" => 2}}})
+
+    assert {:ok, %{"state" => "stop", "reason" => "frontier", "key" => "approval"}} =
+             check.(%{
+               "requested" => ["search"],
+               "request" => Map.take(wait, ["key", "kind", "signal_name", "timeout_ms"])
+             })
+
+    assert {:ok, %{"status" => "ok", "divergences" => []}} =
+             check.(%{"requested" => ["search"], "done" => true})
+
+    assert {:error, %{status: 422}} =
+             check.(%{"requested" => [], "request" => %{"key" => "x", "bogus" => 1}})
+
+    assert {:error, %{status: 404}} = Loom.Client.replay_step(c.app, c.id, "nope")
+  end
+
   test "a remote worker's call retries after it raises, by its own policy", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)

@@ -152,3 +152,47 @@ a new run of the step and takes the new branch.
 Once no run that started on the old code remains, delete the old branch and keep
 the call, or remove both. Temporal's `patched`/`getVersion` decide the same way from
 workflow history; Loom decides per step, from its journal.
+
+## Checking a change against recorded runs
+
+Before deploying a change to a journaled step, replay recorded runs against the
+new code. A replay runs the handler with the step's recorded input, and Loom
+answers each journal request it makes (`step`, sleeps, waits, asks, spawns,
+patch markers) from what the run recorded, after normalizing and digesting it
+exactly as a real attempt's request. No call runs, nothing is written and the
+run is not touched:
+
+```python
+from loom_worker import Client, replay
+
+report = replay(Client(url, token), run_id, "agent", research)
+assert report["status"] == "ok", report["divergences"]
+```
+
+`replay(client, runId, stepId, handler)` in JavaScript, `loom.Replay(ctx, client,
+runID, stepID, handler, codec)` in Go and `Loom.Testing.replay(instance, context,
+run_id, step_id, module, options)` in Elixir do the same; pass the workers'
+payload codec when payloads are encrypted. The report's `status` is:
+
+- `ok`: the code asked for what the run recorded. With `completed` it returned
+  (its `result` is in the report); otherwise it stopped at `stopped_at`, where the
+  recording ends: a call the run had not made yet, or a pause still waiting.
+- `diverged`: a real attempt of this run would get `journal_divergence` (or take a
+  different path). Each divergence names the `key` and `reason`:
+  `input_changed`, `effect_changed` or `kind_changed` (the call under that key
+  changed, with the `recorded` kind and effect), `not_recorded` (a call the run
+  never made, while recorded calls are still ahead or the step had finished) or
+  `not_requested` (a finished step's recorded call the new code no longer makes).
+  Guard such a change with a [patch marker](#changing-code-while-runs-are-in-flight):
+  an unrecorded marker answers `false` while recorded calls are ahead, as a real
+  attempt does, so the run keeps its old path.
+- `crashed`: the code raised before the recording ended (the error is in `result`).
+
+Replay a sample of recent runs per operation in CI, for example from
+`GET /v1/runs?status=completed` and the runs still waiting. Code that catches
+errors must rethrow the one that stops the replay, as it does a `Yield`. On the
+wire: `GET /v1/runs/:id/steps/:step/replay` returns the recorded envelope and
+step status, and `POST /v1/runs/:id/steps/:step/replay-check` answers one journal
+request (`request`, the keys `requested` before it) or `done`; both need read
+access to the run.
+

@@ -97,6 +97,75 @@ func TestIntegrationRunClient(t *testing.T) {
 	}
 }
 
+// A run a Go worker recorded is replayed against the same and changed code.
+func TestIntegrationReplay(t *testing.T) {
+	url := os.Getenv("LOOM_URL")
+	if url == "" {
+		t.Skip("LOOM_URL is not set")
+	}
+	ctx := context.Background()
+	app := NewClient(url, "app")
+	ran := 0
+	input := map[string]any{"q": "café ☕", "limit": 2.5, "filters": map[string]any{"z": []any{1, nil, true}, "a": map[string]any{}}}
+	handler := func(c *Context) (any, error) {
+		hits, err := Step(c, "search", ReadOnly, func(StepInfo) (int, error) { ran++; return 3, nil }, StepOptions{Input: input})
+		if err != nil {
+			return nil, err
+		}
+		id, err := Step(c, "charge", IdempotentMutation, func(StepInfo) (string, error) { ran++; return "c1", nil },
+			StepOptions{Input: map[string]any{"amount": 5}})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"hits": hits, "charge": id}, nil
+	}
+	worker := &Worker{Client: NewClient(url, "worker"), Name: fmt.Sprintf("go-replay-%d", time.Now().UnixNano()), Logger: quiet,
+		Handlers: map[Operation]Handler{{"agent.research", "1"}: handler}}
+	tag := fmt.Sprintf("go-replay-%d", time.Now().UnixNano())
+	id, err := app.Submit(ctx, Submission{CommandID: tag, Workflow: "research", Version: "1", Input: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	done := make(chan Run, 1)
+	go func() { run, _ := app.WaitFor(wait, id); done <- run }()
+	for run := Run(nil); run == nil; {
+		_, _ = worker.RunOnce(wait)
+		select {
+		case run = <-done:
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	before := ran
+	same, err := Replay(ctx, app, id, "agent", handler, nil)
+	if err != nil || same.Status != "ok" || !same.Completed || fmt.Sprint(same.Requested) != "[search charge]" {
+		t.Fatalf("same %+v %v", same, err)
+	}
+	changed, err := Replay(ctx, app, id, "agent", func(c *Context) (any, error) {
+		_, err := Step(c, "search", ReadOnly, func(StepInfo) (int, error) { return 0, nil },
+			StepOptions{Input: map[string]any{"q": "other"}})
+		return nil, err
+	}, nil)
+	if err != nil || changed.Status != "diverged" || changed.Divergences[0].Reason != "input_changed" || changed.StoppedAt != "search" {
+		t.Fatalf("changed %+v %v", changed, err)
+	}
+	effect, err := Replay(ctx, app, id, "agent", func(c *Context) (any, error) {
+		if _, err := Step(c, "search", ReadOnly, func(StepInfo) (int, error) { return 0, nil }, StepOptions{Input: input}); err != nil {
+			return nil, err
+		}
+		_, err := Step(c, "charge", Billable, func(StepInfo) (string, error) { return "", nil },
+			StepOptions{Input: map[string]any{"amount": 5}})
+		return nil, err
+	}, nil)
+	if err != nil || effect.Status != "diverged" || effect.Divergences[0].Reason != "effect_changed" {
+		t.Fatalf("effect %+v %v", effect, err)
+	}
+	if ran != before {
+		t.Fatalf("replay ran calls: %d then %d", before, ran)
+	}
+}
+
 // A Go worker's calls retry by their own policy: in the worker, then across a
 // long backoff that pauses the step.
 func TestIntegrationStepRetry(t *testing.T) {

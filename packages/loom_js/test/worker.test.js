@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Client, Worker } from "../src/index.js";
+import { Client, Worker, replay } from "../src/index.js";
 import { CRASH_EXIT, HANDLERS } from "./agent_handlers.js";
 
 const LOOM_URL = process.env.LOOM_URL;
@@ -123,6 +123,24 @@ test("wait resumes with the signal value", { skip }, async () => {
     signal_name: "approved", value: { by: "reviewer" } });
   const done = await runUntil(runId, "completed", 20_000);
   assert.deepEqual(done.steps[0].output, { signalled: true, value: { by: "reviewer" } });
+});
+
+test("a recorded run is replayed against changed code", { skip }, async () => {
+  const runId = await submit("replay");
+  await runUntil(runId, "completed", 20_000);
+  const before = calls().length;
+  const same = await replay(app, runId, "agent", HANDLERS["agent.research"][1]);
+  assert.deepEqual([same.status, same.completed, same.requested], ["ok", true, ["search", "charge"]]);
+  const changed = await replay(app, runId, "agent", async (ctx) => {
+    await ctx.step("search", "read_only", () => 1, { input: { q: "café ☕", limit: 3 } });
+  });
+  assert.deepEqual([changed.status, changed.divergences[0].reason], ["diverged", "input_changed"]);
+  const renamed = await replay(app, runId, "agent", async (ctx) => {
+    await ctx.step("lookup", "read_only", () => 1);
+  });
+  assert.deepEqual([renamed.status, renamed.divergences[0].key, renamed.divergences[0].reason],
+    ["diverged", "lookup", "not_recorded"]);
+  assert.equal(calls().length, before);
 });
 
 test("a call retries by its own policy", { skip }, async () => {

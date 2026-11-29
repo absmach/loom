@@ -300,6 +300,24 @@ defmodule Loom do
       end)
 
   @doc """
+  A recorded step's envelope (the input its code saw) and status, for replay
+  checking. See `Loom.Testing.replay/6`; SDKs replay remote handlers with it.
+  """
+  @spec replay_step(instance(), context(), String.t(), String.t()) :: result()
+  def replay_step(instance, context, workflow_id, step_id),
+    do: call(fn -> :loom_replay.bundle(instance, context, workflow_id, step_id) end)
+
+  @doc """
+  Answer one journal request of code being replayed against a recorded step:
+  `%{request: begin, requested: keys}` (the recorded result, or a stop at a
+  divergence or where the recording ends) or `%{done: true, requested: keys}`
+  (recorded calls the code never asked for). Writes nothing.
+  """
+  @spec replay_check(instance(), context(), String.t(), String.t(), map()) :: result()
+  def replay_check(instance, context, workflow_id, step_id, check),
+    do: call(fn -> :loom_replay.check(instance, context, workflow_id, step_id, check) end)
+
+  @doc """
   Read whether new runs of one definition `name` are paused in the caller's scope,
   with `:observe_definition_pause` authority. An unpaused name reports revision 0.
   """

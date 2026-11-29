@@ -22,6 +22,13 @@ async function research(ctx) {
     const { signalled, value } = await ctx.wait("approval", "approved", 60_000);
     return { signalled, value };
   }
+  if (mode === "replay") {
+    // Inputs with floats, Unicode and nested objects, digested as Loom does.
+    const hits = await ctx.step("search", "read_only", () => provider(ctx, "search"),
+      { input: { q: "café ☕", limit: 2.5, filters: { z: [1, null, true], a: {} } } });
+    const charge = await ctx.step("charge", "idempotent_mutation", () => provider(ctx, "charge"), { input: { amount: 5 } });
+    return { hits, charge };
+  }
   if (mode === "retry") {
     const flaky = (name, fails) => () => {
       provider(ctx, name);

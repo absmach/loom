@@ -823,6 +823,30 @@ defmodule Loom.Server.Router do
     query(conn, :none, fn _ -> Loom.journal(config.instance, p.context, id, step) end)
   end
 
+  # Replay checking (loom_replay): a recorded step's envelope, then one journal
+  # request of the code being checked, answered from what the run recorded.
+  defp dispatch(
+         %{method: "GET", path_info: ["v1", "runs", id, "steps", step, "replay"]} = conn,
+         config,
+         p,
+         _
+       ) do
+    query(conn, :none, fn _ -> Loom.replay_step(config.instance, p.context, id, step) end)
+  end
+
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "runs", id, "steps", step, "replay-check"]} = conn,
+         config,
+         p,
+         body
+       ) do
+    reply =
+      with {:ok, check} <- replay_check(body),
+           do: Loom.replay_check(config.instance, p.context, id, step, check)
+
+    result(conn, reply)
+  end
+
   defp dispatch(%{method: "GET", path_info: ["v1", "runs", id, "attempts"]} = conn, config, p, _) do
     query(conn, :attempts, &Loom.attempts(config.instance, p.context, id, &1))
   end
@@ -1546,6 +1570,29 @@ defmodule Loom.Server.Router do
   end
 
   defp validation_detail(public, _), do: public
+
+  defp replay_check(%{"requested" => keys} = body)
+       when is_list(keys) and length(keys) <= 512 do
+    with true <- Enum.all?(keys, &(is_binary(&1) and byte_size(&1) in 1..256)) do
+      case Map.delete(body, "requested") do
+        %{"done" => true} = done when map_size(done) == 1 ->
+          {:ok, %{requested: keys, done: true}}
+
+        %{"request" => request} = rest when map_size(rest) == 1 and is_map(request) ->
+          case Loom.Server.Workers.journal_request(request) do
+            {:ok, native} -> {:ok, %{requested: keys, request: native}}
+            _ -> {:error, %{code: :invalid_request}}
+          end
+
+        _ ->
+          {:error, %{code: :invalid_request}}
+      end
+    else
+      _ -> {:error, %{code: :invalid_request}}
+    end
+  end
+
+  defp replay_check(_), do: {:error, %{code: :invalid_request}}
 
   defp json(conn, status, value) do
     conn

@@ -14,7 +14,7 @@
 %% is the host's attestation that every external effect goes through entries.
 -module(loom_journal).
 -include_lib("loom_store/include/loom_store.hrl").
--export([answer_signal/0]).
+-export([answer_signal/0, replay_spec/1]).
 -export([pause_signal/0, recovery/2]).
 -export([begin_record/3, finish_begin/3]).
 -export([callback/2, begin_entry/3, commit/3, recoverable/3, list/3, projection/1, journaled/2,
@@ -153,6 +153,29 @@ begin_call(Options, Envelope, #{key := Key} = Request) ->
             end;
         {true, {error, Code}, _} -> err(Code);
         _ -> err(invalid_request)
+    end.
+
+%% What an entry begun by `Request` would record (loom_replay): its kind, effect
+%% and input digest, computed as a real begin does, without recording anything.
+%% A `respond` answers a wait and records no entry of its own.
+replay_spec(#{kind := respond}) -> respond;
+replay_spec(#{kind := rate_limit, limiter := Name} = R) ->
+    spec(rate_limit, read_only, #{<<"limiter">> => Name, <<"key">> => maps:get(limit_key, R, null),
+        <<"units">> => maps:get(units, R, 1)});
+replay_spec(#{kind := rate_limit_settle, acquired_key := Of, units := Used}) ->
+    spec(rate_limit_settle, read_only, #{<<"acquired_key">> => Of, <<"units">> => Used});
+replay_spec(#{key := Key} = R) ->
+    case {valid_key(Key), normalize(R)} of
+        {true, {ok, Kind, Effect, Input, _}} -> spec(Kind, Effect, Input);
+        {true, {error, Code}} -> err(Code);
+        _ -> err(invalid_request)
+    end;
+replay_spec(_) -> err(invalid_request).
+
+spec(Kind, Effect, Input) ->
+    case digest(Input) of
+        {ok, Digest} -> {ok, Kind, Effect, Digest};
+        Error -> Error
     end.
 
 %% The signal an unpause delivers to steps that yielded at a paused run's call.

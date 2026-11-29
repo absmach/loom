@@ -458,3 +458,17 @@ export function watchRun(options: {
   fetch?: typeof fetch;
   codec?: any;
 }): Promise<RunWatch>;
+
+/** A replay check's report (see replay). */
+export interface ReplayReport {
+  status: "ok" | "diverged" | "crashed";
+  divergences: { key: string | null; reason: string; recorded: { kind?: string; effect?: string } }[];
+  completed: boolean;
+  stoppedAt: string | null;
+  requested: string[];
+  result: any;
+  stepStatus: string;
+}
+/** Replay a recorded step of a real run against the handler's current code, with no effects. */
+export function replay(client: Client, runId: string, stepId: string, handler: (ctx: Context) => any,
+  options?: { codec?: { encode(v: any): Promise<any>; decode(v: any): Promise<any> } }): Promise<ReplayReport>;

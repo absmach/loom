@@ -25,6 +25,12 @@ def research(ctx):
     if mode == "wait":
         ok, value = ctx.wait("approval", "approved", 60_000)
         return {"signalled": ok, "value": value}
+    if mode == "replay":
+        # Inputs with floats, Unicode and nested objects, digested as Loom does.
+        hits = ctx.step("search", "read_only", lambda: provider(ctx, "search"),
+                        input={"q": "café ☕", "limit": 2.5, "filters": {"z": [1, None, True], "a": {}}})
+        charge = ctx.step("charge", "idempotent_mutation", lambda: provider(ctx, "charge"), input={"amount": 5})
+        return {"hits": hits, "charge": charge}
     if mode == "retry":
         def flaky(name, fails):
             def call():

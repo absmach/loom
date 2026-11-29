@@ -65,6 +65,7 @@ func research(c *loom.Context) (any, error) {
 | `c.Wait(key, signal, timeout)` | `(value, true)`, or `(nil, false)` on timeout. |
 | `c.WaitForEvent(key, type, timeout, loom.Equals(path, v)...)` | The next matching published event, or nil on timeout. |
 | `c.Receive(key, timeout)` | The next message sent to the run's inbox, or nil; a zero timeout never waits. |
+| `Replay(ctx, client, runID, stepID, handler, codec)` | Replay a recorded step against the handler's current code, with no effects ([checking a change](../../docs/worker-versioning.md#checking-a-change-against-recorded-runs)). |
 | `StepOptions{Retry: &RetryPolicy{MaxAttempts: n}}` | Runs the call again after it returns an error, by its own policy, without failing the attempt ([per-call retries](../../docs/execution-primitives.md#per-call-retries)). |
 | `StepOptions{OutputSchema: schema}` | Checks the call's completed result against a schema; a mismatch is recorded as the call's failure ([output validation](../../docs/execution-primitives.md#output-validation)). |
 | `c.Ask(key, question, answerSchema, timeout)` | Ask a person and wait for the answer: `(answer, answered, err)` ([asking a person](../../docs/execution-primitives.md#asking-a-person-from-agent-code)). |

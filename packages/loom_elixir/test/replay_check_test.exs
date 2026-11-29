@@ -1,0 +1,193 @@
+defmodule LoomReplayCheckTest do
+  # A recorded step is replayed against changed code, with no effects, and each
+  # kind of change is reported before it would break a real attempt.
+  use ExUnit.Case, async: false
+
+  defmodule Policy do
+    @behaviour Loom.Authorization
+    def authorize(_, _, _, _), do: :allow
+  end
+
+  # The recorded code (variant :same), and the changes a later version makes.
+  defmodule Agent do
+    @behaviour Loom.Operation
+    def execute(envelope, %{owner: owner, variant: v} = options) do
+      ran = fn value ->
+        send(owner, {:ran, value})
+        {:ok, value}
+      end
+
+      q = if v == :input, do: "other", else: envelope.input["workflow"]["q"]
+
+      {:ok, hits} =
+        Loom.Journal.step(options, "search", :read_only, %{"q" => q}, fn -> ran.(3) end)
+
+      if v == :crash, do: raise("bug in new code")
+
+      if v == :patched and Loom.Journal.patched(options, "audit") do
+        {:ok, _} = Loom.Journal.step(options, "audit", :read_only, :null, fn -> ran.(:audit) end)
+      end
+
+      charged =
+        case v do
+          :removed ->
+            :none
+
+          _ ->
+            key = if v == :renamed, do: "charge-v2", else: "charge"
+            effect = if v == :effect, do: :billable, else: :idempotent_mutation
+
+            {:ok, id} =
+              Loom.Journal.step(options, key, effect, %{"amount" => 5}, fn -> ran.("c1") end)
+
+            id
+        end
+
+      Loom.Operation.result(envelope, :completed, %{"hits" => hits, "charged" => charged})
+    end
+  end
+
+  # Records a call, then waits for an approval that never comes.
+  defmodule Waiter do
+    @behaviour Loom.Operation
+    def execute(envelope, %{owner: owner} = options) do
+      {:ok, _} =
+        Loom.Journal.step(options, "draft", :read_only, :null, fn ->
+          send(owner, {:ran, :draft})
+          {:ok, "text"}
+        end)
+
+      {:ok, _} = Loom.Journal.wait(options, "approval", "approved", 600_000)
+
+      {:ok, _} =
+        Loom.Journal.step(options, "publish", :idempotent_mutation, :null, fn -> {:ok, 1} end)
+
+      Loom.Operation.result(envelope, :completed, %{})
+    end
+  end
+
+  @context %{
+    schema_version: 1,
+    scope: %{application: "sdk", tenant: "t", resource: "replay"},
+    actor: %{id: "dev", authority_ref: "grant"}
+  }
+
+  setup do
+    i =
+      start_supervised!(
+        {Loom,
+         id: Loom.PostgresTestStorage.id(),
+         storage: Loom.PostgresTestStorage.storage(),
+         authorization: %{module: Policy, options: %{}},
+         operations: %{
+           {"agent", "1"} => %{
+             module: Agent,
+             options: %{owner: self(), variant: :same},
+             effect: :read_only,
+             journaled: true
+           },
+           {"waiter", "1"} => %{
+             module: Waiter,
+             options: %{owner: self()},
+             effect: :read_only,
+             journaled: true
+           }
+         }}
+      )
+
+    %{i: i}
+  end
+
+  defp submit(i, operation, id) do
+    d =
+      Loom.Workflow.new("replay-#{operation}",
+        definition_version: "1",
+        policy_version: "1",
+        limits: %{
+          max_steps: 2,
+          max_attempts: 1,
+          max_duration_ms: 3_600_000,
+          max_output_bytes: 4096,
+          max_cost_microunits: 0
+        }
+      )
+      |> Loom.Workflow.operation("agent", operation, "1")
+
+    {:ok, %{workflow_id: run}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, id, id, %{"q" => "loom"}))
+
+    run
+  end
+
+  defp replay(i, run, module, variant) do
+    {:ok, report} =
+      Loom.Testing.replay(i, @context, run, "agent", module, %{owner: self(), variant: variant})
+
+    report
+  end
+
+  test "each change to the code is found against a finished run, and nothing runs", %{i: i} do
+    run = submit(i, "agent", "finished")
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+    assert_receive {:ran, 3}
+    assert_receive {:ran, "c1"}
+    {:ok, before} = Loom.journal(i, @context, run, "agent")
+
+    same = replay(i, run, Agent, :same)
+    assert %{status: :ok, completed: true, divergences: [], step_status: :completed} = same
+    assert same.requested == ["search", "charge"]
+    assert %{outcome: :completed, output: %{"hits" => 3, "charged" => "c1"}} = same.result
+
+    assert %{status: :diverged, divergences: [%{key: "search", reason: :input_changed}]} =
+             replay(i, run, Agent, :input)
+
+    assert %{
+             status: :diverged,
+             divergences: [
+               %{
+                 key: "charge",
+                 reason: :effect_changed,
+                 recorded: %{effect: :idempotent_mutation}
+               }
+             ]
+           } = replay(i, run, Agent, :effect)
+
+    assert %{status: :diverged, divergences: [%{key: "charge-v2", reason: :not_recorded}]} =
+             replay(i, run, Agent, :renamed)
+
+    assert %{
+             status: :diverged,
+             completed: true,
+             divergences: [%{key: "charge", reason: :not_requested}]
+           } =
+             replay(i, run, Agent, :removed)
+
+    # A patch marker added where the run had gone on takes the old path.
+    assert %{status: :ok, completed: true, requested: ["search", "patch:audit", "charge"]} =
+             replay(i, run, Agent, :patched)
+
+    assert %{status: :crashed, completed: false, result: error} = replay(i, run, Agent, :crash)
+    assert error =~ "bug in new code"
+
+    refute_receive {:ran, _}, 100
+    assert {:ok, ^before} = Loom.journal(i, @context, run, "agent")
+    {:ok, still} = Loom.get(i, @context, run)
+    assert still.revision == done.revision
+  end
+
+  test "an unfinished run replays to where its recording ends", %{i: i} do
+    run = submit(i, "waiter", "waiting")
+    assert_receive {:ran, :draft}, 5_000
+
+    Enum.find_value(1..200, fn _ ->
+      {:ok, s} = Loom.get(i, @context, run)
+      hd(s.steps).status == :waiting_signal || (Process.sleep(25) && nil)
+    end)
+
+    assert %{status: :ok, completed: false, stopped_at: "approval", requested: ["draft"]} =
+             replay(i, run, Waiter, nil)
+
+    refute_receive {:ran, _}, 100
+    assert {:error, %{code: :not_found}} = Loom.Testing.replay(i, @context, run, "nope", Waiter)
+  end
+end

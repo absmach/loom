@@ -168,6 +168,12 @@ def generate():
     add("events", "get", run + "/events", {"after_sequence": integer(), "limit": integer(1, 100), "types": array(ID, 1, 16)}, sse=True)
     add("attempts", "get", run + "/attempts", {**PAGE, "include_waits": BOOL, "attempt_scan_limit": integer(1, 10000)})
     add("journal", "get", run + "/steps/{step}/journal")
+    # Replay checking: the recorded envelope, then one journal request of the code
+    # being checked (a worker journal_begin without identity) after `requested`.
+    add("replay_step", "get", run + "/steps/{step}/replay")
+    add("replay_check", "post", run + "/steps/{step}/replay-check", body=obj({
+        "requested": array(ID, 0, 512), "request": {"type": "object"}, "done": {"const": True}},
+        optional=("request", "done")))
     add("stream", "get", run + "/stream", {"after": integer(0), "limit": integer(1, 500), "wait_ms": integer(0, 25000)})
     add("attempt", "get", attempt)
     for name in ["activity", "spans", "child_runs"]:
