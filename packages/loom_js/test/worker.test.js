@@ -125,6 +125,14 @@ test("wait resumes with the signal value", { skip }, async () => {
   assert.deepEqual(done.steps[0].output, { signalled: true, value: { by: "reviewer" } });
 });
 
+test("map and fanOut run once across attempts", { skip }, async () => {
+  const run = await runUntil(await submit("map"), "completed", 30_000);
+  const output = run.steps[0].output;
+  assert.deepEqual([output.first, output.again], [[10, 20, 30, 40], [10, 20, 30, 40]]);
+  assert.deepEqual(output.kids, [{ leaf: { echo: 1 } }, { leaf: { echo: 2 } }]);
+  assert.deepEqual(calls().filter((c) => c.startsWith("look/")).sort(), ["look/1", "look/2", "look/3", "look/4"]);
+});
+
 test("large payloads are offloaded to the blob store", { skip }, async () => {
   const codec = offloadingCodec({ store: fileBlobStore(mkdtempSync(join(tmpdir(), "loom-blobs-"))), thresholdBytes: 1024 });
   const bigApp = new Client({ url: LOOM_URL, token: "app", codec });

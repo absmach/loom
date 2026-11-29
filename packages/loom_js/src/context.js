@@ -570,6 +570,84 @@ export class Context {
     throw new StepError(key, reply.result ?? null);
   }
 
+  /**
+   * Run `fn(item, { index, idempotencyKey })` for every item as its own journaled
+   * call `key/0`, `key/1`, ..., at most `concurrency` (1-64) at once, and resolve
+   * with the results in order. Each item is the call's recorded input, so a changed
+   * list is a journal divergence; completed items are not run again on a later
+   * attempt. Other options are `step` options (retry, outputSchema, cache, ...). At
+   * most 256 items.
+   *
+   * Failures: by default the first failure (by index) rejects once the running calls
+   * have finished. With `settle: true` every item's outcome is returned instead,
+   * `{ ok: true, value }` or `{ ok: false, error: result }` for a recorded failure
+   * (StepError); an error the journal did not record still rejects. With
+   * `failFast: true` no new call starts after a failure; running calls finish and
+   * are recorded, and items never started are `{ ok: false, skipped: true }` (which
+   * ones depends on timing). A call that ends the attempt (a Yield) ends it first.
+   */
+  async map(key, items, fn, { effect = "read_only", concurrency = 8, settle = false, failFast = false, ...options } = {}) {
+    const list = [...items];
+    if (list.length > 256) throw new RangeError("map takes at most 256 items");
+    return this.#concurrently(list.map((item, index) => () =>
+      this.step(`${key}/${index}`, effect, (info) => fn(item, { index, ...info }), { ...options, input: item })),
+    concurrency, settle, failFast);
+  }
+
+  /** Run different journaled calls at once, { key: fn }; resolves with { key: result }. Failures, settle and failFast as for map. */
+  async parallel(calls, { effect = "read_only", concurrency = 8, settle = false, failFast = false, ...options } = {}) {
+    const keys = Object.keys(calls);
+    const results = await this.#concurrently(keys.map((k) => () => this.step(k, effect, calls[k], options)),
+      concurrency, settle, failFast);
+    return Object.fromEntries(keys.map((k, i) => [k, results[i]]));
+  }
+
+  /**
+   * Start one child run of the declared definition `name` per input (spawn keys
+   * `key/0`, ...) and wait for them all; resolves with each child's { status,
+   * workflow_id, output } in input order. At most 64 children.
+   */
+  async fanOut(key, name, inputs) {
+    const list = [...inputs];
+    if (list.length < 1 || list.length > 64) throw new RangeError("fanOut takes 1 to 64 inputs");
+    const keys = list.map((_, i) => `${key}/${i}`);
+    for (let i = 0; i < list.length; i += 1) await this.spawn(keys[i], name, list[i]);
+    const joined = await this.join(`${key}/join`, keys);
+    return keys.map((k) => joined[k]);
+  }
+
+  async #concurrently(thunks, concurrency, settle = false, failFast = false) {
+    if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 64) throw new RangeError("concurrency is 1 to 64");
+    const outcomes = thunks.map(() => ({ skipped: true }));
+    let next = 0;
+    let failed = false;
+    const lane = async () => {
+      while (next < thunks.length && !(failFast && failed)) {
+        const index = next++;
+        try {
+          outcomes[index] = { ok: true, value: await thunks[index]() };
+        } catch (error) {
+          outcomes[index] = { ok: false, error };
+          failed = true;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, thunks.length) }, lane));
+    const errors = outcomes.filter((o) => o.ok === false).map((o) => o.error);
+    // A Yield ends the attempt before any call's failure.
+    const control = errors.find((e) => isYield(e));
+    if (control) throw control;
+    if (!settle) {
+      if (errors.length) throw errors[0];
+      return outcomes.map((o) => o.value);
+    }
+    // A failure the journal did not record fails the attempt, even when settling.
+    const unrecorded = errors.find((e) => !(e instanceof StepError));
+    if (unrecorded) throw unrecorded;
+    return outcomes.map((o) => (o.skipped ? { ok: false, skipped: true }
+      : o.ok ? { ok: true, value: o.value } : { ok: false, error: o.error.result }));
+  }
+
   /** Wait for spawned children; resolves with { [spawnKey]: { status, workflow_id, output } }. */
   async join(key, spawnKeys) {
     return (await this.#pause({ key, kind: "join", keys: [...spawnKeys] })).result;

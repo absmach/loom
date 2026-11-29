@@ -25,6 +25,16 @@ def research(ctx):
     if mode == "wait":
         ok, value = ctx.wait("approval", "approved", 60_000)
         return {"signalled": ok, "value": value}
+    if mode == "map":
+        # Concurrent journaled calls, a sleep (a new attempt replays them), then children.
+        def look(item):
+            provider(ctx, f"look/{item}")
+            return item * 10
+        first = ctx.map("look", [1, 2, 3, 4], look, concurrency=2)
+        ctx.sleep("between", 50)
+        again = ctx.map("look", [1, 2, 3, 4], look, concurrency=2)
+        kids = ctx.fan_out("kids", "leaf", [{"n": 1}, {"n": 2}])
+        return {"first": first, "again": again, "kids": [k["output"] for k in kids]}
     if mode == "big":
         # Far over Loom's 64 KiB value and 128 KiB request limits: offloaded.
         doc = ctx.workflow_input["doc"]

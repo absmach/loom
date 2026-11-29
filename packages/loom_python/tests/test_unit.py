@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import sys
+import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
@@ -38,6 +39,110 @@ class ContextTest(unittest.TestCase):
             ctx.step("ask", "read_only", lambda: {"answer": 1}, output_schema=schema)
         self.assertEqual(raised.exception.result["reason"], "output_schema_mismatch")
         self.assertEqual(client.calls[0][1]["output_schema"], schema)
+
+    def test_map_runs_items_as_journaled_calls_concurrently_in_order(self):
+        import threading
+        lock, calls, running, peak = threading.Lock(), [], [0], [0]
+
+        class Recording:
+            def post(self, path, body, timeout=None):
+                with lock:
+                    calls.append((path, body))
+                if path.endswith("journal_begin"):
+                    key = body["key"]
+                    if key == "double/1":
+                        return {"state": "completed", "result": "recorded"}
+                    return {"state": "new", "idempotency_key": "k-" + key}
+                return {"state": "completed"}
+
+        ctx = Context(Recording(), IDENTITY, {})
+
+        def double(n):
+            with lock:
+                running[0] += 1
+                peak[0] = max(peak[0], running[0])
+            time.sleep(0.05)
+            with lock:
+                running[0] -= 1
+            return n * 2
+
+        self.assertEqual(ctx.map("double", [1, 2, 3, 4, 5], double, concurrency=2), [2, "recorded", 6, 8, 10])
+        self.assertEqual(peak[0], 2)
+        begins = {b["key"]: b for p, b in calls if p.endswith("journal_begin")}
+        self.assertEqual(sorted(begins), ["double/0", "double/1", "double/2", "double/3", "double/4"])
+        self.assertEqual(begins["double/3"]["input"], 4)
+        # A two-argument function gets the call's idempotency key.
+        self.assertEqual(ctx.map("keyed", ["a"], lambda item, key: f"{item}:{key}"), ["a:k-keyed/0"])
+        self.assertEqual(ctx.parallel({"x": lambda: 1, "y": lambda: 2}), {"x": 1, "y": 2})
+
+    def test_map_raises_the_first_failure_after_the_rest_finish(self):
+        class Fake:
+            def post(self, path, body, timeout=None):
+                if path.endswith("journal_begin"):
+                    return {"state": "new", "idempotency_key": "k"}
+                return {"state": "completed"}
+
+        ctx = Context(Fake(), IDENTITY, {})
+        finished = []
+
+        def work(n):
+            if n in (1, 3):
+                raise StepFailure({"bad": n})
+            time.sleep(0.02)
+            finished.append(n)
+            return n
+
+        with self.assertRaises(StepError) as raised:
+            ctx.map("w", [0, 1, 2, 3], work, concurrency=4)
+        self.assertEqual(raised.exception.result, {"bad": 1})
+        self.assertEqual(sorted(finished), [0, 2])
+        with self.assertRaises(ValueError):
+            ctx.map("w", [1], work, concurrency=0)
+
+    def test_map_settles_or_stops_early_when_asked(self):
+        class Fake:
+            def post(self, path, body, timeout=None):
+                if path.endswith("journal_begin"):
+                    return {"state": "new", "idempotency_key": "k"}
+                return {"state": "completed"}
+
+        ctx = Context(Fake(), IDENTITY, {})
+
+        def work(n):
+            if n == 1:
+                raise StepFailure({"bad": n})
+            return n * 10
+
+        self.assertEqual(ctx.map("s", [0, 1, 2], work, settle=True),
+                         [{"ok": True, "value": 0}, {"ok": False, "error": {"bad": 1}}, {"ok": True, "value": 20}])
+        self.assertEqual(ctx.parallel({"a": lambda: 1, "b": lambda: work(1)}, settle=True)["b"],
+                         {"ok": False, "error": {"bad": 1}})
+        # One at a time and failing fast: nothing starts after item 1 fails.
+        started = []
+
+        def tracked(n):
+            started.append(n)
+            return work(n)
+
+        self.assertEqual(ctx.map("f", [0, 1, 2, 3], tracked, concurrency=1, settle=True, fail_fast=True),
+                         [{"ok": True, "value": 0}, {"ok": False, "error": {"bad": 1}},
+                          {"ok": False, "skipped": True}, {"ok": False, "skipped": True}])
+        self.assertEqual(started, [0, 1])
+        with self.assertRaises(StepError):
+            ctx.map("g", [0, 1, 2], tracked, concurrency=1, fail_fast=True)
+        # An exception the journal does not record still fails the attempt.
+        with self.assertRaises(ZeroDivisionError):
+            ctx.map("z", [0], lambda n: 1 / n, settle=True)
+
+    def test_fan_out_spawns_one_child_per_input_and_joins_them(self):
+        client = FakeClient([{"state": "completed", "result": {"workflow_id": "c0"}},
+                             {"state": "completed", "result": {"workflow_id": "c1"}},
+                             {"state": "completed", "result": {"f/0": {"status": "completed", "output": 1},
+                                                               "f/1": {"status": "completed", "output": 2}}}])
+        ctx = Context(client, IDENTITY, {})
+        self.assertEqual([r["output"] for r in ctx.fan_out("f", "leaf", [{"n": 1}, {"n": 2}])], [1, 2])
+        self.assertEqual(client.calls[2][1]["keys"], ["f/0", "f/1"])
+        self.assertEqual(client.calls[0][1]["child"], "leaf")
 
     def test_wait_sends_its_signal_schema_when_given_one(self):
         client = FakeClient([{"state": "completed", "result": {"ok": True}}, {"state": "completed", "result": 1}])

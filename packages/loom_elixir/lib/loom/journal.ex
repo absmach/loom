@@ -311,6 +311,146 @@ defmodule Loom.Journal do
   end
 
   @doc """
+  Run `fun.(item)` (or `fun.(item, %{idempotency_key: key})`) for every item as its
+  own journaled call `"key/0"`, `"key/1"`, ..., at most `concurrency:` (1-64, default 8)
+  at once, and return `{:ok, results}` in order. Each item is the call's recorded
+  input, so a changed list is a journal divergence; completed items are not run
+  again on a later attempt. `fun` returns `{:ok, result}` or `{:error, result}` as
+  for `step/6`, whose options (`retry:`, `output_schema:`, `cache:`, ...) apply to
+  every call. At most 256 items.
+
+  Failures: by default the first `{:error, _}` (by index) is returned once the
+  running calls have finished. With `settle: true` it returns `{:ok, outcomes}`, each
+  item's `{:ok, result}` or `{:error, result}`. With `fail_fast: true` no new call
+  starts after a failure; running calls finish and are recorded, and items never
+  started are `:skipped` (which ones depends on timing). A call that ends the
+  attempt (a pause) ends it first; an exception is re-raised.
+  """
+  def map(options, key, effect, items, fun, opts \\ [])
+      when (is_function(fun, 1) or is_function(fun, 2)) and is_list(opts) do
+    items = Enum.to_list(items)
+    if length(items) > 256, do: raise(ArgumentError, "map takes at most 256 items")
+    {concurrency, opts} = Keyword.pop(opts, :concurrency, 8)
+    {settle, opts} = Keyword.pop(opts, :settle, false)
+    {fail_fast, step_opts} = Keyword.pop(opts, :fail_fast, false)
+
+    calls =
+      for {item, index} <- Enum.with_index(items) do
+        body =
+          if is_function(fun, 2),
+            do: fn info -> fun.(item, info) end,
+            else: fn -> fun.(item) end
+
+        fn -> step(options, "#{key}/#{index}", effect, item, body, step_opts) end
+      end
+
+    {:ok, replies} = concurrently(calls, concurrency, fail_fast)
+    outcomes(replies, settle)
+  end
+
+  defp outcomes(replies, true), do: {:ok, replies}
+
+  defp outcomes(replies, false) do
+    case Enum.find(replies, &(not match?({:ok, _}, &1))) do
+      nil -> {:ok, Enum.map(replies, fn {:ok, value} -> value end)}
+      failure -> failure
+    end
+  end
+
+  @doc """
+  Run different journaled calls at once, `%{key => fun}`, at most `concurrency:`
+  (default 8) at a time; returns `{:ok, %{key => result}}`, or the first failure as
+  for `map/6`. `opts` are `step/6` options plus `concurrency:`, `settle:` (then
+  `{:ok, %{key => outcome}}`) and `fail_fast:`, as for `map/6`.
+  """
+  def parallel(options, effect, calls, opts \\ []) when is_map(calls) and is_list(opts) do
+    {concurrency, opts} = Keyword.pop(opts, :concurrency, 8)
+    {settle, opts} = Keyword.pop(opts, :settle, false)
+    {fail_fast, step_opts} = Keyword.pop(opts, :fail_fast, false)
+    keys = calls |> Map.keys() |> Enum.sort()
+
+    thunks =
+      for k <- keys,
+          do: fn -> step(options, k, effect, :null, Map.fetch!(calls, k), step_opts) end
+
+    {:ok, replies} = concurrently(thunks, concurrency, fail_fast)
+
+    case outcomes(replies, settle) do
+      {:ok, values} -> {:ok, Map.new(Enum.zip(keys, values))}
+      failure -> failure
+    end
+  end
+
+  @doc """
+  Start one child run of the declared definition `name` per input (spawn keys
+  `"key/0"`, ...) and wait for them all. Returns `{:ok, children}` in input order,
+  each `%{"status", "workflow_id", "output"}`, or the first refused spawn's
+  `{:error, result}`. At most 64 children (and the step's `spawn.max_children`).
+  """
+  def fan_out(options, key, name, inputs) do
+    inputs = Enum.to_list(inputs)
+    if length(inputs) not in 1..64, do: raise(ArgumentError, "fan_out takes 1 to 64 inputs")
+    keys = for i <- 0..(length(inputs) - 1), do: "#{key}/#{i}"
+
+    spawned =
+      Enum.reduce_while(Enum.zip(keys, inputs), :ok, fn {k, input}, :ok ->
+        case spawn(options, k, name, input) do
+          {:ok, _} -> {:cont, :ok}
+          error -> {:halt, error}
+        end
+      end)
+
+    with :ok <- spawned, {:ok, joined} <- join(options, "#{key}/join", keys) do
+      {:ok, Enum.map(keys, &Map.fetch!(joined, &1))}
+    end
+  end
+
+  # Runs the thunks at most `concurrency` at a time, in order. A throw (a journal
+  # pause ends the attempt) or an exception is re-raised here, a pause first.
+  defp concurrently(thunks, concurrency, fail_fast) when concurrency in 1..64 do
+    failed = :atomics.new(1, [])
+
+    outcomes =
+      thunks
+      |> Task.async_stream(
+        fn thunk ->
+          if fail_fast and :atomics.get(failed, 1) == 1 do
+            {:returned, :skipped}
+          else
+            try do
+              case thunk.() do
+                {:ok, _} = ok ->
+                  {:returned, ok}
+
+                other ->
+                  :atomics.put(failed, 1, 1)
+                  {:returned, other}
+              end
+            catch
+              kind, reason ->
+                :atomics.put(failed, 1, 1)
+                {:raised, kind, reason, __STACKTRACE__}
+            end
+          end
+        end,
+        max_concurrency: concurrency,
+        ordered: true,
+        timeout: :infinity
+      )
+      |> Enum.map(fn {:ok, outcome} -> outcome end)
+
+    raised = for {:raised, _, _, _} = r <- outcomes, do: r
+
+    case Enum.find(raised, &match?({:raised, :throw, {:loom_journal_yield, _}, _}, &1)) ||
+           List.first(raised) do
+      nil -> {:ok, for({:returned, value} <- outcomes, do: value)}
+      {:raised, kind, reason, stacktrace} -> :erlang.raise(kind, reason, stacktrace)
+    end
+  end
+
+  defp concurrently(_, _, _), do: raise(ArgumentError, "concurrency is 1 to 64")
+
+  @doc """
   Answer the request that resumed the wait recorded under `key`
   (`Loom.send_request/3` delivers a request as that wait's signal). The caller receives
   `value` as the response. A later attempt may repeat the same response.

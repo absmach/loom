@@ -344,6 +344,68 @@ test("patched asks for a patch marker and returns its recorded answer", async ()
   assert.deepEqual(client.calls[0][1], { ...IDENTITY, key: "patch:dedupe", kind: "patch" });
 });
 
+test("map runs items as journaled calls, concurrently, results in order", async () => {
+  let running = 0;
+  let peak = 0;
+  const client = new FakeClient([], {
+    "/v1/worker/journal_begin": (body) => (body.key === "double/1"
+      ? { state: "completed", result: "recorded" } : { state: "new", idempotency_key: `k-${body.key}` }),
+    "/v1/worker/journal_commit": () => ({ state: "completed" }),
+  });
+  const ctx = new Context(client, IDENTITY, {});
+  const double = async (n) => {
+    running += 1; peak = Math.max(peak, running);
+    await new Promise((r) => setTimeout(r, 20));
+    running -= 1;
+    return n * 2;
+  };
+  assert.deepEqual(await ctx.map("double", [1, 2, 3, 4, 5], double, { concurrency: 2 }), [2, "recorded", 6, 8, 10]);
+  assert.equal(peak, 2);
+  const begins = client.calls.filter(([p]) => p.endsWith("journal_begin")).map(([, b]) => b);
+  assert.equal(begins.find((b) => b.key === "double/3").input, 4);
+  assert.deepEqual(await ctx.map("keyed", ["a"], (item, { idempotencyKey }) => `${item}:${idempotencyKey}`), ["a:k-keyed/0"]);
+  assert.deepEqual(await ctx.parallel({ x: () => 1, y: () => 2 }), { x: 1, y: 2 });
+});
+
+test("map rejects with the first failure after the rest finish; fanOut joins children", async () => {
+  const client = new FakeClient([], {
+    "/v1/worker/journal_begin": () => ({ state: "new", idempotency_key: "k" }),
+    "/v1/worker/journal_commit": () => ({ state: "completed" }),
+  });
+  const ctx = new Context(client, IDENTITY, {});
+  const finished = [];
+  await assert.rejects(ctx.map("w", [0, 1, 2, 3], async (n) => {
+    if (n === 1 || n === 3) throw new StepFailure({ bad: n });
+    await new Promise((r) => setTimeout(r, 10));
+    finished.push(n);
+    return n;
+  }, { concurrency: 4 }), (e) => e instanceof StepError && e.result.bad === 1);
+  assert.deepEqual(finished.sort(), [0, 2]);
+
+  const kids = new FakeClient([{ state: "completed", result: { workflow_id: "c0" } }, { state: "completed", result: { workflow_id: "c1" } },
+    { state: "completed", result: { "f/0": { status: "completed", output: 1 }, "f/1": { status: "completed", output: 2 } } }]);
+  const parent = new Context(kids, IDENTITY, {});
+  assert.deepEqual((await parent.fanOut("f", "leaf", [{ n: 1 }, { n: 2 }])).map((r) => r.output), [1, 2]);
+  assert.deepEqual(kids.calls[2][1].keys, ["f/0", "f/1"]);
+});
+
+test("map settles or stops early when asked", async () => {
+  const client = new FakeClient([], {
+    "/v1/worker/journal_begin": () => ({ state: "new", idempotency_key: "k" }),
+    "/v1/worker/journal_commit": () => ({ state: "completed" }),
+  });
+  const ctx = new Context(client, IDENTITY, {});
+  const work = (n) => { if (n === 1) throw new StepFailure({ bad: n }); return n * 10; };
+  assert.deepEqual(await ctx.map("s", [0, 1, 2], work, { settle: true }),
+    [{ ok: true, value: 0 }, { ok: false, error: { bad: 1 } }, { ok: true, value: 20 }]);
+  const started = [];
+  const tracked = (n) => { started.push(n); return work(n); };
+  assert.deepEqual(await ctx.map("f", [0, 1, 2, 3], tracked, { concurrency: 1, settle: true, failFast: true }),
+    [{ ok: true, value: 0 }, { ok: false, error: { bad: 1 } }, { ok: false, skipped: true }, { ok: false, skipped: true }]);
+  assert.deepEqual(started, [0, 1]);
+  await assert.rejects(ctx.map("z", [0], () => { throw new TypeError("bug"); }, { settle: true }), TypeError);
+});
+
 test("wait sends its signal schema when given one", async () => {
   const client = new FakeClient([{ state: "completed", result: { ok: true } }, { state: "completed", result: 1 }]);
   const ctx = new Context(client, IDENTITY, {});

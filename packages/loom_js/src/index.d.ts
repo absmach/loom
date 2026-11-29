@@ -278,6 +278,13 @@ export class Context {
   spawn(key: string, name: string, input?: Json, options?: { detached?: boolean }): Promise<string>;
   /** Whether this step runs code patched under changeId (false for runs that went past it on old code). */
   patched(changeId: string): Promise<boolean>;
+  /** Each item as its own journaled call key/i, at most concurrency (default 8) at once; results in order. */
+  map<T, R>(key: string, items: Iterable<T>, fn: (item: T, info: { index: number; idempotencyKey: string | null }) => R | Promise<R>,
+    options?: { effect?: Effect; concurrency?: number; settle?: boolean; failFast?: boolean; [option: string]: any }): Promise<R[] | Settled<R>[]>;
+  /** Different journaled calls at once, { key: fn }. */
+  parallel(calls: { [key: string]: (info: { idempotencyKey: string | null }) => any }, options?: { effect?: Effect; concurrency?: number; settle?: boolean; failFast?: boolean; [option: string]: any }): Promise<{ [key: string]: any }>;
+  /** One child run of `name` per input, then wait for them all. */
+  fanOut(key: string, name: string, inputs: Iterable<Json>): Promise<{ status: string; workflow_id: string; output: Json }[]>;
   /** Ask a person; resolves with their answer, or answered: false after timeoutMs (default 7 days). */
   ask(key: string, question: Json, options?: { answerSchema?: Json; timeoutMs?: number }): Promise<{ answered: boolean; answer: Json }>;
   join(key: string, spawnKeys: string[]): Promise<Record<string, { status: string; workflow_id: string; output: Json }>>;
@@ -479,3 +486,6 @@ export interface ReplayReport {
 /** Replay a recorded step of a real run against the handler's current code, with no effects. */
 export function replay(client: Client, runId: string, stepId: string, handler: (ctx: Context) => any,
   options?: { codec?: { encode(v: any): Promise<any>; decode(v: any): Promise<any> } }): Promise<ReplayReport>;
+
+/** One item's outcome from map or parallel with settle: true. */
+export type Settled<R> = { ok: true; value: R } | { ok: false; error: Json } | { ok: false; skipped: true };

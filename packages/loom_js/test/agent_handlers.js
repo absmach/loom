@@ -22,6 +22,15 @@ async function research(ctx) {
     const { signalled, value } = await ctx.wait("approval", "approved", 60_000);
     return { signalled, value };
   }
+  if (mode === "map") {
+    // Concurrent journaled calls, a sleep (a new attempt replays them), then children.
+    const look = (item) => { provider(ctx, `look/${item}`); return item * 10; };
+    const first = await ctx.map("look", [1, 2, 3, 4], look, { concurrency: 2 });
+    await ctx.sleep("between", 50);
+    const again = await ctx.map("look", [1, 2, 3, 4], look, { concurrency: 2 });
+    const kids = await ctx.fanOut("kids", "leaf", [{ n: 1 }, { n: 2 }]);
+    return { first, again, kids: kids.map((k) => k.output) };
+  }
   if (mode === "big") {
     // Far over Loom's 64 KiB value and 128 KiB request limits: offloaded.
     const { doc } = ctx.workflowInput;

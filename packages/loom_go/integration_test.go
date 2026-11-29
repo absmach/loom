@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -94,6 +95,75 @@ func TestIntegrationRunClient(t *testing.T) {
 	}
 	if run, err := app.WaitFor(wait, againID, "cancelled"); err != nil || run.Status() != "cancelled" {
 		t.Fatalf("replay %v %v", run.Status(), err)
+	}
+}
+
+// Map runs calls concurrently and a later attempt replays them; FanOut joins children.
+func TestIntegrationMapAndFanOut(t *testing.T) {
+	url := os.Getenv("LOOM_URL")
+	if url == "" {
+		t.Skip("LOOM_URL is not set")
+	}
+	ctx := context.Background()
+	app := NewClient(url, "app")
+	var mu sync.Mutex
+	looks := map[int]int{}
+	worker := &Worker{Client: NewClient(url, "worker"), Name: fmt.Sprintf("go-map-%d", time.Now().UnixNano()), Logger: quiet,
+		Handlers: map[Operation]Handler{
+			{"agent.research", "1"}: func(c *Context) (any, error) {
+				look := func(_ StepInfo, n int) (int, error) {
+					mu.Lock()
+					looks[n]++
+					mu.Unlock()
+					return n * 10, nil
+				}
+				first, err := Map(c, "look", ReadOnly, []int{1, 2, 3, 4}, look, MapOptions{Concurrency: 2})
+				if err != nil {
+					return nil, err
+				}
+				if err := c.Sleep("between", 50*time.Millisecond); err != nil {
+					return nil, err
+				}
+				again, err := Map(c, "look", ReadOnly, []int{1, 2, 3, 4}, look, MapOptions{Concurrency: 2})
+				if err != nil {
+					return nil, err
+				}
+				kids, err := c.FanOut("kids", "leaf", []any{map[string]any{"n": 1}, map[string]any{"n": 2}})
+				if err != nil {
+					return nil, err
+				}
+				return map[string]any{"first": first, "again": again, "kids": []any{kids[0].Output, kids[1].Output}}, nil
+			},
+			{"leaf.echo", "1"}: func(c *Context) (any, error) {
+				var input struct{ N int }
+				if err := c.WorkflowInput(&input); err != nil {
+					return nil, err
+				}
+				return map[string]any{"echo": input.N}, nil
+			},
+		}}
+	tag := fmt.Sprintf("go-map-%d", time.Now().UnixNano())
+	id, err := app.Submit(ctx, Submission{CommandID: tag, Workflow: "research", Version: "1", Input: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	done := make(chan Run, 1)
+	go func() { run, _ := app.WaitFor(wait, id); done <- run }()
+	var run Run
+	for run == nil {
+		_, _ = worker.RunOnce(wait)
+		select {
+		case run = <-done:
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	steps, _ := run["steps"].([]any)
+	output := fmt.Sprint(steps[0].(map[string]any)["output"])
+	if run.Status() != "completed" || output != "map[again:[10 20 30 40] first:[10 20 30 40] kids:[map[leaf:map[echo:1]] map[leaf:map[echo:2]]]]" ||
+		fmt.Sprint(looks) != "map[1:1 2:1 3:1 4:1]" {
+		t.Fatalf("run %v %s looks %v", run.Status(), output, looks)
 	}
 }
 

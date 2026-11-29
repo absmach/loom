@@ -138,6 +138,15 @@ class IntegrationTest(unittest.TestCase):
         self.assertFalse(missing["valid"])
         self.assertEqual(missing["diagnostics"][0]["path"], "/steps/0/operation")
 
+    def test_map_and_fan_out_run_once_across_attempts(self):
+        run_id = self.submit("map")
+        done = self.run_until(run_id, "completed", timeout=30)
+        self.assertEqual(done["steps"][0]["output"]["first"], [10, 20, 30, 40])
+        self.assertEqual(done["steps"][0]["output"]["again"], [10, 20, 30, 40])
+        self.assertEqual(done["steps"][0]["output"]["kids"], [{"leaf": {"echo": 1}}, {"leaf": {"echo": 2}}])
+        looks = [c for c in self.calls() if c.startswith("look/")]
+        self.assertEqual(sorted(looks), ["look/1", "look/2", "look/3", "look/4"])
+
     def test_large_payloads_are_offloaded_to_the_blob_store(self):
         from agent_handlers import HANDLERS
         from loom_worker import FileBlobStore, OffloadingCodec, Worker, is_offloaded

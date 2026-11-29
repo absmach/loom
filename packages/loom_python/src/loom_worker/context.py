@@ -6,7 +6,7 @@ import asyncio
 import inspect
 import threading
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from .client import Client, LoomError
 from .codec import PlainCodec
@@ -545,6 +545,106 @@ class Context:
         """Wait for spawned children; returns ``{spawn_key: {"status", "workflow_id", "output"}}``."""
         return self._pause({"key": key, "kind": "join", "keys": list(spawn_keys)}).get("result")
 
+    def map(self, key: str, items: Sequence[Any], fn: Callable[..., Any], effect: str = "read_only",
+            concurrency: int = 8, settle: bool = False, fail_fast: bool = False, **options: Any) -> List[Any]:
+        """Run ``fn(item)`` (or ``fn(item, idempotency_key)``) for every item as its own
+        journaled call ``key/0``, ``key/1``, ..., at most ``concurrency`` (1-64) at once,
+        and return the results in order. Each item is the call's recorded input, so a
+        changed list is a journal divergence; completed items are not run again on a
+        later attempt. ``options`` are ``step`` options (``retry``, ``output_schema``,
+        ``cache``, ...). At most 256 items.
+
+        Failures: by default the first failure (by index) is raised once the running
+        calls have finished. With ``settle=True`` every item's outcome is returned
+        instead, ``{"ok": True, "value": v}`` or ``{"ok": False, "error": result}`` for a
+        recorded failure (``StepError``); an exception that is not recorded (it fails
+        the attempt) is still raised. With ``fail_fast=True`` no new call starts after
+        a failure; calls already running finish and are recorded, and items never
+        started are ``{"ok": False, "skipped": True}`` (which ones depends on timing).
+        A call that ends the attempt (a long retry backoff, a paused run) ends it first.
+        """
+        items = list(items)
+        if len(items) > 256:
+            raise ValueError("map takes at most 256 items")
+        two = _takes_two(fn)
+
+        def call(index: int) -> Callable[[], Any]:
+            item = items[index]
+            body = (lambda k: fn(item, k)) if two else (lambda: fn(item))
+            return lambda: self.step(f"{key}/{index}", effect, body, input=item, **options)
+
+        return self._concurrently([call(i) for i in range(len(items))], concurrency, settle, fail_fast)
+
+    def parallel(self, calls: Dict[str, Callable[..., Any]], effect: str = "read_only",
+                 concurrency: int = 8, settle: bool = False, fail_fast: bool = False,
+                 **options: Any) -> Dict[str, Any]:
+        """Run different journaled calls at once, ``{key: fn}``, at most ``concurrency``
+        (1-64) at a time; returns ``{key: result}`` (or outcomes with ``settle``).
+        Failures, ``settle`` and ``fail_fast`` work as for ``map``."""
+        keys = list(calls)
+        thunks = [(lambda k=k: self.step(k, effect, calls[k], **options)) for k in keys]
+        return dict(zip(keys, self._concurrently(thunks, concurrency, settle, fail_fast)))
+
+    def fan_out(self, key: str, name: str, inputs: Sequence[Any]) -> List[Dict[str, Any]]:
+        """Start one child run of the declared definition ``name`` per input (spawn keys
+        ``key/0``, ``key/1``, ...) and wait for them all; returns each child's
+        ``{"status", "workflow_id", "output"}`` in input order. At most 64 children (and
+        the step's ``spawn.max_children``)."""
+        inputs = list(inputs)
+        if not 1 <= len(inputs) <= 64:
+            raise ValueError("fan_out takes 1 to 64 inputs")
+        keys = [f"{key}/{i}" for i in range(len(inputs))]
+        for spawn_key, child_input in zip(keys, inputs):
+            self.spawn(spawn_key, name, child_input)
+        joined = self.join(f"{key}/join", keys)
+        return [joined[k] for k in keys]
+
+    def _concurrently(self, thunks: List[Callable[[], Any]], concurrency: int, settle: bool = False,
+                      fail_fast: bool = False) -> List[Any]:
+        if not 1 <= concurrency <= 64:
+            raise ValueError("concurrency is 1 to 64")
+        # Each outcome: ("ok", value), ("error", exception) or ("skipped", None).
+        outcomes: List[Tuple[str, Any]] = [("skipped", None)] * len(thunks)
+        lock = threading.Lock()
+        state = {"next": 0, "failed": False}
+
+        def lane() -> None:
+            while True:
+                with lock:
+                    if state["next"] >= len(thunks) or (fail_fast and state["failed"]):
+                        return
+                    index = state["next"]
+                    state["next"] += 1
+                try:
+                    outcome = ("ok", thunks[index]())
+                except BaseException as error:  # noqa: BLE001 - reported below, in order
+                    outcome = ("error", error)
+                    with lock:
+                        state["failed"] = True
+                outcomes[index] = outcome
+
+        lanes = [threading.Thread(target=lane, daemon=True) for _ in range(min(concurrency, len(thunks)))]
+        for t in lanes:
+            t.start()
+        for t in lanes:
+            t.join()
+        errors = [value for kind, value in outcomes if kind == "error"]
+        # Control flow (Yield and the like) ends the attempt before any call's failure.
+        control = [e for e in errors if not isinstance(e, Exception)]
+        if control:
+            raise control[0]
+        if not settle:
+            if errors:
+                raise errors[0]
+            return [value for _, value in outcomes]
+        # A failure the journal did not record fails the attempt, even when settling.
+        unrecorded = [e for e in errors if not isinstance(e, StepError)]
+        if unrecorded:
+            raise unrecorded[0]
+        return [{"ok": True, "value": value} if kind == "ok" else
+                {"ok": False, "error": value.result} if kind == "error" else
+                {"ok": False, "skipped": True} for kind, value in outcomes]
+
     def _guarded(self, fields: Dict[str, Any], breaker: str, wait_ms: int) -> Dict[str, Any]:
         """An open circuit breaker answers ``retry`` (wait here, then ask again within
         ``wait_ms``) or ``yield`` (end the attempt; the step resumes and asks again)."""
@@ -562,6 +662,16 @@ class Context:
         if reply["state"] == "yield":
             raise Yield(fields["key"])
         return reply
+
+
+def _takes_two(fn: Callable[..., Any]) -> bool:
+    """Whether ``fn`` takes the item and the idempotency key (``map``)."""
+    try:
+        params = [p for p in inspect.signature(fn).parameters.values()
+                  if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD) and p.default is p.empty]
+    except (TypeError, ValueError):
+        return False
+    return len(params) == 2
 
 
 def _takes_argument(fn: Callable[..., Any]) -> bool:

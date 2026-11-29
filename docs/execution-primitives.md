@@ -897,6 +897,48 @@ for a child step. A map step counts as `max_items` children against the child-tr
 limits above. Children run under their own definition's flow control, so a
 `max_running` there bounds how many items run at once.
 
+## Parallel calls in code
+
+Inside a journaled step, an agent often needs many independent calls at once:
+search ten sources, embed fifty chunks, call several tools. `map` runs a function
+over a list as journaled calls, a bounded number at a time:
+
+```python
+pages = ctx.map("fetch", urls, lambda url: fetch(url), effect="read_only", concurrency=5,
+                retry={"max_attempts": 3})
+```
+
+`await ctx.map(key, items, fn, { concurrency })` in JavaScript, `loom.Map(c, key,
+effect, items, fn, loom.MapOptions{Concurrency: 5})` in Go and
+`Loom.Journal.map(options, key, effect, items, fun, concurrency: 5)` in Elixir.
+
+- **Journaled per item:** each item is its own call under `<key>/<index>`, with the
+  item as its recorded input, and any step option (`retry`, `output_schema`,
+  `cache`, ...) applies to each. A later attempt replays finished items and runs
+  only the rest; a changed list is a journal divergence, not a silent mix.
+- **Bounded:** at most `concurrency` calls run at once (1–64, default 8); up to 256
+  items. Results come back in item order.
+- **Failures:** once the running calls finish, the first failure by index is raised
+  (a step error the code can handle); a call that ends the attempt (a long retry
+  backoff, a paused run) ends it first, so the step never finishes while one of its
+  calls is still waiting to resume.
+- **Partial results:** `settle=True` (`{ settle: true }`, `MapSettled` /
+  `ParallelSettled` in Go, `settle: true` in Elixir) returns every item's outcome
+  instead (`{"ok": true, "value"}` or `{"ok": false, "error"}` for a recorded
+  failure), for example to summarize the pages that loaded and skip the one that did
+  not. An exception the journal did not record still fails the attempt, since a
+  later attempt could answer differently.
+- **Stopping early:** `fail_fast=True` (`failFast`, `MapOptions.FailFast`) starts no
+  new call after a failure, to save paid work that a final failure makes pointless.
+  Calls already running finish and are recorded; with `settle`, items never started
+  are `{"ok": false, "skipped": true}`. Which items started depends on timing.
+- **Different calls at once:** `parallel({"search": fn, "weather": fn})` (`Parallel`
+  in Go) runs calls by key and returns results by key.
+- **Child runs:** `fan_out(key, name, inputs)` (`fanOut`, `FanOut`) starts one child
+  run of a definition declared in the step's `spawn` per input and waits for all of
+  them without holding the worker, returning each child's status and output in
+  order (at most 64, and the step's `max_children`).
+
 ## Named signals
 
 `Loom.Client.signal(client, run_id, command)` sends `POST /v1/runs/{id}/signals`:
