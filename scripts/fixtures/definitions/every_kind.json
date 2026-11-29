@@ -1,0 +1,203 @@
+{
+  "definition_version": "1",
+  "description": "Every step kind, built the same way by each SDK.",
+  "input_schema": {
+    "type": "object"
+  },
+  "limits": {
+    "max_attempts": 3,
+    "max_cost_microunits": 0,
+    "max_duration_ms": 86400000,
+    "max_output_bytes": 65536,
+    "max_steps": 32
+  },
+  "name": "every-kind",
+  "policy_version": "1",
+  "schema_version": 1,
+  "steps": [
+    {
+      "dependencies": [],
+      "id": "plan",
+      "input": {
+        "n": 1
+      },
+      "kind": "operation",
+      "operation": "agent.plan",
+      "operation_version": "1",
+      "output_schema": {
+        "type": "object"
+      },
+      "retry": {
+        "initial_delay_ms": 100,
+        "max_attempts": 3
+      },
+      "spawn": {
+        "definitions": [
+          {
+            "definition": {
+              "definition_version": "1",
+              "limits": {
+                "max_attempts": 3,
+                "max_cost_microunits": 0,
+                "max_duration_ms": 86400000,
+                "max_output_bytes": 65536,
+                "max_steps": 64
+              },
+              "name": "leaf",
+              "policy_version": "1",
+              "schema_version": 1,
+              "steps": [
+                {
+                  "dependencies": [],
+                  "id": "echo",
+                  "input": {},
+                  "kind": "operation",
+                  "operation": "leaf.echo",
+                  "operation_version": "1"
+                }
+              ]
+            },
+            "name": "leaf"
+          }
+        ],
+        "max_children": 2
+      },
+      "timeout_ms": 60000
+    },
+    {
+      "dependencies": [
+        "plan"
+      ],
+      "id": "review",
+      "kind": "gate",
+      "policy": "default"
+    },
+    {
+      "dependencies": [
+        "review"
+      ],
+      "id": "approval",
+      "kind": "wait",
+      "on_timeout": "continue",
+      "signal_name": "approved",
+      "timeout_ms": 3600000
+    },
+    {
+      "dependencies": [
+        "approval"
+      ],
+      "duration_ms": 1000,
+      "id": "nap",
+      "kind": "sleep"
+    },
+    {
+      "definition": {
+        "definition_version": "1",
+        "limits": {
+          "max_attempts": 3,
+          "max_cost_microunits": 0,
+          "max_duration_ms": 86400000,
+          "max_output_bytes": 65536,
+          "max_steps": 64
+        },
+        "name": "leaf",
+        "policy_version": "1",
+        "schema_version": 1,
+        "steps": [
+          {
+            "dependencies": [],
+            "id": "echo",
+            "input": {},
+            "kind": "operation",
+            "operation": "leaf.echo",
+            "operation_version": "1"
+          }
+        ]
+      },
+      "dependencies": [
+        "nap"
+      ],
+      "id": "sub",
+      "input": {
+        "x": 1
+      },
+      "kind": "child"
+    },
+    {
+      "definition": {
+        "definition_version": "1",
+        "limits": {
+          "max_attempts": 3,
+          "max_cost_microunits": 0,
+          "max_duration_ms": 86400000,
+          "max_output_bytes": 65536,
+          "max_steps": 64
+        },
+        "name": "leaf",
+        "policy_version": "1",
+        "schema_version": 1,
+        "steps": [
+          {
+            "dependencies": [],
+            "id": "echo",
+            "input": {},
+            "kind": "operation",
+            "operation": "leaf.echo",
+            "operation_version": "1"
+          }
+        ]
+      },
+      "dependencies": [
+        "plan"
+      ],
+      "id": "each",
+      "kind": "map",
+      "max_items": 10,
+      "on_item_failure": "continue",
+      "over": {
+        "path": [
+          "items"
+        ],
+        "step": "plan"
+      }
+    },
+    {
+      "dependencies": [
+        "sub"
+      ],
+      "generate": {
+        "input": {},
+        "operation": "agent.gen",
+        "operation_version": "1"
+      },
+      "id": "refine",
+      "kind": "loop",
+      "max_iterations": 3,
+      "max_no_progress": 2,
+      "verify": {
+        "input": {},
+        "operation": "agent.check",
+        "operation_version": "1"
+      }
+    },
+    {
+      "dependencies": [
+        "refine",
+        "each",
+        "approval"
+      ],
+      "id": "done",
+      "input": {},
+      "kind": "operation",
+      "operation": "agent.done",
+      "operation_version": "1",
+      "run_if": {
+        "equals": false,
+        "path": [
+          "timed_out"
+        ],
+        "step": "approval"
+      }
+    }
+  ]
+}

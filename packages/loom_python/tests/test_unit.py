@@ -431,6 +431,74 @@ class CompletionTest(unittest.TestCase):
         self.assertEqual(self.outcome(crashes)["output"], {"reason": "executor_failed"})
 
 
+class DefinitionsTest(unittest.TestCase):
+    GOLDEN = os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "fixtures", "definitions",
+                          "every_kind.json")
+
+    @staticmethod
+    def every_kind():
+        from loom_worker.definitions import Workflow
+        leaf = Workflow("leaf", "1").operation("echo", "leaf.echo", "1")
+        return (Workflow("every-kind", "1", description="Every step kind, built the same way by each SDK.",
+                         input_schema={"type": "object"}, limits={"max_steps": 32})
+                .operation("plan", "agent.plan", "1", input={"n": 1}, retry={"max_attempts": 3, "initial_delay_ms": 100},
+                           output_schema={"type": "object"}, timeout_ms=60000,
+                           spawn={"max_children": 2, "definitions": [{"name": "leaf", "definition": leaf}]})
+                .gate("review", "default", after="plan")
+                .wait("approval", "approved", 3600000, after="review", on_timeout="continue")
+                .sleep("nap", 1000, after="approval")
+                .child("sub", leaf, input={"x": 1}, after="nap")
+                .map("each", {"step": "plan", "path": ["items"]}, leaf, 10, after="plan", on_item_failure="continue")
+                .loop("refine", {"operation": "agent.gen", "operation_version": "1", "input": {}},
+                      {"operation": "agent.check", "operation_version": "1", "input": {}}, 3, 2, after="sub")
+                .operation("done", "agent.done", "1", after=["refine", "each", "approval"],
+                           run_if={"step": "approval", "path": ["timed_out"], "equals": False}))
+
+    def test_the_builder_gives_the_shared_definition_every_sdk_gives(self):
+        with open(self.GOLDEN) as golden:
+            self.assertEqual(self.every_kind().to_dict(), json.load(golden))
+
+    def test_ids_dependencies_and_cycles_are_checked(self):
+        from loom_worker.definitions import Workflow
+        with self.assertRaises(ValueError):
+            Workflow("w", "1").sleep("a", 1).sleep("a", 2)
+        with self.assertRaisesRegex(ValueError, "unknown step"):
+            Workflow("w", "1").sleep("a", 1, after="nope").to_dict()
+        with self.assertRaisesRegex(ValueError, "cycle"):
+            Workflow("w", "1").sleep("a", 1, after="b").sleep("b", 1, after="a").to_dict()
+        with self.assertRaises(ValueError):
+            Workflow("w", "1").to_dict()
+
+    def test_definitions_are_saved_and_exported_for_the_server(self):
+        import tempfile
+        from loom_worker import definitions
+        directory = tempfile.mkdtemp()
+        workflow = self.every_kind()
+        path = workflow.save(directory)
+        self.assertEqual(os.path.basename(path), "every-kind-1.json")
+        with open(path) as saved:
+            self.assertEqual(json.load(saved), workflow.to_dict())
+        paths = definitions.export([workflow], directory, operations={"agent.plan@1": {"effect": "billable"}})
+        self.assertEqual([os.path.basename(p) for p in paths], ["every-kind-1.json", "operations.json"])
+        with self.assertRaises(ValueError):
+            definitions.export([workflow, self.every_kind()], directory)
+        # The CLI writes every Workflow a module defines.
+        module_dir = tempfile.mkdtemp()
+        with open(os.path.join(module_dir, "my_workflows.py"), "w") as module:
+            module.write("from loom_worker.definitions import Workflow\n"
+                         "nightly = Workflow('nightly', '2').sleep('nap', 1000)\n")
+        sys.path.insert(0, module_dir)
+        out = tempfile.mkdtemp()
+        import contextlib
+        import io
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(definitions.main(["my_workflows", out]), 0)
+        finally:
+            sys.path.remove(module_dir)
+        self.assertEqual(os.listdir(out), ["nightly-2.json"])
+
+
 class OffloadingCodecTest(unittest.TestCase):
     # The same value gives the same reference in every SDK.
     FIXTURE = {"text": "x" * 1000, "b": 1, "a": [1, 2]}

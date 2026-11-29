@@ -128,6 +128,15 @@ class IntegrationTest(unittest.TestCase):
         done = self.run_until(run_id, "completed", timeout=20)
         self.assertEqual(done["steps"][0]["output"], {"signalled": True, "value": {"by": "reviewer"}})
 
+    def test_a_definition_built_in_code_is_checked_by_the_server(self):
+        from loom_worker.definitions import Workflow
+        research = Workflow("research-code", "1").operation("agent", "agent.research", "1")
+        report = research.validate(self.app)
+        self.assertEqual((report["valid"], report["diagnostics"]), (True, []))
+        missing = Workflow("research-code", "1").operation("agent", "agent.unknown", "1").validate(self.app)
+        self.assertFalse(missing["valid"])
+        self.assertEqual(missing["diagnostics"][0]["path"], "/steps/0/operation")
+
     def test_large_payloads_are_offloaded_to_the_blob_store(self):
         from agent_handlers import HANDLERS
         from loom_worker import FileBlobStore, OffloadingCodec, Worker, is_offloaded

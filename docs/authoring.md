@@ -75,6 +75,60 @@ existing dashboard, or use `Loom.Client.Commands.decide_gate`/`Loom.Client.decid
 an approval receipt issued by your trusted host. The CLI does not invent approval
 receipts. The local fixture test remains entirely scriptable.
 
+## Definitions in code
+
+Python, JavaScript and Go build the same workflow-v1 definitions in code, next to
+the handlers that run their steps, and write the JSON files a host or the [dev
+server](getting-started.md#local-development-server) loads:
+
+```python
+from loom_worker.definitions import Workflow
+
+research = (
+    Workflow("research", "1", input_schema={"type": "object", "required": ["topic"]})
+    .operation("plan", "agent.plan", "1", retry={"max_attempts": 3})
+    .wait("approval", "approved", timeout_ms=86_400_000, after="plan", on_timeout="continue")
+    .operation("write", "agent.write", "1", after="approval",
+               run_if={"step": "approval", "path": ["timed_out"], "equals": False}))
+```
+
+```js
+import { Workflow } from "loom-sdk/definitions";
+export const research = new Workflow("research", "1")
+  .operation("plan", "agent.plan", "1", { retry: { max_attempts: 3 } })
+  .wait("approval", "approved", 86_400_000, { after: "plan", on_timeout: "continue" });
+```
+
+```go
+research := loom.NewWorkflow("research", "1").
+	Operation("plan", "agent.plan", "1", loom.Set("retry", map[string]any{"max_attempts": 3})).
+	Wait("approval", "approved", 24*time.Hour, loom.After("plan"), loom.Set("on_timeout", "continue"))
+```
+
+- **Steps:** one method per kind (`operation`, `wait`, `sleep`, `gate`, `child`,
+  `map`, `loop`, `service`), taking the step ID, its required fields, `after` (the
+  dependencies) and any other field of that kind under its workflow-v1 name
+  (`run_if`, `retry`, `output_schema`, `timeout_ms`, `placement`, `spawn`, ...).
+  Top-level fields (`description`, `input_schema`, `flow`, `cancel_on`,
+  `on_failure`, ...) go to the constructor (`With` in Go). Nested definitions may
+  be workflow objects. Limits default to 64 steps, 3 attempts, one day, 64 KiB of
+  output and no cost budget; set `limits` (`Limit` in Go) for the rest.
+- **Checks:** building checks step IDs, dependencies and cycles. `validate(client)`
+  returns the server's full report (`valid`, `diagnostics` with JSON Pointer paths,
+  `definition_digest`) against the operations it can see.
+- **Files:** `save(dir)` writes `<name>-<version>.json` (sorted keys, so the same
+  definition gives the same file); `export(workflows, dir, operations=...)`
+  (`exportWorkflows`, `ExportWorkflows`) writes several and, optionally, the dev
+  server's `operations.json`. From the command line: `python -m
+  loom_worker.definitions MODULE DIR` or `loom-workflows MODULE DIR` writes every
+  workflow a module defines.
+- **Deployment:** the files are deployment configuration, loaded at startup; the
+  API never accepts definitions. Changing a definition means a new
+  `definition_version`; keep old versions registered while runs use them.
+
+The three SDKs produce identical JSON for the same definition (their tests share
+one fixture), so a team can move a workflow between languages unchanged.
+
 ## Contracts and versions
 
 `workflow-v1` supports operation, gate, loop, wait, sleep, child and map steps, dependencies,

@@ -37,6 +37,18 @@ def agent(ctx):
 HANDLERS = {("kit.agent", "1"): agent}
 
 
+class KitDefinitionTest(unittest.TestCase):
+    def test_the_dev_server_fixture_is_what_the_builder_writes(self):
+        import json
+        from loom_worker.definitions import Workflow
+        kit = Workflow("kit", "1", description="One journaled agent step, for the JavaScript and Python test kit tests.",
+                       limits={"max_steps": 2, "max_attempts": 3, "max_duration_ms": 604_800_000})
+        kit.operation("agent", "kit.agent", "1")
+        fixture = os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "fixtures", "test_kit", "kit.json")
+        with open(fixture) as source:
+            self.assertEqual(kit.to_dict(), json.load(source))
+
+
 @unittest.skipUnless(os.environ.get("LOOM_DEV_URL"), "LOOM_DEV_URL is not set")
 class TestKitTest(unittest.TestCase):
     def setUp(self):

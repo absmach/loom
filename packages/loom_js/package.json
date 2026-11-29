@@ -21,10 +21,15 @@
     "./testing": {
       "types": "./src/testing.d.ts",
       "default": "./src/testing.js"
+    },
+    "./definitions": {
+      "types": "./src/definitions.d.ts",
+      "default": "./src/definitions.js"
     }
   },
   "files": [
-    "src"
+    "src",
+    "bin"
   ],
   "engines": {
     "node": ">=18"
@@ -40,5 +45,8 @@
     "react": {
       "optional": true
     }
+  },
+  "bin": {
+    "loom-workflows": "./bin/loom-workflows.js"
   }
 }
