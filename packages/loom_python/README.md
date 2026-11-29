@@ -77,7 +77,7 @@ worker.run(stop_event)  # idle discovery waits for new work (wait_ms, default 50
 | `ctx.spawn(key, name, input, detached=False)` | Starts a child run of a definition declared in the step's `spawn`; returns its workflow ID. With `detached=True`, a [detached run](../../docs/execution-primitives.md#runtime-children-and-detached-runs) that outlives this one. |
 | `ctx.join(key, spawn_keys)` | Pauses until those children finish; returns `{key: {"status", "workflow_id", "output"}}`. |
 | `ctx.emit(channel, data)` | Appends JSON `data` to the run's output stream (progress, tokens); returns its sequence. |
-| `ctx.respond(key, value)` | Answers the request that resumed the wait recorded under `key`. |
+| `ctx.respond(key, value)` | Answers the [request](../../docs/execution-primitives.md#synchronous-requests) that resumed the wait recorded under `key`; requests sent while the step is busy queue for its next wait. |
 
 Callers send a synchronous request to a step waiting in code with
 `Client(url, app_token).send_request(run_id, step_id, name, value, request_id=..., timeout_ms=...)`;

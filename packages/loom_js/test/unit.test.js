@@ -253,6 +253,15 @@ test("the client retries a lost reply with the same body, then gives up", async 
   await assert.rejects(down.getRun("x"), TransportError);
 });
 
+test("a request's value and response go through the client's codec", async () => {
+  const codec = { encode: async (v) => ({ sealed: v }), decode: async (v) => (v && "sealed" in v ? v.sealed : v) };
+  const { impl, calls } = fakeFetch([{ body: { response: { sealed: { answer: "HI" } } } }]);
+  const client = new Client({ url: "http://loom", token: "t", fetch: impl, codec });
+  assert.deepEqual(await client.sendRequest("r", { requestId: "q", stepId: "s", name: "n", value: { q: "hi" } }),
+    { answer: "HI" });
+  assert.deepEqual(calls[0].body.value, { sealed: { q: "hi" } });
+});
+
 test("the client reports Loom errors with their code and does not retry them", async () => {
   const { impl, calls } = fakeFetch([{ status: 409, body: { error: { code: "flow_limit_reached" } } }]);
   const client = new Client({ url: "http://loom", token: "t", fetch: impl });

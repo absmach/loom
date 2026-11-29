@@ -227,6 +227,53 @@ Replay runs the whole definition again, optionally with a new input; rewind keep
 the run input (correcting step inputs if asked) and reuses everything before the
 chosen step.
 
+## Synchronous requests
+
+A request asks a running step something and returns its answer in the same call
+(Temporal's workflow updates). The step waits in code for a name and responds under
+the wait's key:
+
+```js
+// In the step: answer each question; work between them as usual.
+for (let turn = 1; ; turn++) {
+  const { signalled, value } = await ctx.wait(`q-${turn}`, "question", 3_600_000,
+    { schema: { type: "object", required: ["text"] } });       // Python ctx.wait, Go c.Wait
+  if (!signalled) break;
+  const answer = await ctx.step(`answer-${turn}`, "billable", value, () => model(value.text));
+  await ctx.respond(`q-${turn}`, answer);                        // Python ctx.respond, Go c.Respond
+}
+
+// The application: waits for the answer.
+const answer = await client.sendRequest(runId,
+  { requestId: turnId, stepId: "agent", name: "question", value: { text }, timeoutMs: 30_000 });
+```
+
+`POST /v1/runs/:run/requests` with `{"request_id", "step_id", "name", "value",
+"timeout_ms"}` (1–60,000; `Loom.send_request/3`, Python `client.send_request`, Go
+`SendRequest`) needs `request` and `signal` authority and returns `{"response"}`. The
+request is recorded before it is delivered, so retrying a `request_id` after a lost
+reply or a timeout returns the same response; the same ID with another value is
+`idempotency_conflict`.
+
+A step that is not waiting for the name when the request arrives (it is in a model
+call, sleeping, or waiting for something else) gets it queued. Requests queue in
+arrival order, up to 32 per step (`request_queue_full`), and each is delivered at the
+step's next wait for its name while the caller keeps waiting, so a caller never has
+to time its request to the agent's loop. Errors:
+
+- `signal_schema_mismatch` (422): the wait's schema refuses the value; the step keeps
+  waiting for a valid one.
+- `request_not_accepted` (409): the step or run finished before the request was
+  delivered, or the name is reserved (`loom:` and `event:` names).
+- `request_timeout` (504): no answer within `timeout_ms`. The request stays delivered
+  or queued; retry the same `request_id` to keep waiting.
+- `workflow_finished_without_response` (422): the run finished after delivery without
+  a `respond` for that wait.
+
+Use requests when the caller needs the answer. Use the [inbox](#run-inbox-messages-for-agent-sessions)
+for input that needs no reply, and [queries](#queries) to read state without
+changing the run.
+
 ## Queries
 
 A query reads live state from the code of a running step, by name, without

@@ -752,6 +752,14 @@ func (c *Context) Wait(key, signal string, timeout time.Duration, opts ...WaitOp
 	return r.Result, true, nil
 }
 
+// Respond answers the request that resumed the wait recorded under key (see
+// Client.SendRequest): the caller receives value. A later attempt may repeat the
+// same response; another value is a journal_conflict.
+func (c *Context) Respond(key string, value any) error {
+	_, err := c.begin(map[string]any{"key": key, "kind": "respond", "input": value})
+	return err
+}
+
 // Condition matches an event payload path with one operator, or groups
 // conditions; build it with Equals, NotEquals, Where, AnyOf or AllOf.
 type Condition map[string]any

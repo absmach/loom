@@ -415,9 +415,11 @@ Replay of create/set/trigger still requires the command's current permission.
 
 `send_request(client, id, body)` posts `{request_id, step_id, name, value, timeout_ms}`
 to `/v1/runs/:run/requests` and returns `{response}` once the step answers with a
-journal `respond`. A step not waiting for `name` returns 409 `request_not_accepted`
-and a passed timeout returns 504 `request_timeout`; retrying a `request_id` returns
-the same response. Native permissions are `request` and `signal`.
+journal `respond`. A step not waiting for `name` yet gets the request queued (in
+order, up to 32 per step, else 409 `request_queue_full`) until its next wait for
+`name`; a step or run that finishes first returns 409 `request_not_accepted`. A
+passed timeout returns 504 `request_timeout` and the request stays delivered or
+queued; retrying a `request_id` returns the same response. Native permissions are `request` and `signal`.
 
 Native permissions are `manage_event_triggers`, `read_event_trigger`,
 `list_event_triggers` and `publish_event`; runs also need the trigger owner's current

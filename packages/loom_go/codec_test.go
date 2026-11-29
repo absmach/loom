@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func testCodec(t *testing.T) *AESGCM {
@@ -76,5 +80,55 @@ func TestEncryptedStepsReplayAndOutputs(t *testing.T) {
 	other, _ := NewAESGCM(map[string][]byte{"k2": make([]byte, 32)}, "k2")
 	if _, err := other.Decode(out); err == nil || !strings.Contains(err.Error(), "no key for kid k1") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestRespondSendsTheAnswerThroughTheCodec(t *testing.T) {
+	f, client := setup(t)
+	codec := testCodec(t)
+	f.pauses["q1"] = map[string]any{"state": "completed", "result": map[string]any{"q": "hi"}, "wait_outcome": "signalled"}
+	f.discover = []Attempt{{WorkflowID: "w", AttemptID: "a1", Operation: "calc", OperationVersion: "1"}}
+	handler := func(c *Context) (any, error) {
+		value, ok, err := c.Wait("q1", "question", time.Minute)
+		if err != nil || !ok {
+			return nil, fmt.Errorf("wait %v %v", ok, err)
+		}
+		var q struct{ Q string }
+		if err := json.Unmarshal(value, &q); err != nil {
+			return nil, err
+		}
+		return "done", c.Respond("q1", map[string]any{"answer": strings.ToUpper(q.Q)})
+	}
+	w := &Worker{Client: client, Codec: codec, Logger: quiet, Handlers: map[Operation]Handler{{"calc", "1"}: handler}}
+	if _, err := w.RunOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	body := f.bodies["journal_begin"]
+	raw, _ := json.Marshal(body["input"])
+	plain, err := codec.Decode(raw)
+	if body["kind"] != "respond" || body["key"] != "q1" || !isEncrypted(raw) || err != nil || string(plain) != `{"answer":"HI"}` {
+		t.Fatalf("respond %v (%s, %v)", body, plain, err)
+	}
+}
+
+func TestSendRequestEncryptsTheValueAndDecryptsTheResponse(t *testing.T) {
+	codec := testCodec(t)
+	sealed, _ := codec.Encode(map[string]any{"answer": "HI"})
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"response": sealed})
+	}))
+	defer srv.Close()
+	app := NewClient(srv.URL, "app")
+	app.Codec = codec
+	got, err := app.SendRequest(context.Background(), "r", "agent", "question", "q-1", map[string]any{"q": "hi"}, time.Second)
+	if err != nil || string(got) != `{"answer":"HI"}` {
+		t.Fatalf("response %s, %v", got, err)
+	}
+	raw, _ := json.Marshal(sent["value"])
+	if !isEncrypted(raw) || sent["request_id"] != "q-1" || sent["step_id"] != "agent" {
+		t.Fatalf("sent %v", sent)
 	}
 }

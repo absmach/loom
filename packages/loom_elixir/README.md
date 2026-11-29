@@ -708,9 +708,14 @@ and answers with `respond/3`; the caller gets the response in the same call. The
 request is recorded before delivery, so retrying a `request_id` (after a lost reply
 or a timeout) returns the same response instead of delivering again; the same ID with
 a different value is `idempotency_conflict`. A step that is not waiting for `name`
-returns `request_not_accepted` (retry once it waits); a passed `timeout_ms` (1..60_000)
-returns `request_timeout` while the request stays delivered; a run that finishes
-without answering returns `workflow_finished_without_response`. Over HTTP this is
+yet, because it is in a model call, sleeping or waiting for something else, gets the
+request queued: requests queue in arrival order, up to 32 per step
+(`request_queue_full`), and each is delivered at the step's next wait for `name` while
+its caller keeps waiting. A queued value the wait's schema refuses is answered with
+`signal_schema_mismatch`, and a step or run that finishes before delivery returns
+`request_not_accepted`. A passed `timeout_ms` (1..60_000) returns `request_timeout`
+while the request stays delivered or queued; a run that finishes without answering a
+delivered request returns `workflow_finished_without_response`. Over HTTP this is
 `POST /v1/runs/:run/requests`; Python callers use `Client.send_request` and steps
 `ctx.respond`.
 

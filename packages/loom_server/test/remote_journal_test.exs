@@ -1110,8 +1110,19 @@ defmodule Loom.Server.RemoteJournalTest do
 
     assert {:ok, %{"response" => %{"a" => "HI"}}} = Task.await(asking, 12_000)
 
+    # The step runs and does not wait again: a new request is queued meanwhile.
+    later = %{body | "request_id" => "r2", "timeout_ms" => 300}
+
+    assert {:error, %{status: 504, response: %{"error" => %{"code" => "request_timeout"}}}} =
+             Loom.Client.send_request(c.app, c.id, later)
+
+    assert {:ok, _} = W.complete(
+               c.worker,
+               Map.merge(second, %{"outcome" => "completed", "output" => %{}, "receipt_ref" => "done"})
+             )
+
     assert {:error, %{status: 409, response: %{"error" => %{"code" => "request_not_accepted"}}}} =
-             Loom.Client.send_request(c.app, c.id, %{body | "request_id" => "r2"})
+             Loom.Client.send_request(c.app, c.id, later)
   end
 
   defp leaf do

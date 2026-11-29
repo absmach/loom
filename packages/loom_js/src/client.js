@@ -447,17 +447,19 @@ export class Client {
 
   /**
    * Send a synchronous request to a step waiting in code; resolves with its response.
-   * Retrying the same requestId returns the same response. Rejects with LoomError
-   * code `request_not_accepted` if the step is not waiting for `name`, and
-   * `request_timeout` (504) if it did not answer in time.
+   * Retrying the same requestId returns the same response. A step that is not
+   * waiting for `name` yet gets it queued until its next wait for `name`. Rejects
+   * with LoomError code `request_not_accepted` if the step finished before it was
+   * delivered, `request_queue_full` past 32 queued, and `request_timeout` (504) if
+   * it did not answer in time.
    */
   async sendRequest(runId, { requestId, stepId, name, value, timeoutMs = 30000 }) {
     const reply = await this.post(
       `/v1/runs/${encodeURIComponent(runId)}/requests`,
-      { request_id: requestId, step_id: stepId, name, value, timeout_ms: timeoutMs },
+      { request_id: requestId, step_id: stepId, name, value: await this.codec.encode(value ?? null), timeout_ms: timeoutMs },
       { timeoutMs: Math.max(this.timeoutMs, timeoutMs + 5000) },
     );
-    return reply.response;
+    return this.codec.decode(reply.response ?? null);
   }
 
   /** Async iterator over a run's stream entries until the run finishes (see streamRun). */

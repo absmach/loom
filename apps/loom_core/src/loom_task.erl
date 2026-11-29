@@ -272,8 +272,9 @@ pause(yielded, Recorded, #{task := T, options := O}) ->
 pause(Status, Recorded, _) -> {Status, Recorded}.
 
 %% A step pausing on a wait: in the same commit as the pause, take what arrived
-%% while its attempt was ending (a queued message, a held event) and resume at
-%% once, or wait. What arrives after this commit finds the step waiting.
+%% while its attempt was ending (a queued message, a held event, a queued
+%% request) and resume at once, or wait. What arrives after this commit finds
+%% the step waiting.
 wait_or_resume(Type, D = #{task := T, options := O}) ->
     Store = loom_services:store(O),
     {Status, Done} = loom_store:transaction(Store, fun() ->
@@ -324,6 +325,8 @@ arrived(Store, T) ->
                 {ok, Entry} -> {ok, Entry, []};
                 none -> none
             end;
+        %% A request queued while the step was busy (loom_request).
+        #journal_entry{data = #{kind := wait}} = Wait -> loom_request:take_queued(Store, T, Wait);
         _ -> none
     end.
 

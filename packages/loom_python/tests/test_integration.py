@@ -284,6 +284,32 @@ class IntegrationTest(unittest.TestCase):
             stop.set()
             background.join(timeout=5)
 
+    def test_request_sent_before_the_step_waits_is_queued_for_its_wait(self):
+        run_id = self.submit("ask")
+        outcome = {}
+
+        def ask():
+            try:
+                outcome["answer"] = self.app.send_request(run_id, "agent", "question", {"q": "early"},
+                                                          request_id=f"early-{uuid.uuid4().hex[:8]}",
+                                                          timeout_ms=20000)
+            except Exception as error:  # reported by the assertion below
+                outcome["error"] = error
+
+        # No worker has run the step yet: the request waits in the step's queue.
+        asking = threading.Thread(target=ask, daemon=True)
+        asking.start()
+        time.sleep(0.3)
+        stop = threading.Event()
+        background = threading.Thread(target=self.worker.run, args=(stop, 0.05), daemon=True)
+        background.start()
+        try:
+            asking.join(timeout=25)
+            self.assertEqual(outcome, {"answer": {"answer": "EARLY"}})
+        finally:
+            stop.set()
+            background.join(timeout=5)
+
     def test_message_with_start_starts_the_keys_run_and_then_messages_it(self):
         key = f"py-chat-{uuid.uuid4().hex[:8]}"
         first = self.app.message_with_start(key, "research", "1", {"mode": "chat", "log": self.log}, "a", "hello")

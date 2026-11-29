@@ -384,13 +384,24 @@ func (c *Client) Query(ctx context.Context, id, name string, args any) (json.Raw
 }
 
 // SendRequest sends a synchronous request to a step waiting in code and returns its response.
+// A step not waiting for name yet gets it queued until its next wait for name; the
+// call fails with request_not_accepted if the step finishes before delivery.
 func (c *Client) SendRequest(ctx context.Context, id, stepID, name, requestID string, value any, timeout time.Duration) (json.RawMessage, error) {
+	encoded, err := c.encode(value)
+	if err != nil {
+		return nil, err
+	}
 	var reply struct {
 		Response json.RawMessage `json:"response"`
 	}
-	err := c.lasting(timeout).Post(ctx, "/v1/runs/"+escape(id)+"/requests", map[string]any{"request_id": requestID,
-		"step_id": stepID, "name": name, "value": value, "timeout_ms": timeout.Milliseconds()}, &reply)
-	return reply.Response, err
+	if err := c.lasting(timeout).Post(ctx, "/v1/runs/"+escape(id)+"/requests", map[string]any{"request_id": requestID,
+		"step_id": stepID, "name": name, "value": encoded, "timeout_ms": timeout.Milliseconds()}, &reply); err != nil {
+		return nil, err
+	}
+	if c.Codec != nil {
+		return c.Codec.Decode(reply.Response)
+	}
+	return reply.Response, nil
 }
 
 // UpdateMetadata sets or deletes run metadata keys: {"op": "set", "key", "value"} or {"op": "delete", "key"}.

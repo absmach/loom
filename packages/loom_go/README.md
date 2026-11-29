@@ -64,6 +64,7 @@ func research(c *loom.Context) (any, error) {
 | `c.RateLimit(key, limiter, opts)`, `c.SettleRateLimit(key, used)` | Take units from a [shared rate limiter](../../docs/execution-primitives.md#shared-rate-limits) before a call (waiting in the worker up to `opts.Wait`, then pausing the step), and settle the units actually used. |
 | `loom.Map(c, key, effect, items, fn, loom.MapOptions{Concurrency: n})`, `loom.Parallel`, `c.FanOut(key, name, inputs)` | Many journaled calls at once, bounded and replayed per item; one child run per input, joined ([parallel calls](../../docs/execution-primitives.md#parallel-calls-in-code)). |
 | `c.Wait(key, signal, timeout, loom.WaitOptions{Schema: s})` | `(value, true)`, or `(nil, false)` on timeout; with a `Schema`, Loom refuses signals that do not satisfy it ([schemas](../../docs/execution-primitives.md#signal-and-message-schemas)). |
+| `c.Respond(key, value)` | Answers the [request](../../docs/execution-primitives.md#synchronous-requests) that resumed the wait recorded under `key`. |
 | `c.WaitForEvent(key, type, timeout, loom.Equals(path, v)...)` | The next matching published event, or nil on timeout. |
 | `c.Receive(key, timeout)` | The next message sent to the run's inbox, or nil; a zero timeout never waits. |
 | `NewWorkflow(name, version)` | Build the workflow-v1 definition in code and `Save(dir)` it for the host or dev server ([definitions in code](../../docs/authoring.md#definitions-in-code)). |

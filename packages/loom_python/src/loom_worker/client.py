@@ -496,13 +496,16 @@ class Client:
                      timeout_ms: int = 30000) -> Any:
         """Send a synchronous request to a step waiting in code; returns its response.
 
-        Retrying the same ``request_id`` returns the same response. Raises ``LoomError``
-        with ``request_not_accepted`` if the step is not waiting for ``name`` and
+        Retrying the same ``request_id`` returns the same response. A step that is
+        not waiting for ``name`` yet gets it queued until its next wait for ``name``.
+        Raises ``LoomError`` with ``request_not_accepted`` if the step finished before
+        it was delivered, ``request_queue_full`` past 32 queued, and
         ``request_timeout`` (504) if it did not answer in time.
         """
         reply = self.post(f"/v1/runs/{run_id}/requests", {"request_id": request_id, "step_id": step_id,
-                                                          "name": name, "value": value, "timeout_ms": timeout_ms})
-        return reply["response"]
+                                                          "name": name, "value": self._encode(value),
+                                                          "timeout_ms": timeout_ms})
+        return self._decode(reply.get("response"))
 
     def post(self, path: str, body: dict, timeout: Optional[float] = None) -> Any:
         return self.request("POST", path, body, timeout)

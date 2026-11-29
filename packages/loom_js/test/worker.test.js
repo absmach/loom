@@ -234,6 +234,22 @@ test("the stream is ordered and ends with the run", { skip }, async () => {
   assert.deepEqual(entries.map((e) => e.sequence), [1, 2, 3]);
 });
 
+test("a request sent before the step waits is queued for its wait", { skip }, async () => {
+  const runId = await submit("ask");
+  // No worker has run the step yet: the request waits in the step's queue.
+  const asking = app.sendRequest(runId, { requestId: `early-${rand()}`, stepId: "agent", name: "question",
+    value: { q: "early" }, timeoutMs: 20_000 }).then((value) => ({ value }), (error) => ({ error }));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const stop = new AbortController();
+  const background = worker.run({ signal: stop.signal, pollMs: 50 });
+  try {
+    assert.deepEqual(await asking, { value: { answer: "EARLY" } });
+  } finally {
+    stop.abort();
+    await background;
+  }
+});
+
 test("a request gets the step's response, and the same request ID gets it again", { skip }, async () => {
   const runId = await submit("ask");
   const deadline = Date.now() + 10_000;

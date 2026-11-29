@@ -1517,6 +1517,7 @@ defmodule Loom.Server.Router do
                :lease_expired,
                :idempotency_conflict,
                :inbox_full,
+               :request_queue_full,
                :metadata_limit_reached,
                :inbox_in_use,
                :query_unavailable,

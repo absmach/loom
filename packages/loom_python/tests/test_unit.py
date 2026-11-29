@@ -889,6 +889,29 @@ class RunClientTest(unittest.TestCase):
                                       "key": "refund"}))
 
 
+    def test_a_requests_value_and_response_go_through_the_codec(self):
+        from loom_worker.client import Client
+
+        class Sealing:
+            def encode(self, v):
+                return {"sealed": v}
+
+            def decode(self, v):
+                return v["sealed"] if isinstance(v, dict) and "sealed" in v else v
+
+        sent = []
+
+        class Recording(Client):
+            def post(self, path, body, timeout=None):
+                sent.append((path, body))
+                return {"response": {"sealed": {"answer": "HI"}}}
+
+        c = Recording("http://loom", "t", codec=Sealing())
+        self.assertEqual(c.send_request("w1", "agent", "question", {"q": "hi"}, "r1"), {"answer": "HI"})
+        self.assertEqual(sent, [("/v1/runs/w1/requests", {"request_id": "r1", "step_id": "agent",
+                                                         "name": "question", "value": {"sealed": {"q": "hi"}},
+                                                         "timeout_ms": 30000})])
+
 class BulkClientTest(unittest.TestCase):
     def test_bulk_select_preview_and_result_routes(self):
         from loom_worker.client import Client

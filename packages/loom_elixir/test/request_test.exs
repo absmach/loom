@@ -7,18 +7,35 @@ defmodule LoomRequestTest do
     def authorize(_, _, _, _), do: :deny
   end
 
-  # Waits for a question, answers it (unless silent), then waits for "done".
+  # Waits for a question and answers it (unless silent); "answer" and "schema" are
+  # busy for a moment and then answer a second question; then waits for "done".
   defmodule Assistant do
     @behaviour Loom.Operation
+    @question %{
+      "type" => "object",
+      "required" => ["q"],
+      "properties" => %{"q" => %{"type" => "string"}}
+    }
+
     def execute(envelope, %{owner: owner} = options) do
-      if envelope.input["workflow"]["mode"] == "early" do
+      mode = envelope.input["workflow"]["mode"]
+
+      if mode == "early" do
         send(owner, {:respond_early, Loom.Journal.respond(options, "q1", %{"x" => 1})})
       end
 
-      {:ok, %{"q" => question}} = Loom.Journal.wait(options, "q1", "question", 30_000)
+      schema = if mode == "schema", do: [schema: @question], else: []
+      {:ok, %{"q" => question}} = Loom.Journal.wait(options, "q1", "question", 30_000, schema)
 
-      if envelope.input["workflow"]["mode"] != "silent" do
+      if mode != "silent" do
         :ok = Loom.Journal.respond(options, "q1", %{"answer" => String.upcase(question)})
+      end
+
+      if mode in ["answer", "schema"] do
+        # Busy between the two waits: a request sent now is queued.
+        Process.sleep(200)
+        {:ok, %{"q" => next}} = Loom.Journal.wait(options, "q2", "question", 30_000, schema)
+        :ok = Loom.Journal.respond(options, "q2", %{"answer" => String.upcase(next)})
       end
 
       _ = Loom.Journal.wait(options, "done", "done", 30_000)
@@ -103,10 +120,42 @@ defmodule LoomRequestTest do
     assert {:ok, %{response: %{"answer" => "HELLO"}}} = ask(i, run, "r1", "hello")
     assert {:error, %{code: :idempotency_conflict}} = ask(i, run, "r1", "different")
 
-    # The step moved on to its next wait; a new question is not accepted there.
+    # The step is busy now: the next question waits for its next wait.
+    assert {:ok, %{response: %{"answer" => "AGAIN"}}} = ask(i, run, "r2", "again")
+
+    # It waits for "done" now and asks no more questions: these stay queued.
     await_waiting(i, run, "done")
-    assert {:error, %{code: :request_not_accepted}} = ask(i, run, "r2", "again")
-    assert {:error, %{code: :request_not_accepted}} = ask(i, run, "r3", "x", 1_000, "done-ish")
+    assert {:error, %{code: :request_timeout}} = ask(i, run, "r3", "late", 300)
+    assert {:error, %{code: :request_timeout}} = ask(i, run, "r4", "x", 300, "done-ish")
+
+    # "done" ends the run without a response; what was never delivered is refused.
+    assert {:error, %{code: :workflow_finished_without_response}} =
+             ask(i, run, "fin", "bye", 5_000, "done")
+
+    assert {:error, %{code: :request_not_accepted}} = ask(i, run, "r3", "late", 300)
+    assert {:error, %{code: :request_not_accepted}} = ask(i, run, "r5", "new", 300)
+  end
+
+  test "requests sent before the step waits are queued and delivered in order", %{i: i} do
+    run = submit(i, "queued", "answer")
+    first = Task.async(fn -> ask(i, run, "a", "first") end)
+    Process.sleep(50)
+    second = Task.async(fn -> ask(i, run, "b", "second") end)
+    assert {:ok, %{response: %{"answer" => "FIRST"}}} = Task.await(first, 6_000)
+    assert {:ok, %{response: %{"answer" => "SECOND"}}} = Task.await(second, 6_000)
+
+    {:ok, %{entries: entries}} = Loom.journal(i, @context, run, "assist")
+    results = for %{key: k, result: r} <- entries, k in ["q1", "q2"], into: %{}, do: {k, r}
+    assert results == %{"q1" => %{"q" => "first"}, "q2" => %{"q" => "second"}}
+  end
+
+  test "a queued request the wait's schema refuses is answered with the mismatch", %{i: i} do
+    run = submit(i, "schema", "schema")
+    bad = Task.async(fn -> ask(i, run, "bad", 7) end)
+    Process.sleep(50)
+    good = Task.async(fn -> ask(i, run, "good", "fine") end)
+    assert {:error, %{code: :signal_schema_mismatch}} = Task.await(bad, 6_000)
+    assert {:ok, %{response: %{"answer" => "FINE"}}} = Task.await(good, 6_000)
   end
 
   test "a step that does not answer times out the caller, which can retry", %{i: i} do

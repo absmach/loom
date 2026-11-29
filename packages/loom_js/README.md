@@ -123,7 +123,7 @@ await worker.run({ signal: stop.signal });   // idle discovery waits for new wor
 | `ctx.spawn(key, name, input, { detached? })` | Starts a child run of a definition declared in the step's `spawn`; resolves its workflow ID. With `detached: true`, a [detached run](../../docs/execution-primitives.md#runtime-children-and-detached-runs) that outlives this one. |
 | `ctx.join(key, spawnKeys)` | Pauses until those children finish; resolves `{ [key]: { status, workflow_id, output } }`. |
 | `ctx.emit(channel, data)` | Appends JSON `data` to the run's output stream; resolves its sequence. |
-| `ctx.respond(key, value)` | Answers the request that resumed the wait recorded under `key`. |
+| `ctx.respond(key, value)` | Answers the [request](../../docs/execution-primitives.md#synchronous-requests) that resumed the wait recorded under `key`; requests sent while the step is busy queue for its next wait. |
 | `ctx.signal` | An `AbortSignal`, aborted when Loom requests cancellation (`reason` `"cancel_requested"`) or the lease cannot be renewed (`"lease_lost"`); pass it to `fetch` and model calls. |
 
 Keys must be stable and unique within the step: Loom matches them across attempts and

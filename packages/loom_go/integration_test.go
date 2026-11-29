@@ -469,6 +469,84 @@ func TestIntegrationAskAnswer(t *testing.T) {
 	}
 }
 
+// Against a running Loom host (LOOM_URL): requests sent before the step waits, and
+// while it is busy between waits, are queued and answered at its waits in order.
+func TestIntegrationRequestsQueueForTheStepsWaits(t *testing.T) {
+	url := os.Getenv("LOOM_URL")
+	if url == "" {
+		t.Skip("LOOM_URL is not set")
+	}
+	ctx := context.Background()
+	app := NewClient(url, "app")
+	worker := &Worker{Client: NewClient(url, "worker"), Name: fmt.Sprintf("go-req-%d", time.Now().UnixNano()), Logger: quiet,
+		Handlers: map[Operation]Handler{{"agent.research", "1"}: func(c *Context) (any, error) {
+			var asked []string
+			for _, key := range []string{"q1", "q2"} {
+				value, ok, err := c.Wait(key, "question", time.Minute)
+				if err != nil || !ok {
+					return nil, err
+				}
+				var q struct{ Q string }
+				if err := json.Unmarshal(value, &q); err != nil {
+					return nil, err
+				}
+				if err := c.Respond(key, map[string]any{"answer": strings.ToUpper(q.Q)}); err != nil {
+					return nil, err
+				}
+				asked = append(asked, q.Q)
+				time.Sleep(200 * time.Millisecond) // busy before the next wait
+			}
+			return map[string]any{"asked": asked}, nil
+		}}}
+	tag := fmt.Sprintf("go-req-%d", time.Now().UnixNano())
+	id, err := app.Submit(ctx, Submission{CommandID: tag, Workflow: "research", Version: "1", Input: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type answer struct {
+		value json.RawMessage
+		err   error
+	}
+	ask := func(requestID, q string) chan answer {
+		out := make(chan answer, 1)
+		go func() {
+			v, err := app.SendRequest(ctx, id, "agent", "question", requestID, map[string]any{"q": q}, 20*time.Second)
+			out <- answer{v, err}
+		}()
+		return out
+	}
+	// No worker has run the step yet: both requests are queued, in order.
+	first := ask(tag+"-a", "first")
+	time.Sleep(100 * time.Millisecond)
+	second := ask(tag+"-b", "second")
+	time.Sleep(100 * time.Millisecond)
+	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	go func() {
+		for wait.Err() == nil {
+			_, _ = worker.RunOnce(wait)
+			time.Sleep(50 * time.Millisecond)
+		}
+	}()
+	for _, c := range []struct {
+		got  chan answer
+		want string
+	}{{first, `{"answer":"FIRST"}`}, {second, `{"answer":"SECOND"}`}} {
+		got := <-c.got
+		if got.err != nil || string(got.value) != c.want {
+			t.Fatalf("answer %s %v, want %s", got.value, got.err, c.want)
+		}
+	}
+	again, err := app.SendRequest(ctx, id, "agent", "question", tag+"-a", map[string]any{"q": "first"}, 5*time.Second)
+	if err != nil || string(again) != `{"answer":"FIRST"}` {
+		t.Fatalf("retry %s %v", again, err)
+	}
+	run, err := app.WaitFor(wait, id)
+	if err != nil || run.Status() != "completed" {
+		t.Fatalf("run %v %v", run, err)
+	}
+}
+
 // Against a running Loom host (LOOM_URL; see scripts/check_python_worker.py): a Go
 // worker records a step, sleeps, then receives a message sent to the run, across
 // three attempts, and the step's work runs once.

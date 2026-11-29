@@ -261,9 +261,12 @@ defmodule Loom do
   and wait for its answer (`Loom.Journal.respond/3`). The request has `request_id`,
   `workflow_id`, `step_id`, `name` (the wait's signal name), JSON `value` and
   `timeout_ms` (1..60_000). Returns `{:ok, %{response: value}}`. Needs `:request`
-  and `:signal` authority. A step that is not waiting for `name` returns
-  `request_not_accepted`; a passed timeout returns `request_timeout` but the
-  request stays delivered. Retrying the same `request_id` returns the same response.
+  and `:signal` authority. A request to a step that is not waiting for `name` yet
+  (busy, sleeping, waiting for something else) is queued, in order, up to 32 per
+  step (`request_queue_full`), and delivered at its next wait for `name`; a step or
+  run that finishes first returns `request_not_accepted`. A passed timeout returns
+  `request_timeout` but the request stays delivered or queued. Retrying the same
+  `request_id` returns the same response.
   """
   @spec send_request(instance(), context(), map()) :: result()
   def send_request(instance, context, request),
