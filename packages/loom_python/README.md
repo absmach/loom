@@ -155,6 +155,8 @@ done = loom.wait_for(run, timeout=300)
 | `resolve_step(id, step_id, outcome, reason, command_id, output=None)` | [Complete or skip a stuck step](../../docs/execution-primitives.md#completing-or-skipping-a-stuck-step) |
 | `send_message`, `message_with_start`, `query`, `send_request`, `update_metadata` | Talk to a running run |
 | `create_read_token(id)`, `complete_waitpoint(token, value)`, `publish_event(event_id, type, payload)` | Browser tokens, waitpoints, events |
+| `create_schedule`, `schedules`, `schedule`, `set_schedule`, `trigger_schedule`, `backfill_schedule`, `schedule_history`, `schedule_result`, `scheduled_runs` | [Schedules](../../docs/scheduling.md) (new ones start paused) |
+| `create_event_trigger`, `event_triggers`, `event_trigger`, `set_event_trigger` | Runs started by published events, with filters and batching |
 
 `client.pause(run_id, command_id, reason)` and `client.unpause(...)` [pause a run](../../docs/execution-primitives.md#pausing-a-run): no new attempt starts and a running step stops at its next `ctx.step`; unpausing resumes it without repeating recorded calls.
 

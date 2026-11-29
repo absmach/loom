@@ -46,6 +46,8 @@ await loom.signal(workflow_id, { command_id: "approve-42", expected_revision: ru
 | `waitFor(id, { statuses?, timeoutMs? })` | Reads the run until it finishes (or reaches one of `statuses`) |
 | `events(id, { afterSequence, limit, types })`, `journal(id, stepId)` | `GET /v1/runs/{id}/events`, `/steps/{step}/journal` |
 | `completeWaitpoint(token, value)`, `publishEvent({ event_id, type, payload })` | `POST /v1/waitpoints/{token}`, `POST /v1/events` |
+| `createSchedule`, `schedules`, `schedule`, `setSchedule`, `triggerSchedule`, `backfillSchedule`, `scheduleHistory`, `scheduleResult`, `scheduledRuns` | [Schedules](../../docs/scheduling.md) (new ones start paused); revision-bound commands read the current revision |
+| `createEventTrigger`, `eventTriggers`, `eventTrigger`, `setEventTrigger` | Runs started by published events, with filters and batching |
 | `pause(id, { command_id, reason })`, `unpause(id, ...)` | `POST /v1/runs/{id}/pause`, `/unpause`: [pause a run](../../docs/execution-primitives.md#pausing-a-run) |
 | `bulkSelect({ command_id, reason, operation, selection, limit? })`, `bulkPreview({ operation, selection })`, `bulkResult(commandId)` | `POST /v1/bulk/select`, `/v1/bulk/preview`, `GET /v1/bulk-commands/{id}`: [act on the runs a search selects](../../docs/execution-primitives.md#bulk-actions-on-a-search) |
 | `updateMetadata(id, updates)` | `POST /v1/runs/{id}/metadata`: set or delete the run's metadata keys |

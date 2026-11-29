@@ -129,6 +129,8 @@ run, err := app.WaitFor(ctx, id) // until it finishes, or ctx ends
 | `SendMessage`, `MessageWithStart`, `Query`, `SendRequest`, `UpdateMetadata` | Talk to a running run |
 | `BulkSelect`, `BulkPreview`, `BulkResult` | Act on the runs a search selects |
 | `CreateReadToken`, `CompleteWaitpoint`, `PublishEvent` | Browser tokens, waitpoints, events |
+| `CreateSchedule`, `Schedules`, `GetSchedule`, `SetSchedule`, `TriggerSchedule`, `BackfillSchedule`, `ScheduleHistory`, `ScheduleResult`, `ScheduledRuns` | [Schedules](../../docs/scheduling.md) (new ones start paused) |
+| `CreateEventTrigger`, `EventTriggers`, `GetEventTrigger`, `SetEventTrigger` | Runs started by published events, with filters and batching |
 
 Set `Client.Codec` to encrypt the inputs and values these calls send and decrypt
 the runs they read.

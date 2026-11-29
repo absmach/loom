@@ -98,6 +98,59 @@ func TestIntegrationRunClient(t *testing.T) {
 	}
 }
 
+// Schedules and event triggers are created, read and changed from the client.
+func TestIntegrationSchedulesAndEventTriggers(t *testing.T) {
+	url := os.Getenv("LOOM_URL")
+	if url == "" {
+		t.Skip("LOOM_URL is not set")
+	}
+	ctx := context.Background()
+	app := NewClient(url, "app")
+	sid := fmt.Sprintf("go-sched-%d", time.Now().UnixNano())
+	// A day ahead and paused: only the trigger starts a run, on the push workflow.
+	created, err := app.CreateSchedule(ctx, Schedule{CommandID: sid + "-create", ScheduleID: sid, Workflow: "push_research",
+		Version: "1", Input: map[string]any{"mode": "ok", "id": sid}, Interval: time.Hour,
+		StartAt: time.Now().Add(24 * time.Hour)})
+	if err != nil || created["revision"] != float64(1) {
+		t.Fatalf("create %v %v", created, err)
+	}
+	if on, err := app.SetSchedule(ctx, sid, true, "go", sid+"-on"); err != nil || on["enabled"] != true {
+		t.Fatalf("enable %v %v", on, err)
+	}
+	if _, err := app.TriggerSchedule(ctx, sid, "now", sid+"-now"); err != nil {
+		t.Fatal(err)
+	}
+	if receipt, err := app.ScheduleResult(ctx, sid+"-now"); err != nil || receipt["operation"] != "trigger_schedule" {
+		t.Fatalf("receipt %v %v", receipt, err)
+	}
+	var occurrences []any
+	for deadline := time.Now().Add(10 * time.Second); len(occurrences) == 0 && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		history, err := app.ScheduleHistory(ctx, sid, 0, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		occurrences, _ = history["occurrences"].([]any)
+	}
+	if len(occurrences) == 0 {
+		t.Fatal("the trigger left no occurrence")
+	}
+	if off, err := app.SetSchedule(ctx, sid, false, "stop", sid+"-off"); err != nil || off["enabled"] != false {
+		t.Fatalf("pause %v %v", off, err)
+	}
+	tid := fmt.Sprintf("go-trigger-%d", time.Now().UnixNano())
+	if _, err := app.CreateEventTrigger(ctx, EventTrigger{CommandID: tid + "-create", TriggerID: tid, EventType: "test.paid",
+		Workflow: "push_research", Version: "1", Input: map[string]any{"mode": "ok", "id": tid},
+		Match: []Condition{Where([]string{"amount"}, "gte", 100)}}); err != nil {
+		t.Fatal(err)
+	}
+	if off, err := app.SetEventTrigger(ctx, tid, false, "stop", tid+"-off"); err != nil || off["enabled"] != false {
+		t.Fatalf("disable %v %v", off, err)
+	}
+	if got, err := app.GetEventTrigger(ctx, tid); err != nil || got["enabled"] != false {
+		t.Fatalf("trigger %v %v", got, err)
+	}
+}
+
 // Map runs calls concurrently and a later attempt replays them; FanOut joins children.
 func TestIntegrationMapAndFanOut(t *testing.T) {
 	url := os.Getenv("LOOM_URL")

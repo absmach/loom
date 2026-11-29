@@ -138,6 +138,35 @@ class IntegrationTest(unittest.TestCase):
         self.assertFalse(missing["valid"])
         self.assertEqual(missing["diagnostics"][0]["path"], "/steps/0/operation")
 
+    def test_schedules_and_event_triggers_are_managed_from_the_client(self):
+        sid = f"py-sched-{uuid.uuid4().hex[:8]}"
+        # A day ahead and paused: only the trigger below starts a run (on the push
+        # workflow, which no worker in these tests claims).
+        later = int(time.time() * 1000) + 86_400_000
+        self.app.create_schedule(sid, "push_py", "1", f"{sid}-create", {"mode": "ok", "id": sid},
+                                 interval_ms=3_600_000, start_at_unix_ms=later, enabled=False)
+        self.assertEqual(self.app.create_schedule(sid, "push_py", "1", f"{sid}-create", {"mode": "ok", "id": sid},
+                                                  interval_ms=3_600_000, start_at_unix_ms=later,
+                                                  enabled=False)["revision"], 1)
+        self.assertEqual(self.app.schedule(sid)["enabled"], False)
+        self.assertEqual(self.app.set_schedule(sid, True, "go", f"{sid}-on")["enabled"], True)
+        self.app.trigger_schedule(sid, "now", f"{sid}-now")
+        self.assertEqual(self.app.schedule_result(f"{sid}-now")["operation"], "trigger_schedule")
+        deadline = time.monotonic() + 10
+        while not self.app.schedule_history(sid)["occurrences"] and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertTrue(self.app.schedule_history(sid)["occurrences"])
+        self.assertIn(sid, [s["schedule_id"] for s in self.app.schedules(limit=100)["schedules"]])
+        self.assertIn("entries", self.app.scheduled_runs(limit=10))
+        self.assertEqual(self.app.set_schedule(sid, False, "stop", f"{sid}-off")["enabled"], False)
+
+        tid = f"py-trigger-{uuid.uuid4().hex[:8]}"
+        self.app.create_event_trigger(tid, "test.paid", "push_py", "1", f"{tid}-create", {"mode": "ok", "id": tid},
+                                      match=[{"path": ["amount"], "gte": 100}])
+        self.assertIn(tid, [t["trigger_id"] for t in self.app.event_triggers()["event_triggers"]])
+        self.assertEqual(self.app.set_event_trigger(tid, False, "stop", f"{tid}-off")["enabled"], False)
+        self.assertEqual(self.app.event_trigger(tid)["enabled"], False)
+
     def test_map_and_fan_out_run_once_across_attempts(self):
         run_id = self.submit("map")
         done = self.run_until(run_id, "completed", timeout=30)

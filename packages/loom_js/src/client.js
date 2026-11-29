@@ -297,6 +297,98 @@ export class Client {
   }
 
   /** Publish an event: { event_id, type, payload }; starts matching triggers and wakes matching waits. */
+  /**
+   * Create a schedule that starts runs of a workflow the server serves: exactly one
+   * of `cron` (in `timezone`), `interval_ms` or `once` (at `start_at_unix_ms`, UTC).
+   * Defaults: start now, timezone UTC, misfire "skip" with a 60 s grace, paused
+   * (as every new schedule: enable it with `enabled: true` or setSchedule later);
+   * `overlap` is allow, forbid, buffer_one or cancel_other. The same command_id
+   * returns the same receipt.
+   */
+  async createSchedule({ command_id, schedule_id, workflow, version, input = null, cron, interval_ms, once,
+    timezone = "UTC", start_at_unix_ms, misfire = "skip", misfire_grace_ms = 60_000, overlap, enabled = false,
+    reason = "created by the JavaScript client" }) {
+    if ([cron, interval_ms, once || undefined].filter((v) => v !== undefined && v !== null).length !== 1) {
+      throw new TypeError("give exactly one of cron, interval_ms and once");
+    }
+    const body = { command_id, schedule_id, workflow, version, input: await this.codec.encode(input), reason, timezone,
+      misfire, misfire_grace_ms, enabled, start_at_unix_ms: start_at_unix_ms ?? Date.now() };
+    if (cron !== undefined) body.cron = cron;
+    if (interval_ms !== undefined) body.interval_ms = interval_ms;
+    if (once) body.once = true;
+    if (overlap !== undefined) body.overlap = overlap;
+    return this.post("/v1/schedules", body);
+  }
+
+  /** One page of schedules: { schedules, ... }. */
+  schedules({ afterId, limit = 100 } = {}) {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (afterId) params.set("after_id", afterId);
+    return this.get(`/v1/schedules?${params}`);
+  }
+
+  /** A schedule: its rule, enabled, revision, next due time and pending occurrence. */
+  schedule(id) { return this.get(`/v1/schedules/${encodeURIComponent(id)}`); }
+
+  /** Enable or pause a schedule: { command_id, enabled, reason, expected_revision? }. */
+  setSchedule(id, body) { return this.#revisedObject(`/v1/schedules/${encodeURIComponent(id)}`, "set", body); }
+
+  /** Start one run of the schedule now: { command_id, reason, expected_revision? }. */
+  triggerSchedule(id, body) { return this.#revisedObject(`/v1/schedules/${encodeURIComponent(id)}`, "trigger", body); }
+
+  /** Run every slot in [start_at_unix_ms, end_before_unix_ms): { command_id, start_at_unix_ms, end_before_unix_ms, reason }. */
+  backfillSchedule(id, body) { return this.#revisedObject(`/v1/schedules/${encodeURIComponent(id)}`, "backfill", body); }
+
+  /** The schedule's occurrences: which slots ran, were skipped or are pending. */
+  scheduleHistory(id, { afterSequence = 0, limit = 100 } = {}) {
+    const params = new URLSearchParams({ after_sequence: String(afterSequence), limit: String(limit) });
+    return this.get(`/v1/schedules/${encodeURIComponent(id)}/history?${params}`);
+  }
+
+  /** The receipt of an earlier schedule command. */
+  scheduleResult(commandId) { return this.get(`/v1/schedule-commands/${encodeURIComponent(commandId)}`); }
+
+  /** Runs started by schedules (discovery query: limit, cursor, ...). */
+  scheduledRuns(query = {}) {
+    const params = new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)]));
+    return this.get(`/v1/scheduled-runs${params.size ? `?${params}` : ""}`);
+  }
+
+  /**
+   * Start a run for every published event of `event_type` whose payload matches
+   * every condition in `filter` (as for waitForEvent, in wire form); `batch`
+   * ({ max_size, timeout_ms, key }) starts one run per batch instead.
+   */
+  async createEventTrigger({ command_id, trigger_id, event_type, workflow, version, input = null, filter, batch,
+    enabled = true, reason = "created by the JavaScript client" }) {
+    const body = { command_id, trigger_id, event_type, workflow, version, input: await this.codec.encode(input), enabled, reason };
+    if (filter?.length) body.filter = filter;
+    if (batch) body.batch = batch;
+    return this.post("/v1/event-triggers", body);
+  }
+
+  /** The event triggers this credential may read: { event_triggers }. */
+  eventTriggers() { return this.get("/v1/event-triggers"); }
+
+  eventTrigger(id) { return this.get(`/v1/event-triggers/${encodeURIComponent(id)}`); }
+
+  /** Enable or disable an event trigger: { command_id, enabled, reason, expected_revision? }. */
+  setEventTrigger(id, body) { return this.#revisedObject(`/v1/event-triggers/${encodeURIComponent(id)}`, "set", body); }
+
+  // A command on a schedule or trigger naming its revision: the given one, or the
+  // current one, read again if another command moved it meanwhile.
+  async #revisedObject(path, action, body) {
+    if (body.expected_revision !== undefined) return this.post(`${path}/${action}`, body);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.post(`${path}/${action}`, { ...body, expected_revision: (await this.get(path)).revision });
+      } catch (error) {
+        if (!(error instanceof LoomError) || error.code !== "stale_revision" || attempt === 4) throw error;
+        await new Promise((r) => setTimeout(r, 50 * (attempt + 1)));
+      }
+    }
+  }
+
   publishEvent(body) {
     return this.post("/v1/events", body);
   }

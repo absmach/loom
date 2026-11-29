@@ -1,7 +1,11 @@
 package loom
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -114,5 +118,39 @@ func TestMapSettledAndFailFast(t *testing.T) {
 	res, err := ParallelSettled(c, ReadOnly, map[string]func(StepInfo) (any, error){"a": func(StepInfo) (any, error) { return 1, nil }})
 	if err != nil || !res["a"].OK || res["a"].Value != 1 {
 		t.Fatalf("parallel settled %+v %v", res, err)
+	}
+}
+
+func TestScheduleCommandsReadTheRevisionAndRetryAStaleOne(t *testing.T) {
+	var mu sync.Mutex
+	var bodies []map[string]any
+	revision := 3
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(map[string]any{"revision": revision})
+			revision++
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		bodies = append(bodies, body)
+		if body["expected_revision"] == float64(3) {
+			w.WriteHeader(409)
+			_, _ = w.Write([]byte(`{"error":{"code":"stale_revision"}}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"enabled": false})
+	}))
+	defer server.Close()
+	client := NewClient(server.URL, "t")
+	client.Retries = 0
+	reply, err := client.SetSchedule(context.Background(), "nightly", false, "pause", "c1")
+	if err != nil || reply["enabled"] != false || len(bodies) != 2 || bodies[1]["expected_revision"] != float64(4) {
+		t.Fatalf("set %v %v %v", reply, err, bodies)
+	}
+	if _, err := client.CreateSchedule(context.Background(), Schedule{Cron: "x", Interval: time.Second}); err == nil {
+		t.Fatal("two rules were accepted")
 	}
 }

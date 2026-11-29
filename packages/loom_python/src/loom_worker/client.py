@@ -7,7 +7,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Callable, Dict, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Union
 
 
 class LoomError(Exception):
@@ -229,6 +229,128 @@ class Client:
     def complete_waitpoint(self, token: str, value: Any = None) -> Any:
         """Deliver ``value`` to the step that created the waitpoint ``token``."""
         return self.post(f"/v1/waitpoints/{self._id(token)}", {"value": self._encode(value)})
+
+    # Schedules -------------------------------------------------------------
+
+    def create_schedule(self, schedule_id: str, workflow: str, version: str, command_id: str,
+                        input: Any = None, *, cron: Optional[str] = None, interval_ms: Optional[int] = None,
+                        once: bool = False, timezone: str = "UTC", start_at_unix_ms: Optional[int] = None,
+                        misfire: str = "skip", misfire_grace_ms: int = 60_000, overlap: Optional[str] = None,
+                        enabled: bool = False, reason: str = "created by the Python client") -> Any:
+        """Create a schedule that starts runs of a workflow the server serves: exactly
+        one of ``cron`` (in ``timezone``), ``interval_ms`` or ``once`` (at
+        ``start_at_unix_ms``, UTC). ``start_at_unix_ms`` defaults to now; ``misfire``
+        (``skip`` or ``coalesce``) and ``misfire_grace_ms`` decide what happens to
+        slots missed while Loom was down; ``overlap`` is ``allow``, ``forbid``,
+        ``buffer_one`` or ``cancel_other``. Like every new schedule it starts paused
+        unless ``enabled=True`` (``set_schedule`` enables it later); ``trigger_schedule``
+        works either way. The same ``command_id`` returns the same receipt."""
+        if sum(x is not None and x is not False for x in (cron, interval_ms, once or None)) != 1:
+            raise ValueError("give exactly one of cron, interval_ms and once")
+        body: Dict[str, Any] = {
+            "command_id": command_id, "schedule_id": schedule_id, "workflow": workflow, "version": version,
+            "input": self._encode(input), "reason": reason, "timezone": timezone, "misfire": misfire,
+            "misfire_grace_ms": misfire_grace_ms, "enabled": enabled,
+            "start_at_unix_ms": start_at_unix_ms if start_at_unix_ms is not None else int(time.time() * 1000)}
+        if cron is not None:
+            body["cron"] = cron
+        if interval_ms is not None:
+            body["interval_ms"] = interval_ms
+        if once:
+            body["once"] = True
+        if overlap is not None:
+            body["overlap"] = overlap
+        return self.post("/v1/schedules", body)
+
+    def schedules(self, after_id: Optional[str] = None, limit: int = 100) -> Any:
+        """One page of the schedules this credential may read: ``{"schedules", ...}``."""
+        query = [("limit", str(limit))] + ([("after_id", after_id)] if after_id else [])
+        return self.get("/v1/schedules?" + urllib.parse.urlencode(query))
+
+    def schedule(self, schedule_id: str) -> Any:
+        """A schedule: its rule, ``enabled``, ``revision``, next due time and pending occurrence."""
+        return self.get(f"/v1/schedules/{self._id(schedule_id)}")
+
+    def set_schedule(self, schedule_id: str, enabled: bool, reason: str, command_id: str,
+                     expected_revision: Optional[int] = None) -> Any:
+        """Enable or pause a schedule. Without ``expected_revision`` it acts on the current one."""
+        return self._revised_object(f"/v1/schedules/{self._id(schedule_id)}", "set",
+                                    {"command_id": command_id, "enabled": enabled, "reason": reason},
+                                    expected_revision)
+
+    def trigger_schedule(self, schedule_id: str, reason: str, command_id: str,
+                         expected_revision: Optional[int] = None) -> Any:
+        """Start one run of the schedule now, outside its rule."""
+        return self._revised_object(f"/v1/schedules/{self._id(schedule_id)}", "trigger",
+                                    {"command_id": command_id, "reason": reason}, expected_revision)
+
+    def backfill_schedule(self, schedule_id: str, start_at_unix_ms: int, end_before_unix_ms: int, reason: str,
+                          command_id: str, expected_revision: Optional[int] = None) -> Any:
+        """Run every slot of the schedule in ``[start_at_unix_ms, end_before_unix_ms)``."""
+        return self._revised_object(f"/v1/schedules/{self._id(schedule_id)}", "backfill",
+                                    {"command_id": command_id, "start_at_unix_ms": start_at_unix_ms,
+                                     "end_before_unix_ms": end_before_unix_ms, "reason": reason},
+                                    expected_revision)
+
+    def schedule_history(self, schedule_id: str, after_sequence: int = 0, limit: int = 100) -> Any:
+        """The schedule's occurrences: which slots ran, were skipped or are pending."""
+        query = urllib.parse.urlencode([("after_sequence", str(after_sequence)), ("limit", str(limit))])
+        return self.get(f"/v1/schedules/{self._id(schedule_id)}/history?{query}")
+
+    def schedule_result(self, command_id: str) -> Any:
+        """The receipt of an earlier schedule command."""
+        return self.get(f"/v1/schedule-commands/{self._id(command_id)}")
+
+    def scheduled_runs(self, **query: Any) -> Any:
+        """Runs started by schedules, newest first (discovery query: ``limit``, ``cursor``, ...)."""
+        pairs = [(k, str(v)) for k, v in query.items() if v is not None]
+        return self.get("/v1/scheduled-runs" + ("?" + urllib.parse.urlencode(pairs) if pairs else ""))
+
+    # Event triggers ----------------------------------------------------------
+
+    def create_event_trigger(self, trigger_id: str, event_type: str, workflow: str, version: str, command_id: str,
+                             input: Any = None, match: Optional[List[Dict[str, Any]]] = None,
+                             batch: Optional[Dict[str, Any]] = None, enabled: bool = True,
+                             reason: str = "created by the Python client") -> Any:
+        """Start a run of a workflow for every published event of ``event_type`` whose
+        payload matches every condition in ``match`` (as for ``wait_for_event``).
+        ``batch`` (``{"max_size", "timeout_ms", "key"}``) starts one run per batch of
+        events instead."""
+        body: Dict[str, Any] = {"command_id": command_id, "trigger_id": trigger_id, "event_type": event_type,
+                                "workflow": workflow, "version": version, "input": self._encode(input),
+                                "enabled": enabled, "reason": reason}
+        if match:
+            body["filter"] = list(match)
+        if batch:
+            body["batch"] = dict(batch)
+        return self.post("/v1/event-triggers", body)
+
+    def event_triggers(self) -> Any:
+        """The event triggers this credential may read: ``{"event_triggers": [...]}``."""
+        return self.get("/v1/event-triggers")
+
+    def event_trigger(self, trigger_id: str) -> Any:
+        return self.get(f"/v1/event-triggers/{self._id(trigger_id)}")
+
+    def set_event_trigger(self, trigger_id: str, enabled: bool, reason: str, command_id: str,
+                          expected_revision: Optional[int] = None) -> Any:
+        """Enable or disable an event trigger. Without ``expected_revision`` it acts on the current one."""
+        return self._revised_object(f"/v1/event-triggers/{self._id(trigger_id)}", "set",
+                                    {"command_id": command_id, "enabled": enabled, "reason": reason},
+                                    expected_revision)
+
+    def _revised_object(self, path: str, action: str, body: dict, given: Optional[int]) -> Any:
+        """A command on a schedule or trigger naming its revision: the given one, or
+        the current one, read again if another command moved it meanwhile."""
+        if given is not None:
+            return self.post(f"{path}/{action}", {**body, "expected_revision": given})
+        for attempt in range(5):
+            try:
+                return self.post(f"{path}/{action}", {**body, "expected_revision": self.get(path)["revision"]})
+            except LoomError as error:
+                if error.code != "stale_revision" or attempt == 4:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
 
     def publish_event(self, event_id: str, type: str, payload: Any) -> Any:
         """Publish an event: it starts matching triggers' runs and wakes matching

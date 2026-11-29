@@ -95,6 +95,23 @@ export class Client {
   /** expected_revision defaults to the run's current revision. */
   cancel(runId: string, body: { command_id: string; expected_revision?: number; reason: string }): Promise<any>;
   resume(runId: string, body: { command_id: string; expected_revision?: number }): Promise<any>;
+  createSchedule(body: { command_id: string; schedule_id: string; workflow: string; version: string; input?: Json;
+    cron?: string; interval_ms?: number; once?: boolean; timezone?: string; start_at_unix_ms?: number;
+    misfire?: "skip" | "coalesce"; misfire_grace_ms?: number; overlap?: "allow" | "forbid" | "buffer_one" | "cancel_other";
+    enabled?: boolean; reason?: string }): Promise<any>;
+  schedules(options?: { afterId?: string; limit?: number }): Promise<any>;
+  schedule(id: string): Promise<any>;
+  setSchedule(id: string, body: { command_id: string; enabled: boolean; reason: string; expected_revision?: number }): Promise<any>;
+  triggerSchedule(id: string, body: { command_id: string; reason: string; expected_revision?: number }): Promise<any>;
+  backfillSchedule(id: string, body: { command_id: string; start_at_unix_ms: number; end_before_unix_ms: number; reason: string; expected_revision?: number }): Promise<any>;
+  scheduleHistory(id: string, options?: { afterSequence?: number; limit?: number }): Promise<any>;
+  scheduleResult(commandId: string): Promise<any>;
+  scheduledRuns(query?: { [key: string]: string | number | boolean }): Promise<any>;
+  createEventTrigger(body: { command_id: string; trigger_id: string; event_type: string; workflow: string; version: string;
+    input?: Json; filter?: Json[]; batch?: { max_size?: number; timeout_ms?: number; key: string[] }; enabled?: boolean; reason?: string }): Promise<any>;
+  eventTriggers(): Promise<any>;
+  eventTrigger(id: string): Promise<any>;
+  setEventTrigger(id: string, body: { command_id: string; enabled: boolean; reason: string; expected_revision?: number }): Promise<any>;
   /** Answer a question a journaled step asked with ctx.ask. */
   answer(runId: string, body: { command_id: string; step_id: string; key?: string; answer: Json; expected_revision?: number }): Promise<any>;
   /** Complete or skip a step that waits with no attempt running. */

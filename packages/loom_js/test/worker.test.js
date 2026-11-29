@@ -125,6 +125,32 @@ test("wait resumes with the signal value", { skip }, async () => {
   assert.deepEqual(done.steps[0].output, { signalled: true, value: { by: "reviewer" } });
 });
 
+test("schedules and event triggers are managed from the client", { skip }, async () => {
+  const sid = `js-sched-${rand()}`;
+  // A day ahead and paused: only the trigger starts a run, on the push workflow.
+  const later = Date.now() + 86_400_000;
+  const body = { command_id: `${sid}-create`, schedule_id: sid, workflow: "push_research", version: "1",
+    input: { mode: "ok", id: sid }, interval_ms: 3_600_000, start_at_unix_ms: later, enabled: false };
+  assert.equal((await app.createSchedule(body)).revision, 1);
+  assert.equal((await app.schedule(sid)).enabled, false);
+  assert.equal((await app.setSchedule(sid, { command_id: `${sid}-on`, enabled: true, reason: "go" })).enabled, true);
+  await app.triggerSchedule(sid, { command_id: `${sid}-now`, reason: "now" });
+  assert.equal((await app.scheduleResult(`${sid}-now`)).operation, "trigger_schedule");
+  const deadline = Date.now() + 10_000;
+  while (!(await app.scheduleHistory(sid)).occurrences.length && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+  assert.ok((await app.scheduleHistory(sid)).occurrences.length > 0);
+  assert.ok((await app.schedules({ limit: 100 })).schedules.some((s) => s.schedule_id === sid));
+  assert.ok("entries" in (await app.scheduledRuns({ limit: 10 })));
+  assert.equal((await app.setSchedule(sid, { command_id: `${sid}-off`, enabled: false, reason: "stop" })).enabled, false);
+
+  const tid = `js-trigger-${rand()}`;
+  await app.createEventTrigger({ command_id: `${tid}-create`, trigger_id: tid, event_type: "test.paid", workflow: "push_research",
+    version: "1", input: { mode: "ok", id: tid }, filter: [{ path: ["amount"], gte: 100 }] });
+  assert.ok((await app.eventTriggers()).event_triggers.some((t) => t.trigger_id === tid));
+  assert.equal((await app.setEventTrigger(tid, { command_id: `${tid}-off`, enabled: false, reason: "stop" })).enabled, false);
+  assert.equal((await app.eventTrigger(tid)).enabled, false);
+});
+
 test("map and fanOut run once across attempts", { skip }, async () => {
   const run = await runUntil(await submit("map"), "completed", 30_000);
   const output = run.steps[0].output;

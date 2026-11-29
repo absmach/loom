@@ -22,6 +22,26 @@ Loom.Schedule.cron(definition, "paris-daily", "create-paris-daily", %{}, "30 2 *
 )
 ```
 
+From the Python, JavaScript and Go clients:
+
+```python
+loom.create_schedule("paris-daily", "report", "1", "create-paris-daily", {"region": "fr"},
+                     cron="30 2 * * *", timezone="Europe/Paris", overlap="forbid")
+loom.set_schedule("paris-daily", True, "reviewed", "enable-paris-daily")   # new schedules start paused
+loom.trigger_schedule("paris-daily", "run once now", "paris-daily-now")
+```
+
+`createSchedule`, `setSchedule`, `triggerSchedule`, `backfillSchedule`,
+`scheduleHistory`, `scheduleResult` and `scheduledRuns` in JavaScript, and
+`CreateSchedule`, `SetSchedule`, `TriggerSchedule`, `BackfillSchedule`,
+`ScheduleHistory` in Go, do the same. Commands that name a revision (set, trigger,
+backfill) read the schedule's current one when none is given, and read it again if
+another command moved it meanwhile. Event triggers work the same way:
+`create_event_trigger(trigger_id, event_type, workflow, version, command_id, input,
+match=[...], batch=...)`, `event_triggers`, `event_trigger` and `set_event_trigger`
+(`createEventTrigger` ..., `CreateEventTrigger` ...); see [event
+triggers](../packages/loom_elixir/README.md#event-triggers) for filters and batching.
+
 Use `Loom.Schedule.next_cron(expression, instant_ms, timezone)` to preview an
 occurrence, and `Loom.Schedule.timezones()` for the bundled names. HTTP, independent
 client, CLI and MCP schedule creation accept the same `timezone` string; the

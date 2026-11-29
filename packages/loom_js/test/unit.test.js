@@ -230,6 +230,16 @@ function fakeFetch(script) {
   return { impl, calls };
 }
 
+test("schedule commands read the revision and retry a stale one", async () => {
+  const { impl, calls } = fakeFetch([{ body: { revision: 3 } }, { status: 409, body: { error: { code: "stale_revision" } } },
+    { body: { revision: 4 } }, { body: { enabled: false } }]);
+  const client = new Client({ url: "http://loom", token: "t", fetch: impl, retries: 0 });
+  assert.deepEqual(await client.setSchedule("nightly", { command_id: "c1", enabled: false, reason: "pause" }), { enabled: false });
+  assert.deepEqual(calls.at(-1).body, { command_id: "c1", enabled: false, reason: "pause", expected_revision: 4 });
+  assert.equal(calls.at(-1).url, "http://loom/v1/schedules/nightly/set");
+  await assert.rejects(client.createSchedule({ command_id: "c", schedule_id: "s", workflow: "w", version: "1", cron: "x", interval_ms: 1000 }), TypeError);
+});
+
 test("the client retries a lost reply with the same body, then gives up", async () => {
   const { impl, calls } = fakeFetch([new TypeError("reset"), { body: { workflow_id: "w1" } }]);
   const client = new Client({ url: "http://loom/", token: async () => "t", fetch: impl, retries: 2 });

@@ -809,6 +809,41 @@ class PushHandlerTest(unittest.TestCase):
 
 
 
+class ScheduleClientTest(unittest.TestCase):
+    def test_schedule_commands_read_the_revision_and_retry_a_stale_one(self):
+        from loom_worker import LoomError
+        from loom_worker.client import Client
+
+        calls, revisions = [], iter([3, 4])
+
+        class Recording(Client):
+            def get(self, path):
+                calls.append(("GET", path, None))
+                return {"revision": next(revisions)}
+
+            def post(self, path, body, timeout=None):
+                calls.append(("POST", path, body))
+                if path.endswith("/set") and body.get("expected_revision") == 3:
+                    raise LoomError(409, "stale_revision")
+                return {"ok": True}
+
+        c = Recording("http://loom", "t")
+        c.set_schedule("nightly", False, "pause", "c1")
+        self.assertEqual(calls[-1], ("POST", "/v1/schedules/nightly/set",
+                                     {"command_id": "c1", "enabled": False, "reason": "pause", "expected_revision": 4}))
+        c.trigger_schedule("nightly", "now", "c2", expected_revision=9)
+        self.assertEqual(calls[-1][2]["expected_revision"], 9)
+        c.create_schedule("s", "w", "1", "c3", {"x": 1}, cron="0 * * * *", start_at_unix_ms=5)
+        self.assertEqual(calls[-1][2], {"command_id": "c3", "schedule_id": "s", "workflow": "w", "version": "1",
+                                        "input": {"x": 1}, "reason": "created by the Python client", "timezone": "UTC",
+                                        "misfire": "skip", "misfire_grace_ms": 60000, "enabled": False,
+                                        "start_at_unix_ms": 5, "cron": "0 * * * *"})
+        with self.assertRaises(ValueError):
+            c.create_schedule("s", "w", "1", "c4", cron="0 * * * *", interval_ms=1000)
+        c.create_event_trigger("t", "paid", "w", "1", "c5", match=[{"path": ["amount"], "gte": 1}])
+        self.assertEqual(calls[-1][2]["filter"], [{"path": ["amount"], "gte": 1}])
+
+
 class RunClientTest(unittest.TestCase):
     def test_commands_read_the_current_revision_and_values_are_encoded(self):
         from loom_worker.client import Client
