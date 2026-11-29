@@ -58,6 +58,8 @@ defmodule Loom.Dashboard.CodecMarkingTest do
     assert marked.(@sealed) == 1
     assert marked.(%{"result" => [1, %{"answer" => @sealed}]}) == 1
     assert marked.(%{"result" => "loom:encrypted", "n" => 1}) == 0
+    # A reference to an offloaded large payload is decoded by the same endpoint.
+    assert marked.(%{"loom:offloaded" => %{"v" => 1, "sha256" => "ab", "size" => 9}}) == 1
     assert marked.([]) == 0
   end
 

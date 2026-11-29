@@ -169,6 +169,9 @@ and `client.bulk_result(command_id)` reads a batch's per-run results.
 `send_message` and `follow`) encrypts what goes to Loom and decrypts what comes back;
 it needs `pip install "loom-worker[encryption]"`. See
 [payload encryption](../../docs/payload-encryption.md).
+`OffloadingCodec(FileBlobStore(dir), inner=...)` keeps values over 16 KiB in your
+storage and sends Loom a reference, so payloads of any size fit
+([large payloads](../../docs/payload-encryption.md#large-payloads)).
 
 ### Worker versioning
 

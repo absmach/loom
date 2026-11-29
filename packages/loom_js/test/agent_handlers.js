@@ -22,6 +22,12 @@ async function research(ctx) {
     const { signalled, value } = await ctx.wait("approval", "approved", 60_000);
     return { signalled, value };
   }
+  if (mode === "big") {
+    // Far over Loom's 64 KiB value and 128 KiB request limits: offloaded.
+    const { doc } = ctx.workflowInput;
+    const shouted = await ctx.step("shout", "read_only", () => doc.toUpperCase(), { input: { doc } });
+    return { length: shouted.length, doc: shouted };
+  }
   if (mode === "replay") {
     // Inputs with floats, Unicode and nested objects, digested as Loom does.
     const hits = await ctx.step("search", "read_only", () => provider(ctx, "search"),

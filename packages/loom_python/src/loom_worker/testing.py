@@ -29,6 +29,9 @@ from .context import Context
 from .worker import Hooks, Worker
 
 FINISHED = ("completed", "failed", "cancelled", "rejected")
+# A run in one of these, or with a step waiting on someone, waits for a person or
+# another system: driving it further changes nothing until someone acts.
+HALTED = ("paused", "suspended", "held", "waiting_for_approval")
 
 
 class TestEnv:
@@ -136,24 +139,58 @@ class TestRun:
         idle = 0
         self._settled = False
         while time.monotonic() < deadline:
-            handled = self._worker.run_once()
+            handled = self._work()
             self.snapshot = self.env.client.get_run(self.workflow_id)
             if self.snapshot["status"] in FINISHED:
                 return self
-            if handled:
+            if handled or self._skip():
                 idle = 0
                 continue
-            if self._skip():
-                idle = 0
-                continue
-            # Nothing to run and no timer due: give the engine a moment to queue
-            # work after the last change before calling the run waiting.
+            # Nothing to run and no timer due: once the run stays waiting on
+            # someone for a moment, hand it back to the test.
             idle += 1
-            if idle >= 5:
+            if idle >= 5 and self._halted():
                 self._settled = True
                 return self
             time.sleep(0.02)
         raise TimeoutError(f"run {self.workflow_id} still {self.snapshot.get('status')} after {timeout}s")
+
+    def _halted(self) -> bool:
+        if self.snapshot.get("status") in HALTED:
+            return True
+        return any(str(s.get("status", "")).startswith("waiting") for s in self.snapshot.get("steps", []))
+
+    def _work(self) -> int:
+        """Run the attempts of this run and of the child runs it started, and no
+        other run's (tests may share a dev server)."""
+        handled, mine = 0, None
+        for item in list(self._worker.discover()):
+            if item["workflow_id"] != self.workflow_id:
+                mine = mine if mine is not None else self._children()
+                if item["workflow_id"] not in mine:
+                    continue
+            if self._worker.handle(item):
+                handled += 1
+        return handled
+
+    def _children(self) -> set:
+        """Runs this run started (spawns, children and continue-as-new), from its journals."""
+        found, queue = set(), [self.workflow_id]
+        while queue:
+            run_id = queue.pop()
+            try:
+                steps = self.env.client.get_run(run_id).get("steps", [])
+                for step in steps:
+                    for entry in self.env.client.journal(run_id, step["id"]).get("entries", []):
+                        child = entry.get("result")
+                        if entry.get("kind") in ("spawn", "continue") and isinstance(child, dict):
+                            child_id = child.get("workflow_id") or child.get("continued_as")
+                            if child_id and child_id not in found:
+                                found.add(child_id)
+                                queue.append(child_id)
+            except LoomError:
+                continue
+        return found
 
     def _skip(self) -> bool:
         """Jump the dev server's clock to its next timer; False when there is none

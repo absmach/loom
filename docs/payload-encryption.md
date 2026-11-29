@@ -130,3 +130,52 @@ to base64url, or pass bytes) and keep them in your secret store, not in Loom.
 
 Embedded Elixir operations run inside the Loom host and use no codec. Encrypt the
 database and its backups at rest for those.
+
+## Large payloads
+
+Loom bounds what it stores: 64 KiB per journaled value, 1 MiB of results per step,
+each step's `max_output_bytes`, and 128 KiB per API request. Agents often move far
+more: documents, transcripts, retrieved context. The offloading codec keeps any
+value larger than a threshold in storage you provide, and Loom holds a small
+reference in its place:
+
+```python
+from loom_worker import FileBlobStore, OffloadingCodec
+
+codec = OffloadingCodec(FileBlobStore("/mnt/loom-blobs"), threshold_bytes=16_384,
+                        inner=AesGcmCodec(keys, current="2026-11"))   # inner is optional
+worker = Worker(client, handlers, codec=codec)
+app = Client(url, token, codec=codec)
+```
+
+```js
+import { aesGcmCodec, fileBlobStore, offloadingCodec } from "loom-sdk";
+const codec = offloadingCodec({ store: fileBlobStore("/mnt/loom-blobs"), inner: aesGcmCodec({ keys, current }) });
+```
+
+In Go: `&loom.OffloadingCodec{Store: loom.FileBlobStore{Dir: "/mnt/loom-blobs"}, Inner: aes}`.
+
+- **Which values:** every value the codec handles (the table above) whose JSON is
+  larger than the threshold (default 16 KiB, at least 256 bytes); smaller ones are
+  sent as they are. Readers with the codec get the whole value back, so code sees
+  no difference; a value of any size fits through Loom's limits.
+- **The reference:** `{"loom:offloaded": {"v": 1, "sha256": "…", "size": n}}`. The
+  stored bytes are the value's JSON with sorted keys, named by their SHA-256, so a
+  value always gives the same reference (Loom compares a step's input across
+  attempts, and replays match) and equal values are stored once. A fetched value
+  that does not match its digest is refused. The three SDKs produce the same
+  reference for the same value.
+- **Storage:** anything with `put(key, bytes)` and `get(key)` (in Go, the `BlobStore`
+  interface): `FileBlobStore` for one host or a shared filesystem, or a few lines
+  around an S3, GCS or Azure client. Every worker and client that reads the values
+  needs access. Loom never reads it; keep blobs at least as long as the runs and
+  retained records that refer to them.
+- **With encryption:** `inner` encodes first, so the store holds only ciphertext;
+  without it, the store holds plaintext.
+- **The dashboard** marks references like encrypted values: a [codec
+  endpoint](#viewing-encrypted-data-in-the-dashboard) built with the offloading
+  codec shows them in full.
+- **What Loom cannot see:** like encrypted values, a reference hides the value from
+  Loom's own checks (output and answer schemas, conditions, searches on input).
+  Keep the small fields those read below the threshold, or check them in code.
+

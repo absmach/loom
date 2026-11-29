@@ -90,6 +90,9 @@ requests cancellation or the lease is lost.
 
 `Worker.Codec` (`loom.NewAESGCM(keys, current)`) encrypts what goes to Loom and
 decrypts what the handler reads; see [payload encryption](../../docs/payload-encryption.md).
+`&loom.OffloadingCodec{Store: loom.FileBlobStore{Dir: dir}, Inner: aes}` keeps values
+over 16 KiB in your storage and sends Loom a reference
+([large payloads](../../docs/payload-encryption.md#large-payloads)).
 
 `c.OnQuery(name, func(args json.RawMessage) (any, error))` answers queries to the
 running step from its live state; see [queries](../../docs/execution-primitives.md#queries).

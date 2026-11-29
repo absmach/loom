@@ -97,6 +97,67 @@ func TestIntegrationRunClient(t *testing.T) {
 	}
 }
 
+// Values far over Loom's limits travel as references to a blob store.
+func TestIntegrationOffloading(t *testing.T) {
+	url := os.Getenv("LOOM_URL")
+	if url == "" {
+		t.Skip("LOOM_URL is not set")
+	}
+	ctx := context.Background()
+	codec := &OffloadingCodec{Store: FileBlobStore{Dir: t.TempDir()}, Threshold: 1024}
+	app := NewClient(url, "app")
+	app.Codec = codec
+	raw := NewClient(url, "app")
+	doc := strings.Repeat("lorem ipsum ", 25_000)
+	worker := &Worker{Client: NewClient(url, "worker"), Name: fmt.Sprintf("go-big-%d", time.Now().UnixNano()), Logger: quiet,
+		Codec: codec, Handlers: map[Operation]Handler{{"agent.research", "1"}: func(c *Context) (any, error) {
+			var input struct {
+				Doc string `json:"doc"`
+			}
+			if err := c.WorkflowInput(&input); err != nil {
+				return nil, err
+			}
+			shouted, err := Step(c, "shout", ReadOnly, func(StepInfo) (string, error) { return strings.ToUpper(input.Doc), nil },
+				StepOptions{Input: map[string]any{"doc": input.Doc}})
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"length": len(shouted), "doc": shouted}, nil
+		}}}
+	tag := fmt.Sprintf("go-big-%d", time.Now().UnixNano())
+	id, err := app.Submit(ctx, Submission{CommandID: tag, Workflow: "research", Version: "1", Input: map[string]any{"doc": doc}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); {
+		run, err := raw.GetRun(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run.Status() == "completed" {
+			break
+		}
+		if _, err := worker.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	decoded, err := app.GetRun(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output := decoded["steps"].([]any)[0].(map[string]any)["output"].(map[string]any)
+	if output["doc"] != strings.ToUpper(doc) || fmt.Sprint(output["length"]) != fmt.Sprint(len(doc)) {
+		t.Fatalf("output %.80v", output)
+	}
+	stored, err := raw.GetRun(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref, _ := json.Marshal(stored["steps"].([]any)[0].(map[string]any)["output"]); !isOffloaded(ref) {
+		t.Fatalf("Loom holds %.80s", ref)
+	}
+}
+
 // A run a Go worker recorded is replayed against the same and changed code.
 func TestIntegrationReplay(t *testing.T) {
 	url := os.Getenv("LOOM_URL")

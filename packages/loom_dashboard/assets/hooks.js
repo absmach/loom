@@ -406,15 +406,17 @@ export const LoomRuns = {
 // Live navigation remounts the shell; retain its menu position for this page session.
 const sidebarScrollPositions = new Map();
 
-// Encrypted payloads: JSON blocks the server marks data-loom-encrypted contain
-// {"loom:encrypted": ...} values. The browser sends just those values to the
+// Encrypted and offloaded payloads: JSON blocks the server marks
+// data-loom-encrypted contain {"loom:encrypted": ...} values or references to
+// large payloads kept in the host's storage ({"loom:offloaded": ...}). The
+// browser sends just those values to the
 // codec endpoint (the host's, or one set in Settings and kept in this browser),
 // which holds the keys, and shows the decoded JSON in place. Loom never sees keys
 // or plaintext. Decoded values are cached for the page, so LiveView re-renders do
 // not ask again.
-const ENCRYPTED = "loom:encrypted";
+const SEALED = ["loom:encrypted", "loom:offloaded"];
 const sealedValue = v => v !== null && typeof v === "object" && !Array.isArray(v) &&
-  Object.keys(v).length === 1 && v[ENCRYPTED] !== null && typeof v[ENCRYPTED] === "object";
+  Object.keys(v).length === 1 && SEALED.some(mark => v[mark] !== null && typeof v[mark] === "object");
 const sealedValues = (v, out = []) => {
   if (sealedValue(v)) out.push(v);
   else if (Array.isArray(v)) v.forEach(x => sealedValues(x, out));
@@ -478,7 +480,7 @@ export function startCodec(root) {
         failure = error.message || "the codec endpoint could not be reached";
       }
     }
-    status(failure ? `Encrypted payloads stay encrypted: ${failure}.` : "");
+    status(failure ? `Encrypted or offloaded payloads stay as they are: ${failure}.` : "");
     observer.disconnect();
     for (const [pre, value] of blocks) {
       if (!pre.isConnected) continue;

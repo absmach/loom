@@ -431,6 +431,58 @@ class CompletionTest(unittest.TestCase):
         self.assertEqual(self.outcome(crashes)["output"], {"reason": "executor_failed"})
 
 
+class OffloadingCodecTest(unittest.TestCase):
+    # The same value gives the same reference in every SDK.
+    FIXTURE = {"text": "x" * 1000, "b": 1, "a": [1, 2]}
+    FIXTURE_SHA = "2bcad76e88a4bbeddd5c0b30b05d7af0402012e3e61ca9baaf222300add9cee4"
+
+    def setUp(self):
+        import tempfile
+        from loom_worker import FileBlobStore, OffloadingCodec
+        self.dir = tempfile.mkdtemp()
+        self.store = FileBlobStore(self.dir)
+        self.codec = OffloadingCodec(self.store, threshold_bytes=256)
+
+    def test_large_values_are_stored_and_small_ones_stay_inline(self):
+        from loom_worker import is_offloaded
+        self.assertEqual(self.codec.encode({"small": 1}), {"small": 1})
+        ref = self.codec.encode(self.FIXTURE)
+        self.assertTrue(is_offloaded(ref))
+        self.assertEqual(ref["loom:offloaded"], {"v": 1, "sha256": self.FIXTURE_SHA, "size": 1027})
+        # Key order does not change the reference; a reference passes through.
+        self.assertEqual(self.codec.encode({"a": [1, 2], "b": 1, "text": "x" * 1000}), ref)
+        self.assertEqual(self.codec.encode(ref), ref)
+        self.assertEqual(self.codec.decode({"out": [ref, 2]}), {"out": [self.FIXTURE, 2]})
+        with self.assertRaises(ValueError):
+            type(self.codec)(self.store, threshold_bytes=100)
+
+    def test_a_changed_blob_is_refused(self):
+        import os
+        from loom_worker import OffloadingCodec
+        ref = self.codec.encode(self.FIXTURE)
+        with open(os.path.join(self.dir, self.FIXTURE_SHA), "wb") as blob:
+            blob.write(b'{"text":"tampered"}')
+        with self.assertRaises(ValueError):
+            OffloadingCodec(self.store, threshold_bytes=256).decode(ref)
+
+    def test_with_encryption_the_store_holds_only_ciphertext(self):
+        import os
+        try:
+            from loom_worker import AesGcmCodec, OffloadingCodec
+            inner = AesGcmCodec({"k1": bytes(range(32))}, "k1")
+        except ImportError:
+            self.skipTest("cryptography is not installed")
+        codec = OffloadingCodec(self.store, threshold_bytes=256, inner=inner)
+        secret = {"secret": "card 4242 " * 100}
+        ref = codec.encode(secret)
+        with open(os.path.join(self.dir, ref["loom:offloaded"]["sha256"]), "rb") as blob:
+            stored = blob.read()
+        self.assertIn(b"loom:encrypted", stored)
+        self.assertNotIn(b"4242", stored)
+        self.assertEqual(codec.decode(ref), secret)
+        self.assertEqual(codec.encode({"tiny": 1})["loom:encrypted"]["v"], 1)
+
+
 class LostAttemptTest(unittest.TestCase):
     def test_an_attempt_loom_says_is_lost_is_abandoned_without_a_completion(self):
         from loom_worker import LoomError

@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Client, Worker, replay } from "../src/index.js";
+import { Client, Worker, fileBlobStore, isOffloaded, offloadingCodec, replay } from "../src/index.js";
 import { CRASH_EXIT, HANDLERS } from "./agent_handlers.js";
 
 const LOOM_URL = process.env.LOOM_URL;
@@ -123,6 +123,22 @@ test("wait resumes with the signal value", { skip }, async () => {
     signal_name: "approved", value: { by: "reviewer" } });
   const done = await runUntil(runId, "completed", 20_000);
   assert.deepEqual(done.steps[0].output, { signalled: true, value: { by: "reviewer" } });
+});
+
+test("large payloads are offloaded to the blob store", { skip }, async () => {
+  const codec = offloadingCodec({ store: fileBlobStore(mkdtempSync(join(tmpdir(), "loom-blobs-"))), thresholdBytes: 1024 });
+  const bigApp = new Client({ url: LOOM_URL, token: "app", codec });
+  const bigWorker = new Worker(new Client({ url: LOOM_URL, token: "worker" }), HANDLERS, { name: `js-big-${rand()}`, logger: quiet, codec });
+  const doc = "lorem ipsum ".repeat(25_000);
+  const id = `big-${rand()}`;
+  const { workflow_id: runId } = await bigApp.submit({ command_id: id, workflow: "research", version: "1", host_run_id: id,
+    input: { mode: "big", doc, log } });
+  const deadline = Date.now() + 20_000;
+  while ((await app.getRun(runId)).status !== "completed" && Date.now() < deadline) await bigWorker.runOnce();
+  assert.deepEqual((await bigApp.getRun(runId)).steps[0].output, { length: doc.length, doc: doc.toUpperCase() });
+  // Loom holds references only.
+  assert.ok(isOffloaded((await app.getRun(runId)).steps[0].output));
+  assert.ok(isOffloaded((await app.journal(runId, "agent")).entries[0].result));
 });
 
 test("a recorded run is replayed against changed code", { skip }, async () => {

@@ -189,6 +189,9 @@ await ctx.step("charge", "idempotent_mutation", ({ idempotencyKey }) =>
 `codec: aesGcmCodec({ keys, current })` on `Worker`, `createPushHandler` and `Client`
 encrypts what goes to Loom (inputs, step values, outputs, stream data, messages) and
 decrypts what comes back. See [payload encryption](../../docs/payload-encryption.md).
+`offloadingCodec({ store: fileBlobStore(dir), inner })` keeps values over 16 KiB in
+your storage and sends Loom a reference, so payloads of any size fit
+([large payloads](../../docs/payload-encryption.md#large-payloads)).
 
 ### Lifecycle hooks
 

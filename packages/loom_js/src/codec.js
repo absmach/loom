@@ -96,3 +96,88 @@ export function aesGcmCodec({ keys, current }) {
 
 /** Codec that leaves values unchanged (the default). */
 export const plainCodec = { encode: async (value) => value ?? null, decode: async (value) => value };
+
+// Large payloads: values bigger than a threshold are kept in storage you provide
+// and Loom holds only a reference, shared with the Python and Go SDKs:
+//
+//   { "loom:offloaded": { v: 1, sha256: <hex of the stored bytes>, size } }
+//
+// The stored bytes are the value's JSON with sorted keys, so a value always maps
+// to the same reference (Loom compares a step's input across attempts).
+const OFFLOADED = "loom:offloaded";
+
+/** Is `value` an offloaded-value reference? */
+export function isOffloaded(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    && Object.keys(value).length === 1 && typeof value[OFFLOADED] === "object" && value[OFFLOADED] !== null;
+}
+
+// JSON with object keys sorted, so equal values give equal bytes.
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map((v) => canonical(v === undefined ? null : v)).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const keys = Object.keys(value).filter((k) => value[k] !== undefined).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+async function sha256hex(bytes) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Keeps values larger than `thresholdBytes` of JSON (default 16 KiB) in `store`
+ * and sends Loom a small reference in their place; values read back are fetched,
+ * checked against their SHA-256 and returned whole. `store` has `async put(key,
+ * bytes)` and `async get(key) -> bytes` (fileBlobStore from "loom-sdk", or a few
+ * lines around an S3 or GCS client). `inner`, such as aesGcmCodec, encodes first,
+ * so with encryption the store holds only ciphertext.
+ *
+ *   const codec = offloadingCodec({ store: fileBlobStore("/mnt/blobs"), inner: aesGcmCodec(...) });
+ */
+export function offloadingCodec({ store, thresholdBytes = 16_384, inner = plainCodec, cacheEntries = 64 }) {
+  if (!store || typeof store.put !== "function" || typeof store.get !== "function") {
+    throw new TypeError("store needs put(key, bytes) and get(key)");
+  }
+  if (thresholdBytes < 256) throw new TypeError("thresholdBytes is at least 256");
+  const cache = new Map();
+
+  async function fetchRef(ref) {
+    if (ref?.v !== 1 || typeof ref.sha256 !== "string") throw new Error(`unsupported offloaded value ${JSON.stringify(ref)}`);
+    if (cache.has(ref.sha256)) return cache.get(ref.sha256);
+    const bytes = new Uint8Array(await store.get(ref.sha256));
+    if (bytes.length !== ref.size || (await sha256hex(bytes)) !== ref.sha256) {
+      throw new Error(`offloaded value ${ref.sha256} does not match its digest`);
+    }
+    const value = JSON.parse(td.decode(bytes));
+    if (cache.size >= cacheEntries) cache.delete(cache.keys().next().value);
+    cache.set(ref.sha256, value);
+    return value;
+  }
+
+  async function resolve(value) {
+    if (isOffloaded(value)) return resolve(await fetchRef(value[OFFLOADED]));
+    if (Array.isArray(value)) return Promise.all(value.map(resolve));
+    if (value !== null && typeof value === "object") {
+      return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([k, v]) => [k, await resolve(v)])));
+    }
+    return value;
+  }
+
+  return {
+    async encode(value) {
+      if (value === undefined || value === null || isOffloaded(value)) return value ?? null;
+      const encoded = await inner.encode(value);
+      const bytes = te.encode(canonical(encoded));
+      if (bytes.length <= thresholdBytes) return encoded;
+      const sha256 = await sha256hex(bytes);
+      await store.put(sha256, bytes);
+      return { [OFFLOADED]: { v: 1, sha256, size: bytes.length } };
+    },
+    async decode(value) {
+      return resolve(await inner.decode(await resolve(value)));
+    },
+  };
+}

@@ -25,6 +25,11 @@ def research(ctx):
     if mode == "wait":
         ok, value = ctx.wait("approval", "approved", 60_000)
         return {"signalled": ok, "value": value}
+    if mode == "big":
+        # Far over Loom's 64 KiB value and 128 KiB request limits: offloaded.
+        doc = ctx.workflow_input["doc"]
+        shouted = ctx.step("shout", "read_only", lambda: doc.upper(), input={"doc": doc})
+        return {"length": len(shouted), "doc": shouted}
     if mode == "replay":
         # Inputs with floats, Unicode and nested objects, digested as Loom does.
         hits = ctx.step("search", "read_only", lambda: provider(ctx, "search"),

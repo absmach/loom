@@ -3205,6 +3205,7 @@ defmodule Loom.Dashboard.Components do
       case Map.get(entry, :last_error) do
         %{"type" => type, "message" => message} -> "#{type}: #{String.slice(message, 0, 160)}"
         %{"loom:encrypted" => _} -> "encrypted"
+        %{"loom:offloaded" => _} -> "offloaded"
         _ -> "unknown"
       end
 
@@ -3222,8 +3223,11 @@ defmodule Loom.Dashboard.Components do
   defp question_text(value),
     do: value |> :json.encode() |> IO.iodata_to_binary() |> String.slice(0, 160)
 
+  # Values the host's codec endpoint can decode: encrypted envelopes and
+  # references to offloaded large payloads.
   @doc false
   def encrypted?(%{"loom:encrypted" => _}), do: true
+  def encrypted?(%{"loom:offloaded" => ref}) when is_map(ref), do: true
   def encrypted?(value) when is_map(value), do: Enum.any?(Map.values(value), &encrypted?/1)
   def encrypted?(value) when is_list(value), do: Enum.any?(value, &encrypted?/1)
   def encrypted?(_), do: false

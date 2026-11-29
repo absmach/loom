@@ -341,6 +341,13 @@ export interface Codec {
 export function aesGcmCodec(options: { keys: Record<string, Uint8Array | string>; current: string }): Codec;
 export function isEncrypted(value: unknown): boolean;
 export const plainCodec: Codec;
+/** A store for offloaded values: bytes by SHA-256 hex key. */
+export interface BlobStore { put(key: string, bytes: Uint8Array): Promise<void>; get(key: string): Promise<Uint8Array> }
+/** Keep values larger than thresholdBytes (default 16 KiB) of JSON in `store`; Loom holds a reference. */
+export function offloadingCodec(options: { store: BlobStore; thresholdBytes?: number; inner?: Codec; cacheEntries?: number }): Codec;
+export function isOffloaded(value: unknown): boolean;
+/** Offloaded values as files named by SHA-256 in `directory`. */
+export function fileBlobStore(directory: string): BlobStore;
 
 /** One run metadata update. */
 export type MetadataUpdate = { op: "set"; key: string; value: Json } | { op: "delete"; key: string };

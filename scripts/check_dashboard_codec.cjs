@@ -97,7 +97,7 @@ const root = path.resolve(__dirname, "..");
       document.getElementById("loom-dashboard").append(pre);
     }, JSON.stringify({ result: other }));
     await tab.waitForSelector("#later[data-loom-decode-failed]");
-    assert.match(await tab.textContent("#settings-codec-status"), /stay encrypted/);
+    assert.match(await tab.textContent("#settings-codec-status"), /stay as they are/);
     assert.deepEqual(errors, []);
     console.log("Dashboard codec: decrypted in the browser, cached across re-renders, failure flagged");
   } finally {

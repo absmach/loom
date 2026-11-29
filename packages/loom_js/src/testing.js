@@ -21,6 +21,9 @@ import { LoomError } from "./errors.js";
 import { Worker } from "./worker.js";
 
 const FINISHED = ["completed", "failed", "cancelled", "rejected"];
+// A run in one of these, or with a step waiting on someone, waits for a person or
+// another system: driving it further changes nothing until someone acts.
+const HALTED = ["paused", "suspended", "held", "waiting_for_approval"];
 const quiet = { info() {}, warn() {}, error() {} };
 
 export class TestEnv {
@@ -107,22 +110,67 @@ export class TestRun {
     let idle = 0;
     this.settled = false;
     while (Date.now() < deadline) {
-      const handled = await this.worker.runOnce();
+      const handled = await this.#work();
       this.snapshot = await this.env.client.getRun(this.workflowId);
       if (FINISHED.includes(this.snapshot.status)) return this;
       if (handled || await this.#skip()) {
         idle = 0;
         continue;
       }
-      // Nothing to run and no timer for this run: give the engine a moment to
-      // queue work after the last change before calling the run waiting.
-      if (++idle >= 5) {
+      // Nothing to run and no timer due: once the run stays waiting on someone
+      // for a moment, hand it back to the test.
+      if (++idle >= 5 && this.#halted()) {
         this.settled = true;
         return this;
       }
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     throw new Error(`run ${this.workflowId} still ${this.snapshot.status} after ${timeoutMs} ms`);
+  }
+
+  #halted() {
+    return HALTED.includes(this.snapshot.status)
+      || (this.snapshot.steps ?? []).some((s) => String(s.status ?? "").startsWith("waiting"));
+  }
+
+  // Run the attempts of this run and of the child runs it started, and no other
+  // run's (tests may share a dev server).
+  async #work() {
+    let handled = 0;
+    let mine = null;
+    const items = [];
+    for await (const item of this.worker.discover({})) items.push(item);
+    for (const item of items) {
+      if (item.workflow_id !== this.workflowId) {
+        mine ??= await this.#children();
+        if (!mine.has(item.workflow_id)) continue;
+      }
+      if (await this.worker.handle(item)) handled += 1;
+    }
+    return handled;
+  }
+
+  // Runs this run started (spawns, children and continue-as-new), from its journals.
+  async #children() {
+    const found = new Set();
+    const queue = [this.workflowId];
+    while (queue.length) {
+      const runId = queue.pop();
+      try {
+        for (const step of (await this.env.client.getRun(runId)).steps ?? []) {
+          for (const entry of (await this.env.client.journal(runId, step.id)).entries ?? []) {
+            const child = entry.result?.workflow_id ?? entry.result?.continued_as;
+            if (["spawn", "continue"].includes(entry.kind) && child && !found.has(child)) {
+              found.add(child);
+              queue.push(child);
+            }
+          }
+        }
+      } catch (error) {
+        if (!(error instanceof LoomError)) throw error;
+      }
+    }
+    return found;
   }
 
   // Jump the dev server's clock while this run waits on time alone.

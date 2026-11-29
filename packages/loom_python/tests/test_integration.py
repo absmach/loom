@@ -128,6 +128,24 @@ class IntegrationTest(unittest.TestCase):
         done = self.run_until(run_id, "completed", timeout=20)
         self.assertEqual(done["steps"][0]["output"], {"signalled": True, "value": {"by": "reviewer"}})
 
+    def test_large_payloads_are_offloaded_to_the_blob_store(self):
+        from agent_handlers import HANDLERS
+        from loom_worker import FileBlobStore, OffloadingCodec, Worker, is_offloaded
+        codec = OffloadingCodec(FileBlobStore(tempfile.mkdtemp(prefix="loom-blobs-")), threshold_bytes=1024)
+        app = Client(os.environ["LOOM_URL"], "app", codec=codec)
+        worker = Worker(Client(os.environ["LOOM_URL"], "worker"), HANDLERS, codec=codec)
+        doc = "lorem ipsum " * 25_000
+        run_id = app.submit(f"big-{uuid.uuid4().hex[:8]}", "research", "1", {"mode": "big", "doc": doc, "log": self.log})
+        deadline = time.time() + 20
+        while self.app.get_run(run_id)["status"] != "completed" and time.time() < deadline:
+            worker.run_once()
+        self.assertEqual(app.get_run(run_id)["steps"][0]["output"], {"length": len(doc), "doc": doc.upper()})
+        # Loom holds references only: its run, journal and the submitted input.
+        raw = self.app.get_run(run_id)
+        self.assertTrue(is_offloaded(raw["steps"][0]["output"]))
+        entry = self.app.journal(run_id, "agent")["entries"][0]
+        self.assertTrue(is_offloaded(entry["result"]))
+
     def test_a_recorded_run_is_replayed_against_changed_code(self):
         from agent_handlers import research
         from loom_worker import replay, StepError  # noqa: F401

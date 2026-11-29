@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   Client, Context, EffectUncertain, Failed, LoomError, Result, StepError, StepFailure, TransportError, UnresolvedEffect, Worker, Yield,
-  isYield, runHandler, ContinueAsNew,
+  isYield, runHandler, ContinueAsNew, aesGcmCodec, fileBlobStore, isOffloaded, offloadingCodec,
 } from "../src/index.js";
 
 class FakeClient {
@@ -87,6 +87,35 @@ async function complete(handler, replies = []) {
   assert.equal(await worker.handle({ workflow_id: "w", attempt_id: "a" }), true);
   return { completion: done[0], client };
 }
+
+test("offloadingCodec stores large values, checks them and keeps small ones inline", async () => {
+  const { mkdtempSync, writeFileSync, readFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "loom-blob-"));
+  const codec = offloadingCodec({ store: fileBlobStore(dir), thresholdBytes: 256 });
+  const fixture = { text: "x".repeat(1000), b: 1, a: [1, 2] };
+  const sha = "2bcad76e88a4bbeddd5c0b30b05d7af0402012e3e61ca9baaf222300add9cee4";
+  assert.deepEqual(await codec.encode({ small: 1 }), { small: 1 });
+  const ref = await codec.encode(fixture);
+  assert.ok(isOffloaded(ref));
+  assert.deepEqual(ref["loom:offloaded"], { v: 1, sha256: sha, size: 1027 });
+  assert.deepEqual(await codec.encode({ a: [1, 2], b: 1, text: "x".repeat(1000) }), ref);
+  assert.deepEqual(await codec.encode(ref), ref);
+  assert.deepEqual(await codec.decode({ out: [ref, 2] }), { out: [fixture, 2] });
+  assert.throws(() => offloadingCodec({ store: fileBlobStore(dir), thresholdBytes: 100 }), TypeError);
+
+  writeFileSync(join(dir, sha), '{"text":"tampered"}');
+  await assert.rejects(offloadingCodec({ store: fileBlobStore(dir), thresholdBytes: 256 }).decode(ref), /digest/);
+
+  const key = new Uint8Array(32).map((_, i) => i);
+  const sealed = offloadingCodec({ store: fileBlobStore(dir), thresholdBytes: 256, inner: aesGcmCodec({ keys: { k1: key }, current: "k1" }) });
+  const secret = { secret: "card 4242 ".repeat(100) };
+  const secretRef = await sealed.encode(secret);
+  const stored = readFileSync(join(dir, secretRef["loom:offloaded"].sha256), "utf8");
+  assert.ok(stored.includes("loom:encrypted") && !stored.includes("4242"));
+  assert.deepEqual(await sealed.decode(secretRef), secret);
+});
 
 test("an attempt Loom says is lost is abandoned without a completion", async () => {
   const done = [];

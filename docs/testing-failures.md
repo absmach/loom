@@ -114,9 +114,11 @@ const run = await new TestEnv().run("research", "1", { topic: "loom" },
   calls are journaled like real ones, so retries, replay and output schemas apply.
 - `ran[key]` counts how often a call's code really ran; `output`, `step(id)`,
   `journal(id)`, `events()` and `questions` show the rest.
+- A run's handlers work only its own attempts and those of the runs it started, so
+  tests can share a dev server; timers of runs other tests leave waiting can still
+  fire as time is skipped.
 - Faults (`inject_fault`), `advance_time` and the application `client` are on the
-  environment. Use one dev server per test session; timers of runs other tests
-  leave waiting can fire as time is skipped.
+  environment.
 
 When Loom answers a worker that its attempt is lost (`lease_expired`,
 `attempt_not_running`), as after a crash fault, the Python, JavaScript and Go

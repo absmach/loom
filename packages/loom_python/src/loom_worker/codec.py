@@ -1,4 +1,4 @@
-"""Payload encryption: an AES-256-GCM codec the SDK applies to values it sends Loom
+"""Payload codecs. Encryption: an AES-256-GCM codec the SDK applies to values it sends Loom
 (step inputs and results, outputs, child inputs, stream data) and to values it reads
 back, so Loom stores and serves only ciphertext. The format is shared with the
 JavaScript and Go SDKs::
@@ -92,4 +92,112 @@ class AesGcmCodec:
             return [self.decode(v) for v in value]
         if isinstance(value, dict):
             return {k: self.decode(v) for k, v in value.items()}
+        return value
+
+
+# Large payloads: values bigger than a threshold are kept in storage you provide
+# and Loom holds only a reference, shared with the JavaScript and Go SDKs::
+#
+#     {"loom:offloaded": {"v": 1, "sha256": <hex of the stored bytes>, "size": n}}
+#
+# The stored bytes are the value's JSON with sorted keys, so a value always maps
+# to the same reference (Loom compares a step's input across attempts).
+OFFLOADED = "loom:offloaded"
+
+
+def is_offloaded(value: Any) -> bool:
+    return isinstance(value, dict) and len(value) == 1 and isinstance(value.get(OFFLOADED), dict)
+
+
+class FileBlobStore:
+    """Offloaded values as files named by their SHA-256 in ``directory`` (a local
+    or shared filesystem), written atomically."""
+
+    def __init__(self, directory: str):
+        import os
+        self.directory = directory
+        os.makedirs(directory, exist_ok=True)
+
+    def _path(self, key: str) -> str:
+        import os
+        if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
+            raise ValueError("blob keys are SHA-256 hex digests")
+        return os.path.join(self.directory, key)
+
+    def put(self, key: str, data: bytes) -> None:
+        import os
+        import tempfile
+        path = self._path(key)
+        if os.path.exists(path):
+            return
+        fd, tmp = tempfile.mkstemp(dir=self.directory, prefix=".blob-")
+        try:
+            with os.fdopen(fd, "wb") as out:
+                out.write(data)
+            os.replace(tmp, path)
+        except BaseException:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+            raise
+
+    def get(self, key: str) -> bytes:
+        with open(self._path(key), "rb") as blob:
+            return blob.read()
+
+
+class OffloadingCodec:
+    """Keeps values larger than ``threshold_bytes`` of JSON (default 16 KiB) in
+    ``store`` and sends Loom a small reference in their place; values read back are
+    fetched, checked against their SHA-256 and returned whole. ``store`` has
+    ``put(key, data)`` and ``get(key) -> bytes`` (``FileBlobStore``, or a few lines
+    around an S3 or GCS client). ``inner``, such as ``AesGcmCodec``, encodes first,
+    so with encryption the store holds only ciphertext."""
+
+    def __init__(self, store: Any, threshold_bytes: int = 16_384, inner: Any = None, cache_entries: int = 64):
+        if threshold_bytes < 256:
+            raise ValueError("threshold_bytes is at least 256")
+        self.store = store
+        self.threshold_bytes = threshold_bytes
+        self.inner = inner
+        self._cache: Dict[str, Any] = {}
+        self._cache_entries = cache_entries
+
+    def encode(self, value: Any) -> Any:
+        if value is None or is_offloaded(value):
+            return value
+        encoded = self.inner.encode(value) if self.inner else value
+        data = json.dumps(encoded, separators=(",", ":"), ensure_ascii=False, sort_keys=True).encode()
+        if len(data) <= self.threshold_bytes:
+            return encoded
+        key = hashlib.sha256(data).hexdigest()
+        self.store.put(key, data)
+        return {OFFLOADED: {"v": 1, "sha256": key, "size": len(data)}}
+
+    def decode(self, value: Any) -> Any:
+        """Fetch every offloaded value inside ``value``, then decode with ``inner``."""
+        resolved = self._resolve(value)
+        return self._resolve(self.inner.decode(resolved)) if self.inner else resolved
+
+    def _resolve(self, value: Any) -> Any:
+        if is_offloaded(value):
+            return self._resolve(self._fetch(value[OFFLOADED]))
+        if isinstance(value, list):
+            return [self._resolve(v) for v in value]
+        if isinstance(value, dict):
+            return {k: self._resolve(v) for k, v in value.items()}
+        return value
+
+    def _fetch(self, ref: Dict[str, Any]) -> Any:
+        key = ref.get("sha256")
+        if ref.get("v") != 1 or not isinstance(key, str):
+            raise ValueError(f"unsupported offloaded value {ref!r}")
+        if key in self._cache:
+            return self._cache[key]
+        data = self.store.get(key)
+        if hashlib.sha256(data).hexdigest() != key or len(data) != ref.get("size"):
+            raise ValueError(f"offloaded value {key} does not match its digest")
+        value = json.loads(data)
+        if len(self._cache) >= self._cache_entries:
+            self._cache.pop(next(iter(self._cache)))
+        self._cache[key] = value
         return value
