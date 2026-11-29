@@ -88,6 +88,19 @@ async function complete(handler, replies = []) {
   return { completion: done[0], client };
 }
 
+test("an attempt Loom says is lost is abandoned without a completion", async () => {
+  const done = [];
+  const client = new FakeClient([], {
+    "/v1/worker/claim": () => ({ envelope: { operation: "op", operation_version: "1", input: {} } }),
+    "/v1/worker/journal_begin": () => { throw new LoomError(409, "lease_expired"); },
+    "/v1/worker/complete": (body) => { done.push(body); return {}; },
+  });
+  const worker = new Worker(client, { op: { 1: (ctx) => ctx.step("charge", "idempotent_mutation", () => 1) } },
+    { name: "t", logger: quiet });
+  assert.equal(await worker.handle({ workflow_id: "w", attempt_id: "a" }), true);
+  assert.deepEqual(done, []);
+});
+
 test("handler results map to completion outcomes", async () => {
   assert.deepEqual((await complete((ctx) => ({ double: ctx.workflowInput.n * 2 }))).completion,
     { workflow_id: "w", attempt_id: "a", claim_id: "t-a", outcome: "completed", output: { double: 4 }, receipt_ref: "loom-js:a" });

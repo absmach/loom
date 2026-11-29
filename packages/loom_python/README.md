@@ -290,9 +290,21 @@ conversation to the next run (`result.to_input_list()`).
 
 ## Test
 
-Against a local [dev server](../../docs/getting-started.md#local-development-server)
-(`mix loom.serve --skip-time`), workflows that sleep or back off finish at once;
-`client.advance_time(ms)` and `client.skip_time()` move its virtual clock by hand.
+`loom_worker.testing.TestEnv` runs a workflow against a local [dev
+server](../../docs/getting-started.md#local-development-server) with your handlers,
+in the test process: time is skipped while the run waits on time alone, calls can
+be mocked by key, and the run is returned when it finishes or waits for someone
+([test kit](../../docs/testing-failures.md#testing-workers-with-the-test-kit)):
+
+```python
+run = TestEnv().run("research", "1", {"topic": "loom"}, {("agent.research", "1"): research},
+                    mocks={"search": {"hits": 3}})
+assert run.status == "completed" and run.ran["search"] == 0
+```
+
+Against a dev server (`mix loom.serve --skip-time`), workflows that sleep or back
+off finish at once; `client.advance_time(ms)` and `client.skip_time()` move its
+virtual clock by hand.
 
 ```sh
 python3 scripts/check_python_worker.py

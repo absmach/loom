@@ -167,7 +167,8 @@ mix loom.serve --workflows ../../my-app/workflows --skip-time
 - **Virtual time:** sleeps, wait timeouts, retry backoffs and deadlines follow a
   virtual clock. `client.advanceTime(ms)` / `client.skipTime()` (Python
   `advance_time` / `skip_time`; HTTP `POST /v1/dev/time/advance` with `{"ms"}` and
-  `POST /v1/dev/time/skip`; `GET /v1/dev/time`) move it. With `--skip-time` the
+  `POST /v1/dev/time/skip`, with an optional `workflow_id` to skip only while that
+  run waits on time alone; `GET /v1/dev/time`) move it. With `--skip-time` the
   clock jumps to the next timer by itself while every active run waits on a sleep
   or backoff alone, so a workflow that sleeps for days finishes in a moment. A run
   waiting for a signal, event or approval pauses skipping until you act.
@@ -176,6 +177,9 @@ mix loom.serve --workflows ../../my-app/workflows --skip-time
   [Testing failure handling](testing-failures.md).
 - State is in memory and lost when the server stops; it listens on loopback only.
   Inside an Elixir test, `Loom.Clock` gives the same control.
+- **Test kits:** `loom_worker.testing` (Python) and `loom-sdk/testing` (JavaScript)
+  run a workflow against the dev server with the handlers under test, in the test
+  process, with mocked calls and time skipped; see [testing workers](testing-failures.md#testing-workers-with-the-test-kit).
 
 ## Authoring development workflows
 

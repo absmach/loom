@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -102,7 +103,26 @@ type Context struct {
 	queries map[string]QueryHandler
 	// onQuery is set by the Worker: it starts the query poller.
 	onQuery func()
+	// lost: Loom said this attempt is no longer this worker's (its lease expired,
+	// or it was replaced), so the worker abandons it without reporting.
+	lost atomic.Bool
 }
+
+// Lost reports whether Loom said this attempt is no longer this worker's.
+func (c *Context) Lost() bool { return c.lost.Load() }
+
+// post sends a worker request for this attempt and notes when Loom answers that
+// the attempt is lost (lease_expired, attempt_not_running).
+func (c *Context) post(path string, body, out any) error {
+	err := c.client.Post(c.ctx, path, body, out)
+	if lostCode(ErrorCode(err)) {
+		c.lost.Store(true)
+		c.cancel(errors.New("lease_lost"))
+	}
+	return err
+}
+
+func lostCode(code string) bool { return code == "lease_expired" || code == "attempt_not_running" }
 
 // QueryHandler answers a query from the step's live state; args is the caller's
 // JSON. It runs on the worker's query goroutine, so guard shared state.
@@ -254,7 +274,7 @@ func (c *Context) begin(fields map[string]any) (*reply, error) {
 		body["input"] = encoded
 	}
 	var r reply
-	if err := c.client.Post(c.ctx, "/v1/worker/journal_begin", body, &r); err != nil {
+	if err := c.post("/v1/worker/journal_begin", body, &r); err != nil {
 		return nil, err
 	}
 	result, err := c.decode(r.Result)
@@ -275,7 +295,7 @@ func (c *Context) commit(key, outcome string, result any) error {
 		State  string          `json:"state"`
 		Result json.RawMessage `json:"result"`
 	}
-	if err := c.client.Post(c.ctx, "/v1/worker/journal_commit", body, &r); err != nil {
+	if err := c.post("/v1/worker/journal_commit", body, &r); err != nil {
 		return err
 	}
 	// A completed result the call's OutputSchema refused is recorded as its failure.
@@ -382,7 +402,7 @@ func (c *Context) retry(key string, failure error) error {
 		body[k] = v
 	}
 	var r reply
-	if err := c.client.Post(c.ctx, "/v1/worker/journal_commit", body, &r); err != nil {
+	if err := c.post("/v1/worker/journal_commit", body, &r); err != nil {
 		return err
 	}
 	switch r.State {
@@ -903,7 +923,7 @@ func (c *Context) Emit(channel string, data any) (int64, error) {
 	var r struct {
 		Sequence int64 `json:"sequence"`
 	}
-	err = c.client.Post(c.ctx, "/v1/worker/stream_emit", body, &r)
+	err = c.post("/v1/worker/stream_emit", body, &r)
 	return r.Sequence, err
 }
 
@@ -933,7 +953,7 @@ func (c *Context) UpdateMetadata(updates ...MetadataUpdate) (map[string]json.Raw
 	var r struct {
 		Metadata map[string]json.RawMessage `json:"metadata"`
 	}
-	err := c.client.Post(c.ctx, "/v1/worker/metadata", body, &r)
+	err := c.post("/v1/worker/metadata", body, &r)
 	return r.Metadata, err
 }
 

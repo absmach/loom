@@ -7,7 +7,7 @@ import threading
 from typing import Any, Callable, Dict, Iterable, Optional, Tuple
 
 from .client import Client, LoomError, TransportError
-from .context import ContinueAsNew, Context, EffectUncertain, Failed, UnresolvedEffect, Yield
+from .context import LOST, ContinueAsNew, Context, EffectUncertain, Failed, UnresolvedEffect, Yield
 
 log = logging.getLogger("loom_worker")
 
@@ -149,6 +149,10 @@ class Worker:
             with self._active_lock:
                 self._active.pop(identity["attempt_id"], None)
             beat.join(timeout=every + 1)
+        if ctx.lost:
+            # Another attempt carries the step on; this one's report would be stale.
+            log.info("abandoning %s: Loom says it is no longer this worker's", identity["attempt_id"])
+            return True
         self.client.post("/v1/worker/complete", {**identity, **completion})
         return True
 
@@ -216,6 +220,8 @@ class Worker:
                     ctx.cancelled.set()
             except (LoomError, TransportError) as err:
                 log.warning("heartbeat failed for %s: %s", identity["attempt_id"], err)
+                if isinstance(err, LoomError) and err.code in LOST:
+                    ctx.lost = True
                 ctx.cancelled.set()
                 return
 
@@ -306,7 +312,10 @@ def _settle(run: Callable[[], Any], ctx: Context, receipt_prefix: str) -> Tuple[
             body["retry_after_ms"] = f.retry_after_ms
         return body, True
     except Exception:  # noqa: BLE001 - reported to Loom, never swallowed silently
-        log.exception("handler raised for %s", ctx.attempt_id)
+        if getattr(ctx, "lost", False):
+            log.info("attempt %s ended: Loom says it is no longer this worker's", ctx.attempt_id)
+        else:
+            log.exception("handler raised for %s", ctx.attempt_id)
         return {"outcome": "uncertain", "output": {"reason": "executor_failed"}, "receipt_ref": receipt}, False
     if isinstance(value, Result):
         return {"outcome": "completed", "output": value.output,

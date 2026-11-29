@@ -2,7 +2,7 @@
 
 import { LoomError, TransportError } from "./errors.js";
 import { sleep } from "./client.js";
-import { ContinueAsNew, Context, EffectUncertain, Failed, UnresolvedEffect, Yield } from "./context.js";
+import { ContinueAsNew, Context, LOST, EffectUncertain, Failed, UnresolvedEffect, Yield } from "./context.js";
 import { plainCodec } from "./codec.js";
 
 /** Return from a handler to attach a receipt to a completed result. */
@@ -167,6 +167,11 @@ export class Worker {
       this.#active.delete(identity.attempt_id);
       await beat;
     }
+    if (ctx.lost) {
+      // Another attempt carries the step on; this one's report would be stale.
+      this.logger.info?.(`abandoning ${identity.attempt_id}: Loom says it is no longer this worker's`);
+      return true;
+    }
     await this.client.post("/v1/worker/complete", { ...identity, ...completion });
     return true;
   }
@@ -230,6 +235,7 @@ export class Worker {
         if (reply?.cancel_requested) ctx.controller.abort("cancel_requested");
       } catch (error) {
         this.logger.warn?.(`heartbeat failed for ${identity.attempt_id}: ${error.message}`);
+        if (LOST.includes(error?.code)) ctx.lost = true;
         ctx.controller.abort("lease_lost");
         return;
       }

@@ -31,6 +31,14 @@ defmodule Loom.Clock do
   """
   def skip, do: :loom_clock.skip()
 
+  @doc """
+  Whether run `workflow_id` of `instance` waits on time alone (a sleep, a retry
+  backoff or a rate limit refill), with no attempt queued or running: time can
+  be skipped for it without timing out a wait for a signal, answer or approval.
+  """
+  def waits_on_time?(instance, workflow_id),
+    do: :loom_clock_skipper.waits_on_time(instance, workflow_id)
+
   @doc "The clock: `mode` (`:real` or `:virtual`), `now_unix_ms`, `offset_ms`, `next_timer_unix_ms` and `timers`."
   def status, do: :loom_clock.status()
 

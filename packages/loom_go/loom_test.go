@@ -25,10 +25,12 @@ type fakeLoom struct {
 	commitReply map[string]any
 	// commitReplies answer the next journal_commits, in order, before commitReply.
 	commitReplies []map[string]any
-	envelope      map[string]any
-	completed     map[string]any
-	discover      []Attempt
-	bodies        map[string]map[string]any // the last request body per worker action
+	// beginError, when set, refuses every journal_begin with this error code.
+	beginError string
+	envelope   map[string]any
+	completed  map[string]any
+	discover   []Attempt
+	bodies     map[string]map[string]any // the last request body per worker action
 }
 
 func newFake() *fakeLoom {
@@ -54,6 +56,11 @@ func (f *fakeLoom) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "complete":
 		f.completed = body
 	case "journal_begin":
+		if f.beginError != "" {
+			w.WriteHeader(409)
+			_, _ = w.Write([]byte(`{"error":{"code":"` + f.beginError + `"}}`))
+			return
+		}
 		key := body["key"].(string)
 		if p, ok := f.pauses[key]; ok {
 			reply = p
@@ -173,6 +180,21 @@ func TestPausesYieldAndResume(t *testing.T) {
 	}
 	if m, err := c.Receive("m2", 0); m != nil || err != nil {
 		t.Fatalf("got %+v, %v", m, err)
+	}
+}
+
+func TestAnAttemptLoomSaysIsLostIsAbandonedWithoutACompletion(t *testing.T) {
+	f, client := setup(t)
+	f.discover = []Attempt{{WorkflowID: "w", AttemptID: "a1", Operation: "calc", OperationVersion: "1"}}
+	f.beginError = "lease_expired"
+	w := &Worker{Client: client, Logger: quiet, Handlers: map[Operation]Handler{{"calc", "1"}: func(c *Context) (any, error) {
+		return Step(c, "charge", IdempotentMutation, func(StepInfo) (int, error) { return 1, nil })
+	}}}
+	if n, err := w.RunOnce(context.Background()); err != nil || n != 1 {
+		t.Fatalf("run %d %v", n, err)
+	}
+	if f.completed != nil {
+		t.Fatalf("a lost attempt reported %v", f.completed)
 	}
 }
 

@@ -431,6 +431,32 @@ class CompletionTest(unittest.TestCase):
         self.assertEqual(self.outcome(crashes)["output"], {"reason": "executor_failed"})
 
 
+class LostAttemptTest(unittest.TestCase):
+    def test_an_attempt_loom_says_is_lost_is_abandoned_without_a_completion(self):
+        from loom_worker import LoomError
+
+        class Lost:
+            def __init__(self):
+                self.paths = []
+
+            def post(self, path, body, timeout=None):
+                self.paths.append(path)
+                if path == "/v1/worker/claim":
+                    return {"envelope": {"operation": "op", "operation_version": "1", "input": {}}}
+                if path == "/v1/worker/journal_begin":
+                    raise LoomError(409, "lease_expired")
+                return {}
+
+        client = Lost()
+        worker = Worker(client, {("op", "1"): lambda ctx: ctx.step("charge", "idempotent_mutation", lambda: 1)})
+        logging.disable(logging.CRITICAL)
+        try:
+            self.assertTrue(worker.handle({"workflow_id": "w", "attempt_id": "a"}))
+        finally:
+            logging.disable(logging.NOTSET)
+        self.assertNotIn("/v1/worker/complete", client.paths)
+
+
 class PlacementTest(unittest.TestCase):
     def test_labels_and_instance_go_with_discovery_and_claims(self):
         client = FakeClient([

@@ -283,6 +283,11 @@ func (w *Worker) Handle(ctx context.Context, a Attempt) (bool, error) {
 	for k, v := range completion {
 		body[k] = v
 	}
+	if c.Lost() {
+		// Another attempt carries the step on; this one's report would be stale.
+		w.Logger.Info("loom abandoning attempt: no longer this worker's", "attempt_id", a.AttemptID)
+		return true, nil
+	}
 	return true, w.Client.Post(ctx, "/v1/worker/complete", body, nil)
 }
 
@@ -435,6 +440,9 @@ func (w *Worker) heartbeat(c *Context, identity map[string]string, stop chan str
 		}
 		if err := w.Client.Post(c.ctx, "/v1/worker/heartbeat", body, &r); err != nil {
 			w.Logger.Warn("loom heartbeat failed", "attempt_id", identity["attempt_id"], "error", err)
+			if lostCode(ErrorCode(err)) {
+				c.lost.Store(true)
+			}
 			c.cancel(errors.New("lease_lost"))
 			return
 		}

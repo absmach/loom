@@ -89,6 +89,8 @@ defmodule Loom.Server.DevServerTest do
         "input" => %{}
       })
 
+    # Not while the run has an attempt queued.
+    assert {:ok, %{"skipped" => false}} = Loom.Client.Dev.skip_time(c.app, run)
     work(c.worker, "agent.plan")
 
     {:ok, %{"mode" => "virtual", "timers" => timers}} = Loom.Client.Dev.time(c.app)
@@ -103,7 +105,14 @@ defmodule Loom.Server.DevServerTest do
              Enum.find(r["steps"], &(&1["id"] == "wait"))["status"] == "sleeping"
            end)
 
-    {:ok, %{"now_unix_ms" => _}} = Loom.Client.Dev.advance_time(c.app, @day)
+    # Sleeping on time alone: one skip ends the virtual day.
+    {:ok, %{"now_unix_ms" => before}} = Loom.Client.Dev.time(c.app)
+
+    assert {:ok, %{"skipped" => true, "now_unix_ms" => now}} =
+             Loom.Client.Dev.skip_time(c.app, run)
+
+    assert now - before >= @day - 1_000
+    assert {:ok, %{"skipped" => false}} = Loom.Client.Dev.skip_time(c.app, "wf-unknown")
     work(c.worker, "agent.report")
 
     assert eventually.(fn ->

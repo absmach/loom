@@ -135,7 +135,7 @@ export class Client {
   /** Development server only (`mix loom.serve`): the virtual clock, advanced or skipped to the next timer. */
   devTime(): Promise<{ mode: "virtual" | "real"; now_unix_ms: number; offset_ms: number; next_timer_unix_ms: number | null; timers: number }>;
   advanceTime(ms: number): Promise<{ now_unix_ms: number }>;
-  skipTime(): Promise<{ now_unix_ms: number; skipped: boolean }>;
+  skipTime(options?: { workflowId?: string }): Promise<{ now_unix_ms: number; skipped: boolean }>;
   /** Development server only: inject a fault (crash, outcome, lose_lease or partition). */
   injectFault(fault: Fault): Promise<{ fault_id: number }>;
   faults(): Promise<{ faults: Array<Fault & { fault_id: number; fired: number }> }>;

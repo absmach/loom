@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "name": "kit",
+  "definition_version": "1",
+  "policy_version": "1",
+  "description": "One journaled agent step, for the JavaScript and Python test kit tests.",
+  "limits": {
+    "max_steps": 2,
+    "max_attempts": 3,
+    "max_duration_ms": 604800000,
+    "max_output_bytes": 65536,
+    "max_cost_microunits": 0
+  },
+  "steps": [
+    {"id": "agent", "kind": "operation", "dependencies": [], "operation": "kit.agent", "operation_version": "1", "input": {}}
+  ]
+}

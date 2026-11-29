@@ -304,7 +304,7 @@ defmodule Loom.Server.Router do
   # Virtual time, only on a development server (Loom.Server.Dev).
   defp dispatch(
          %{path_info: ["v1", "dev", "time" | rest], method: method} = conn,
-         %{dev: true},
+         %{dev: true} = config,
          _,
          body
        ) do
@@ -320,11 +320,14 @@ defmodule Loom.Server.Router do
           end
 
         {"POST", ["skip"], body} when map_size(body) == 0 ->
-          case Loom.Clock.skip() do
-            {:ok, :none} -> {:ok, Map.put(Loom.Clock.status(), :skipped, false)}
-            {:ok, _} -> {:ok, Map.put(Loom.Clock.status(), :skipped, true)}
-            {:error, code} -> {:error, %{code: code}}
-          end
+          skip()
+
+        # Only while that run waits on time alone (a sleep, backoff or refill),
+        # so a wait for a signal, answer or approval is never timed out.
+        {"POST", ["skip"], %{"workflow_id" => id}} when is_binary(id) and map_size(body) == 1 ->
+          if Loom.Clock.waits_on_time?(config.instance, id),
+            do: skip(),
+            else: {:ok, Map.put(Loom.Clock.status(), :skipped, false)}
 
         _ ->
           {:error, %{code: :invalid_request}}
@@ -1570,6 +1573,14 @@ defmodule Loom.Server.Router do
   end
 
   defp validation_detail(public, _), do: public
+
+  defp skip do
+    case Loom.Clock.skip() do
+      {:ok, :none} -> {:ok, Map.put(Loom.Clock.status(), :skipped, false)}
+      {:ok, _} -> {:ok, Map.put(Loom.Clock.status(), :skipped, true)}
+      {:error, code} -> {:error, %{code: code}}
+    end
+  end
 
   defp replay_check(%{"requested" => keys} = body)
        when is_list(keys) and length(keys) <= 512 do

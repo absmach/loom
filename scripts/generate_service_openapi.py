@@ -376,7 +376,7 @@ def generate():
     # Virtual time on a development server (Loom.Server.Dev); 404 elsewhere.
     add("dev_time", "get", "/v1/dev/time")
     add("dev_advance_time", "post", "/v1/dev/time/advance", body=obj({"ms": integer(0, 31536000000)}))
-    add("dev_skip_time", "post", "/v1/dev/time/skip", body=obj({}))
+    add("dev_skip_time", "post", "/v1/dev/time/skip", body=obj({"workflow_id": ID}, optional=("workflow_id",)))
     # Injected faults for failure tests (Loom.Testing.inject_fault) on a development server.
     add("dev_inject_fault", "post", "/v1/dev/faults",
         body=obj({"kind": enum("crash", "outcome", "lose_lease", "partition"), "key": string(256, 1),

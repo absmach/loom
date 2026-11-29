@@ -11,7 +11,7 @@
 -module(loom_clock_skipper).
 -behaviour(gen_server).
 -include_lib("loom_store/include/loom_store.hrl").
--export([start_link/1, init/1, handle_call/3, handle_cast/2, handle_info/2]).
+-export([start_link/1, init/1, handle_call/3, handle_cast/2, handle_info/2, waits_on_time/2]).
 
 -define(TICK_MS, 50).
 
@@ -46,6 +46,21 @@ idle(Instance) ->
         Active =/= []
             andalso loom_store:list_by(Store, executions, fun(E) -> lists:member(E#execution.status, [queued, running]) end) =:= []
             andalso lists:all(fun(P) -> timed(P, loom_store:workflow_records(Store, tasks, P#project.id)) end, Active)
+    catch _:_ -> false
+    end.
+
+%% Whether one active run waits on time alone, with none of its attempts queued
+%% or running (a test kit skips time for its own run with this).
+waits_on_time(Instance, WorkflowId) ->
+    try
+        Store = loom_services:store(loom_instance:options(Instance)),
+        case loom_store:get(Store, projects, WorkflowId) of
+            {ok, P = #project{status = active}} ->
+                [] =:= [E || E = #execution{status = S} <- loom_store:workflow_records(Store, executions, WorkflowId),
+                    lists:member(S, [queued, running])]
+                    andalso timed(P, loom_store:workflow_records(Store, tasks, WorkflowId));
+            _ -> false
+        end
     catch _:_ -> false
     end.
 

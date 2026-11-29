@@ -79,3 +79,47 @@ From Go, or any other client, send the same JSON to `POST /v1/dev/faults`.
 Temporal, Hatchet, Inngest and Trigger.dev offer time skipping and mocked activities
 for tests; none ships a way to make the engine itself lose a result, a lease or its
 workers at a chosen point of a real run.
+
+## Testing workers with the test kit
+
+The Python and JavaScript SDKs ship a test kit that runs a workflow against a
+[dev server](getting-started.md#local-development-server) with the handlers under
+test, in the test's own process. It is the real engine (journaling, replay,
+retries, pauses, faults), with the clock skipped while the run waits on time
+alone, so a run that sleeps for days takes milliseconds:
+
+```python
+from loom_worker.testing import TestEnv
+
+env = TestEnv()                     # LOOM_DEV_URL, or http://127.0.0.1:7070
+run = env.run("research", "1", {"topic": "loom"}, {("agent.research", "1"): research},
+              mocks={"search": {"hits": 3}, "send": ConnectionError("down")})
+assert run.status == "completed" and run.ran["search"] == 0
+```
+
+```js
+import { TestEnv } from "loom-sdk/testing";
+
+const run = await new TestEnv().run("research", "1", { topic: "loom" },
+  { "agent.research": { 1: research } }, { mocks: { search: { hits: 3 } } });
+```
+
+- `run` submits the run, works every attempt with the given handlers and skips
+  time over sleeps, backoffs and refills. It returns when the run finishes, or with
+  `status` `"waiting"` when it waits for a signal, an answer or an approval: wait
+  timeouts never fire behind the test's back. Act (`signal`, `answer`, or the
+  application `client`) and call `resume()`.
+- `mocks` replace a journaled call's code by key: a value, a function called each
+  time the call would run (it may raise to fail that try), or an exception. Mocked
+  calls are journaled like real ones, so retries, replay and output schemas apply.
+- `ran[key]` counts how often a call's code really ran; `output`, `step(id)`,
+  `journal(id)`, `events()` and `questions` show the rest.
+- Faults (`inject_fault`), `advance_time` and the application `client` are on the
+  environment. Use one dev server per test session; timers of runs other tests
+  leave waiting can fire as time is skipped.
+
+When Loom answers a worker that its attempt is lost (`lease_expired`,
+`attempt_not_running`), as after a crash fault, the Python, JavaScript and Go
+workers abandon the attempt without reporting it, as a worker that died would; the
+replacement attempt carries the step on.
+

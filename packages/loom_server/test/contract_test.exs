@@ -80,7 +80,9 @@ defmodule Loom.Server.ContractTest do
 
     assert Enum.sort(dev_operations) ==
              Enum.sort(
-               for {f, _} <- Loom.Client.Dev.__info__(:functions), do: "dev_" <> to_string(f)
+               Enum.uniq(
+                 for {f, _} <- Loom.Client.Dev.__info__(:functions), do: "dev_" <> to_string(f)
+               )
              )
 
     service_operations =
@@ -114,7 +116,13 @@ defmodule Loom.Server.ContractTest do
 
     assert Enum.sort(
              facade ++
-               ["capabilities", "authoring_schema", "authoring_catalogue", "validate_definition", "create_read_token"]
+               [
+                 "capabilities",
+                 "authoring_schema",
+                 "authoring_catalogue",
+                 "validate_definition",
+                 "create_read_token"
+               ]
            ) == Enum.sort(client)
 
     assert length(operations) == length(Enum.uniq(operations))

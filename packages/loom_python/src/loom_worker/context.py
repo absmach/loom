@@ -14,6 +14,10 @@ from .codec import PlainCodec
 EFFECTS = ("read_only", "billable", "idempotent_mutation", "uncertain_mutation")
 
 
+# Codes that mean an attempt is no longer this worker's to finish.
+LOST = ("lease_expired", "attempt_not_running")
+
+
 class Yield(BaseException):
     """Raised by ``sleep``, ``wait`` and ``join`` the first time they are called.
 
@@ -102,6 +106,9 @@ class Context:
         self.codec = codec or PlainCodec()
         self.envelope = {**envelope, "input": self.codec.decode(envelope.get("input", {}))}
         self.cancelled = threading.Event()
+        # Loom said this attempt is no longer this worker's (its lease expired, or it
+        # was replaced): the worker abandons it without reporting, as if it had died.
+        self.lost = False
         # Push invocations only: when Loom stops waiting, and a hook the push handler
         # uses to pause before a new step when time runs short.
         self.deadline_unix_ms: Optional[int] = None
@@ -150,10 +157,19 @@ class Context:
     def generation(self) -> int:
         return self.envelope.get("generation", 1)
 
+    def _post(self, path: str, body: Dict[str, Any]) -> Any:
+        try:
+            return self._client.post(path, body)
+        except LoomError as err:
+            if err.code in LOST:
+                self.lost = True
+                self.cancelled.set()
+            raise
+
     def _begin(self, fields: Dict[str, Any]) -> Dict[str, Any]:
         if "input" in fields:
             fields = {**fields, "input": self.codec.encode(fields["input"])}
-        reply = self._client.post("/v1/worker/journal_begin", {**self.identity, **fields})
+        reply = self._post("/v1/worker/journal_begin", {**self.identity, **fields})
         if isinstance(reply, dict) and "result" in reply:
             reply = {**reply, "result": self.codec.decode(reply["result"])}
         return reply
@@ -321,7 +337,7 @@ class Context:
         """Report that the call raised; wait out its backoff, or end the attempt
         (``Yield``) for a long one, or raise ``StepError`` when no tries are left."""
         described = {"type": type(error).__name__, "message": str(error)[:2000]}
-        reply = self._client.post("/v1/worker/journal_commit",
+        reply = self._post("/v1/worker/journal_commit",
                                   {**self.identity, "key": key, "outcome": "retry",
                                    "result": self.codec.encode(described)})
         if reply["state"] == "retry":
@@ -336,7 +352,7 @@ class Context:
             raise LoomError(0, "cancelled")
 
     def _commit(self, key: str, outcome: str, result: Any) -> None:
-        reply = self._client.post("/v1/worker/journal_commit",
+        reply = self._post("/v1/worker/journal_commit",
                                   {**self.identity, "key": key, "outcome": outcome, "result": self.codec.encode(result)})
         # A completed result the call's output_schema refused is recorded as its failure.
         if outcome == "completed" and isinstance(reply, dict) and reply.get("state") == "failed":
@@ -348,7 +364,7 @@ class Context:
         Readers follow the stream with ``Client.follow`` or the JavaScript client.
         Batch tokens (for example every 100 ms) rather than emitting each one.
         """
-        reply = self._client.post("/v1/worker/stream_emit", {**self.identity, "channel": channel,
+        reply = self._post("/v1/worker/stream_emit", {**self.identity, "channel": channel,
                                                               "data": self.codec.encode(data)})
         return reply["sequence"]
 
@@ -363,7 +379,7 @@ class Context:
         that clients read with the run while it works. The last write wins and nothing
         is journaled. ``updates`` is ``[{"op": "set", "key": k, "value": v} |
         {"op": "delete", "key": k}]``, applied in order, atomically."""
-        reply = self._client.post("/v1/worker/metadata", {**self.identity, "updates": updates})
+        reply = self._post("/v1/worker/metadata", {**self.identity, "updates": updates})
         return reply["metadata"]
 
     def set_metadata(self, key: str, value: Any) -> Dict[str, Any]:

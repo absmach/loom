@@ -2,7 +2,8 @@
 """Run the Python, JavaScript and Go SDK tests against a disposable Loom service.
 
 Starts packages/loom_server/scripts/python_worker_host.exs (MIX_ENV=test, ETS storage),
-waits for its LOOM_READY line, runs the Python SDK's unit and integration tests and,
+waits for its LOOM_READY line, starts a dev server (``mix loom.serve``, virtual clock)
+on scripts/fixtures/test_kit for the test kit tests (LOOM_DEV_URL), runs the Python SDK's unit and integration tests and,
 when Node is installed, the JavaScript SDK's, and when Go is installed, the Go SDK's unit
 and integration tests, all with LOOM_URL set, and always
 stops the host. Exit status is non-zero if any suite fails.
@@ -23,12 +24,13 @@ SERVER = ROOT / "packages" / "loom_server"
 SDK = ROOT / "packages" / "loom_python"
 JS = ROOT / "packages" / "loom_js"
 GO = ROOT / "packages" / "loom_go"
+KIT = ROOT / "scripts" / "fixtures" / "test_kit"
 
 
 def main() -> int:
     # Free ports for the JavaScript and Python push endpoints, which the host invokes.
     ports = []
-    for _ in range(2):
+    for _ in range(3):
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             ports.append(probe.getsockname()[1])
@@ -37,6 +39,8 @@ def main() -> int:
     env = {**os.environ, "MIX_ENV": "test", **push}
     host = subprocess.Popen(["mix", "run", "--no-halt", "scripts/python_worker_host.exs"], cwd=SERVER, env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    dev = subprocess.Popen(["mix", "loom.serve", "--workflows", str(KIT), "--port", str(ports[2])], cwd=SERVER,
+                           env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     port = None
     lines = []
     deadline = time.time() + 600
@@ -54,7 +58,18 @@ def main() -> int:
             return 2
         # Keep draining host output so it never blocks on a full pipe.
         threading.Thread(target=lambda: [None for _ in host.stdout], daemon=True).start()
-        test_env = {**os.environ, "LOOM_URL": f"http://127.0.0.1:{port}", **push}
+        dev_lines = []
+        while time.time() < deadline:
+            line = dev.stdout.readline()
+            if not line or line.startswith("Loom dev server at"):
+                break
+            dev_lines.append(line)
+        if dev.poll() is not None:
+            sys.stderr.write("Loom dev server did not start:\n" + "".join(dev_lines[-40:]))
+            return 2
+        threading.Thread(target=lambda: [None for _ in dev.stdout], daemon=True).start()
+        test_env = {**os.environ, "LOOM_URL": f"http://127.0.0.1:{port}", **push,
+                    "LOOM_DEV_URL": f"http://127.0.0.1:{ports[2]}"}
         # LOOM_OPENAI_AGENTS_DIR: a `pip install --target` directory with openai-agents,
         # for the adapter tests (skipped without it).
         agents_dir = os.environ.get("LOOM_OPENAI_AGENTS_DIR")
@@ -79,11 +94,12 @@ def main() -> int:
             print("go not found: skipping the Go SDK tests")
         return status
     finally:
-        host.terminate()
-        try:
-            host.wait(timeout=20)
-        except subprocess.TimeoutExpired:
-            host.kill()
+        for process in (host, dev):
+            process.terminate()
+            try:
+                process.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                process.kill()
 
 
 if __name__ == "__main__":

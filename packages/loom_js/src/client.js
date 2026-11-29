@@ -205,9 +205,13 @@ export class Client {
     return this.post("/v1/dev/time/advance", { ms });
   }
 
-  /** Development server only: jump the virtual clock to the next timer. */
-  skipTime() {
-    return this.post("/v1/dev/time/skip", {});
+  /**
+   * Development server only: jump the virtual clock to the next timer (`skipped`
+   * says whether there was one). With `workflowId`, only while that run waits on
+   * time alone, so a wait for a signal, answer or approval is never timed out.
+   */
+  skipTime({ workflowId } = {}) {
+    return this.post("/v1/dev/time/skip", workflowId ? { workflow_id: workflowId } : {});
   }
 
   /**

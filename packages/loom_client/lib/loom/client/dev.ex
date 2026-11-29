@@ -9,9 +9,15 @@ defmodule Loom.Client.Dev do
   def advance_time(client, ms),
     do: Loom.Client.Transport.request(client, :post, "/v1/dev/time/advance", %{"ms" => ms})
 
-  @doc "Jump the virtual clock to the next armed timer."
-  def skip_time(client),
-    do: Loom.Client.Transport.request(client, :post, "/v1/dev/time/skip", %{})
+  @doc """
+  Jump the virtual clock to the next armed timer. With `workflow_id`, only while
+  that run waits on time alone (a sleep, backoff or refill), so a wait for a
+  signal, answer or approval is never timed out.
+  """
+  def skip_time(client, workflow_id \\ nil) do
+    body = if workflow_id, do: %{"workflow_id" => workflow_id}, else: %{}
+    Loom.Client.Transport.request(client, :post, "/v1/dev/time/skip", body)
+  end
 
   @doc """
   Inject a fault (`Loom.Testing.inject_fault/2`), as JSON: for example

@@ -96,9 +96,12 @@ class Client:
         forward by ``ms``; every sleep, timeout and deadline that becomes due fires."""
         return self.post("/v1/dev/time/advance", {"ms": ms})
 
-    def skip_time(self) -> Any:
-        """Development server only: jump the virtual clock to the next timer."""
-        return self.post("/v1/dev/time/skip", {})
+    def skip_time(self, workflow_id: Optional[str] = None) -> Any:
+        """Development server only: jump the virtual clock to the next timer
+        (``skipped`` says whether there was one). With ``workflow_id``, only while
+        that run waits on time alone (a sleep, backoff or refill), so a wait for a
+        signal, answer or approval is never timed out."""
+        return self.post("/v1/dev/time/skip", {"workflow_id": workflow_id} if workflow_id else {})
 
     def inject_fault(self, fault: dict) -> Any:
         """Development server only: inject a fault, such as ``{"kind": "crash", "key":
