@@ -10,7 +10,7 @@ defmodule Loom.Code.Operation do
     end
 
     # The native worker is the sole lifecycle owner. No private jobs or task store.
-    remaining = envelope.deadline_unix_ms - System.system_time(:millisecond)
+    remaining = envelope.deadline_unix_ms - System.os_time(:millisecond)
     config = %{config | timeout_ms: max(1, min(config.timeout_ms, remaining))}
     {repository, worktree} = Repository.settings(envelope, config)
     state = envelope.input["dependencies"] |> Map.values() |> Enum.find(%{}, &is_map/1)
@@ -102,7 +102,7 @@ defmodule Loom.Code.Operation do
         "subject_label" => "Tree recorded after validation",
         "subject_digest" => tree,
         "source_attempt_id" => envelope.attempt_id,
-        "recorded_at_unix_ms" => System.system_time(:millisecond),
+        "recorded_at_unix_ms" => System.os_time(:millisecond),
         "environment" => environment
       }
     }

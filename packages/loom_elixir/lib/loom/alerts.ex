@@ -340,7 +340,7 @@ defmodule Loom.Alerts do
   defp send_to(%{kind: :webhook} = c, p, options) do
     body = %{type: "loom.notification", data: Map.put(json_safe(p), :url, link(p, options))}
     encoded = encode(body)
-    timestamp = Integer.to_string(System.system_time(:second))
+    timestamp = Integer.to_string(System.os_time(:second))
 
     signature =
       Base.encode64(

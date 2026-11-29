@@ -4,7 +4,7 @@ defmodule DashboardHost.ExecutorInventory do
 
   @impl true
   def snapshot(_context, _) do
-    now = System.system_time(:millisecond)
+    now = System.os_time(:millisecond)
     scope = DashboardHost.Demo.context().scope
 
     row = %{

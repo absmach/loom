@@ -36,8 +36,9 @@ class IntegrationTest(unittest.TestCase):
         return reply["workflow_id"]
 
     def run_until(self, run_id, status, timeout=60):
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+        # Monotonic: a machine that sleeps mid-test does not use up the wait.
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             self.worker.run_once()
             run = self.app.get(f"/v1/runs/{run_id}")
             if run["status"] == status:
@@ -360,8 +361,8 @@ class PushIntegrationTest(unittest.TestCase):
         run_id = f"py-push-{mode}-{uuid.uuid4().hex[:8]}"
         reply = self.app.post("/v1/runs", {"command_id": run_id, "workflow": "push_py", "version": "1",
                                            "host_run_id": run_id, "input": {"mode": mode, "id": run_id}})
-        deadline = time.time() + 20
-        while time.time() < deadline:
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
             run = self.app.get(f"/v1/runs/{reply['workflow_id']}")
             if run["status"] == "completed":
                 return run_id, run

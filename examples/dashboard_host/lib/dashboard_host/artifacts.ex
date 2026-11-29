@@ -109,7 +109,7 @@ defmodule DashboardHost.Artifacts do
         )
 
       cond do
-        is_integer(expiry) and expiry <= System.system_time(:millisecond) ->
+        is_integer(expiry) and expiry <= System.os_time(:millisecond) ->
           {:error, :expired}
 
         Map.get(evidence, :output_omitted, false) ->

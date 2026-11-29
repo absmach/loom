@@ -50,7 +50,7 @@ defmodule Loom.Server.ReadToken do
 
     if runs != [] and length(runs) <= @max_runs and Enum.all?(runs, &is_binary/1) and
          is_integer(ttl_ms) and ttl_ms in 60_000..@max_ttl_ms do
-      expires = System.system_time(:millisecond) + ttl_ms
+      expires = System.os_time(:millisecond) + ttl_ms
 
       payload =
         %{
@@ -87,7 +87,7 @@ defmodule Loom.Server.ReadToken do
          {:ok, json} <- Base.url_decode64(payload, padding: false),
          {:ok, %{"v" => 1, "s" => %{"a" => a, "t" => t, "r" => r}, "u" => u, "g" => g, "w" => runs, "e" => e}} <-
            Jason.decode(json),
-         true <- e > System.system_time(:millisecond) do
+         true <- e > System.os_time(:millisecond) do
       {:ok,
        %{
          context: %{

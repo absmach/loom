@@ -4,7 +4,7 @@ defmodule DashboardHost.ServiceResources do
 
   @impl true
   def snapshot(context, _) do
-    now = System.system_time(:millisecond)
+    now = System.os_time(:millisecond)
     scope = DashboardHost.Demo.context().scope
     identity = Application.fetch_env!(:dashboard_host, :service_identity)
     # Templates are explicitly registered here, never inferred from run history.

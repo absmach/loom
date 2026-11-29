@@ -78,7 +78,7 @@ defmodule DashboardHost.WebhookController do
   defp signature?(conn, id) do
     with [time] <- get_req_header(conn, "x-loom-timestamp"),
          {seconds, ""} <- Integer.parse(time),
-         true <- abs(System.system_time(:second) - seconds) <= 300,
+         true <- abs(System.os_time(:second) - seconds) <= 300,
          [signature] <- get_req_header(conn, "x-loom-signature"),
          {:ok, supplied} <- Base.decode16(signature, case: :mixed) do
       expected =
@@ -130,7 +130,7 @@ defmodule DashboardHost.WebhookController do
                    access.workspace,
                    binding,
                    encoded,
-                   System.system_time(:millisecond)
+                   System.os_time(:millisecond)
                  ]
                )
 

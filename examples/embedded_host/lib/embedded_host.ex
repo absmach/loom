@@ -13,7 +13,7 @@ defmodule EmbeddedHost do
     context = context()
 
     id =
-      "demo-#{System.unique_integer([:positive, :monotonic])}-#{System.system_time(:microsecond)}"
+      "demo-#{System.unique_integer([:positive, :monotonic])}-#{System.os_time(:microsecond)}"
 
     command = Loom.Workflow.submission(Loom.Testing.fixture(), id, id, %{})
     {:ok, a} = Loom.submit(EmbeddedHost.A, context, command)

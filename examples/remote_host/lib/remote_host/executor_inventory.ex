@@ -19,7 +19,7 @@ defmodule RemoteHost.ExecutorInventory do
       {:ok,
        %{
          schema_version: 1,
-         observed_at_unix_ms: System.system_time(:millisecond),
+         observed_at_unix_ms: System.os_time(:millisecond),
          executors: [row]
        }}
     else

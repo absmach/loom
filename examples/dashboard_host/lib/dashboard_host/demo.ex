@@ -12,7 +12,7 @@ defmodule DashboardHost.Demo do
 
     id =
       "demo-" <>
-        Integer.to_string(System.system_time(:microsecond)) <>
+        Integer.to_string(System.os_time(:microsecond)) <>
         "-" <> Integer.to_string(System.unique_integer([:positive]))
 
     command =

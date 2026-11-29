@@ -166,7 +166,7 @@ defmodule Loom.Server.Push do
   ## Signing
 
   @doc "Standard Webhooks headers for `body`, signed with the endpoint's first secret."
-  def headers(endpoint, id, body, now_s \\ System.system_time(:second)) do
+  def headers(endpoint, id, body, now_s \\ System.os_time(:second)) do
     timestamp = Integer.to_string(now_s)
     [secret | _] = endpoint.secrets
     signature = :crypto.mac(:hmac, :sha256, secret, [id, ".", timestamp, ".", body])
@@ -203,7 +203,7 @@ defmodule Loom.Server.Push do
          {:ok, %{"e" => name, "w" => w, "a" => a, "c" => c, "x" => expires}} <- Jason.decode(json),
          %{} = endpoint <- Enum.find(endpoints, &(&1.name == name)),
          true <- Enum.any?(endpoint.secrets, &:crypto.hash_equals(mac(&1, payload), signature)),
-         true <- is_integer(expires) and System.system_time(:millisecond) < expires do
+         true <- is_integer(expires) and System.os_time(:millisecond) < expires do
       {:ok,
        %{
          context: endpoint.context,

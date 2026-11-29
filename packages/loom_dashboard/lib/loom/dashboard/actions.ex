@@ -113,7 +113,7 @@ defmodule Loom.Dashboard.Actions do
              selected.id,
              evidence.attempt_id,
              id,
-             System.system_time(:millisecond) + 60_000
+             System.os_time(:millisecond) + 60_000
            )}
 
         :cancel_retry ->

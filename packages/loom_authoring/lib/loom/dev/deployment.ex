@@ -40,7 +40,7 @@ defmodule Loom.Dev.Deployment do
          true <- is_binary(review["receipt_ref"]) and byte_size(review["receipt_ref"]) > 0,
          true <-
            is_integer(review["expires_at_unix_ms"]) and
-             review["expires_at_unix_ms"] > System.system_time(:millisecond),
+             review["expires_at_unix_ms"] > System.os_time(:millisecond),
          target when is_binary(target) <- policy["target"],
          directory when is_binary(directory) <- policy["registry_directory"],
          true <- Path.type(directory) == :absolute,

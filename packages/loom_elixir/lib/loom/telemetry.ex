@@ -35,7 +35,7 @@ defmodule Loom.Telemetry do
   The host owns the scrape endpoint and its authentication.
   """
   def workflow_prometheus(instance, context, options \\ []) do
-    now = System.system_time(:millisecond)
+    now = System.os_time(:millisecond)
     window = Keyword.get(options, :window_ms, 86_400_000)
 
     query =

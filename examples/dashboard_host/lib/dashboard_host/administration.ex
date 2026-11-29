@@ -167,7 +167,7 @@ defmodule DashboardHost.Administration do
                 "actor" => access.context.actor.id,
                 "reason" => fields["reason"],
                 "command_id" => id,
-                "at" => System.system_time(:millisecond)
+                "at" => System.os_time(:millisecond)
               }
 
               updated = Map.put(updated, "audit", Enum.take([audit | data["audit"]], 20))

@@ -108,7 +108,7 @@ defmodule RemoteHost.Receiver do
          executor_id: config.receiver_id,
          name: "Authenticated example receiver",
          scope: RemoteHost.context().scope,
-         observed_at_unix_ms: System.system_time(:millisecond),
+         observed_at_unix_ms: System.os_time(:millisecond),
          health:
            if(
              RemoteHost.Database.ready?(config.pool) and

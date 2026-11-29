@@ -35,7 +35,7 @@ defmodule Loom.Span do
         "name" => name,
         "clock" => "producer_unix_ms",
         "status" => "running",
-        "started_at_unix_ms" => System.system_time(:millisecond),
+        "started_at_unix_ms" => System.os_time(:millisecond),
         "finished_at_unix_ms" => :null
       }
 
@@ -55,7 +55,7 @@ defmodule Loom.Span do
       report(options, %{
         report
         | "status" => Atom.to_string(outcome),
-          "finished_at_unix_ms" => System.system_time(:millisecond)
+          "finished_at_unix_ms" => System.os_time(:millisecond)
       })
     else
       invalid()

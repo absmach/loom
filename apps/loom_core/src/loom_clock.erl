@@ -3,8 +3,15 @@
 %% sleep, wait timeout, retry backoff, flow release, step timeout and run deadline
 %% is armed through it.
 %%
-%% Production runs on real time: `now_ms/0` is `erlang:system_time(millisecond)`
-%% and `send_at/3` is `erlang:send_after/3`. A development or test VM can switch
+%% Production runs on real time: `now_ms/0` is the operating system's wall clock
+%% (`os:system_time/1`) and `send_at/3` arms an `erlang:send_after/3` timer.
+%% Erlang's own system time is not used: it is derived from the monotonic clock,
+%% which stops while the machine is suspended (or a VM is paused), and it catches
+%% up with the OS clock only about a minute after the machine wakes; in between,
+%% every deadline, lease and timestamp Loom computed would be short by the whole
+%% sleep. For the same reason a real timer counts monotonic time, so the clock
+%% server watches for wall-clock jumps: after one, it delivers every timer that
+%% is now due and re-arms the rest for their remaining wall time. A development or test VM can switch
 %% the node to virtual time (`virtual/0`, used by the dev server): the clock then
 %% runs at real speed plus an offset that `advance/1` moves forward, and this
 %% server delivers every timer that an advance makes due at once, so a run that
@@ -17,6 +24,11 @@
 -export([start_link/0, init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -define(KEY, {?MODULE, offset_ms}).
+%% Real timers: {Key, AtMs, Pid, Message, ErlangTimer}, for the jump watcher.
+-define(REAL, loom_clock_real_timers).
+-define(TICK_MS, 1000).
+%% A wall-clock move against the monotonic clock beyond this is a jump.
+-define(JUMP_MS, 500).
 -define(MAX_ADVANCE_MS, 31536000000).
 
 child_spec() -> #{id => ?MODULE, start => {?MODULE, start_link, []}, type => worker}.
@@ -24,19 +36,30 @@ child_spec() -> #{id => ?MODULE, start => {?MODULE, start_link, []}, type => wor
 %% Wall-clock (or virtual) milliseconds since the Unix epoch.
 now_ms() ->
     case persistent_term:get(?KEY, undefined) of
-        undefined -> erlang:system_time(millisecond);
-        Offset -> erlang:system_time(millisecond) + Offset
+        undefined -> os:system_time(millisecond);
+        Offset -> os:system_time(millisecond) + Offset
     end.
 
 %% Deliver `Message` to `Pid` when the clock reaches `AtMs`. Returns a reference
 %% for cancel/1.
 send_at(AtMs, Pid, Message) ->
     case persistent_term:get(?KEY, undefined) of
-        undefined -> {real, erlang:send_after(max(0, AtMs - now_ms()), Pid, Message)};
+        undefined ->
+            Timer = erlang:send_after(max(0, AtMs - now_ms()), Pid, Message),
+            Key = make_ref(),
+            %% Recorded for the jump watcher; without the table (the clock server
+            %% restarting) the timer still fires, only off by a jump.
+            try ets:insert(?REAL, {Key, AtMs, Pid, Message, Timer}) catch error:badarg -> ok end,
+            {real, Key, Timer};
         _ -> {virtual, gen_server:call(?MODULE, {send_at, AtMs, Pid, Message})}
     end.
 
-cancel({real, Ref}) -> erlang:cancel_timer(Ref), ok;
+cancel({real, Key, Timer}) ->
+    case try ets:take(?REAL, Key) catch error:badarg -> [] end of
+        [{_, _, _, _, Current}] -> erlang:cancel_timer(Current);
+        [] -> erlang:cancel_timer(Timer)
+    end,
+    ok;
 cancel({virtual, Ref}) -> gen_server:cast(?MODULE, {cancel, Ref});
 cancel(_) -> ok.
 
@@ -76,8 +99,12 @@ status() ->
 start_link() -> gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 
 %% Timers: Ref => {AtMs, Pid, Message, RealTimer}. Each also has a real timer for
-%% when time passes normally, so delivery never depends on an advance.
-init([]) -> {ok, #{}}.
+%% when time passes normally, so delivery never depends on an advance. The
+%% server also owns the real-timer table and checks the wall clock every second.
+init([]) ->
+    ets:new(?REAL, [named_table, public, set, {write_concurrency, true}, {read_concurrency, true}]),
+    erlang:send_after(?TICK_MS, self(), {tick, skew()}),
+    {ok, #{}}.
 
 handle_call({send_at, AtMs, Pid, Message}, _, Timers) ->
     %% Timers of a process that exits are dropped, so a skip never jumps to a
@@ -120,6 +147,15 @@ handle_info({due, Ref}, Timers) ->
             end;
         error -> {noreply, Timers}
     end;
+handle_info({tick, Before}, Timers) ->
+    Skew = skew(),
+    case abs(Skew - Before) > ?JUMP_MS of
+        true -> jumped();
+        false -> ok
+    end,
+    sweep(),
+    erlang:send_after(?TICK_MS, self(), {tick, Skew}),
+    {noreply, Timers};
 handle_info({'DOWN', Ref, process, _, _}, Timers) ->
     case maps:take(Ref, Timers) of
         {{_, _, _, Real}, Rest} -> erlang:cancel_timer(Real), {noreply, Rest};
@@ -142,3 +178,34 @@ rearm(Timers) ->
         erlang:cancel_timer(Real),
         {AtMs, Pid, Message, erlang:send_after(max(0, AtMs - now_ms()), self(), {due, Ref})}
     end, Timers).
+
+%% How far the wall clock is ahead of the monotonic clock: it grows when the
+%% wall clock jumps forward (a resume from suspend, a clock step) and shrinks
+%% when it is stepped back.
+skew() -> os:system_time(millisecond) - erlang:monotonic_time(millisecond).
+
+%% After a jump either way: deliver the real timers now due and re-arm the
+%% others for their remaining wall time (after a step back they would otherwise
+%% fire early). A timer `erlang:cancel_timer/1` finds already fired was
+%% delivered, so nothing is delivered twice.
+jumped() ->
+    Now = now_ms(),
+    lists:foreach(fun({Key, AtMs, Pid, Message, Timer}) ->
+        case erlang:cancel_timer(Timer) of
+            false -> ets:delete(?REAL, Key);
+            _ when AtMs =< Now -> ets:delete(?REAL, Key), Pid ! Message;
+            _ ->
+                Next = erlang:send_after(max(0, AtMs - Now), Pid, Message),
+                %% cancel/1 may have taken the entry meanwhile: then this one goes too.
+                case ets:update_element(?REAL, Key, {5, Next}) of
+                    true -> ok;
+                    false -> erlang:cancel_timer(Next)
+                end
+        end
+    end, ets:tab2list(?REAL)).
+
+%% Entries of timers that fired normally, well past their time.
+sweep() ->
+    Old = now_ms() - 60000,
+    ets:select_delete(?REAL, [{{'_', '$1', '_', '_', '_'}, [{'<', '$1', Old}], [true]}]).
+

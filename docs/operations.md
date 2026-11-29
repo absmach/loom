@@ -119,6 +119,25 @@ Control errors with `durability: :unknown` may follow a committed command. Recov
 connectivity and inspect/replay the same ID and payload. A fresh ID can create an
 unrelated request and does not resolve the original ambiguity.
 
+## Clocks, suspends and paused VMs
+
+Loom keeps wall-clock time from the operating system clock. Deadlines, leases,
+sleeps, schedules, retry times and the timestamps it signs (push and alert
+requests) are all measured against it, so keep host clocks synchronized (NTP or
+chrony); Loom compares its timestamps with those of workers, push functions and
+webhook senders.
+
+A machine that suspends, or a VM that is paused or live-migrated, comes back with
+its wall clock moved forward. Loom follows the jump at once: timers that came
+due meanwhile (sleeps, wait timeouts, deadlines, leases) fire within a second of
+the resume, and the rest keep their wall-clock times; a clock stepped back makes
+the remaining timers wait accordingly. An attempt whose worker slept too is
+treated as lost (its lease passed) and retried by the step's recovery policy.
+Erlang's own system time is not used for this: it follows the monotonic clock,
+which stops during a suspend, and catches up only about a minute after the
+resume, so work scheduled in that minute would otherwise lose the whole sleep
+from its deadline.
+
 ## Database contention
 
 On pool exhaustion, inspect checkout latency, active borrowers and long statements;

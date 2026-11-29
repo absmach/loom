@@ -183,7 +183,7 @@ defmodule DashboardHost.Operation do
       "subject_label" => "Draft text SHA-256",
       "subject_digest" => :crypto.hash(:sha256, draft) |> Base.encode16(case: :lower),
       "source_attempt_id" => envelope.attempt_id,
-      "recorded_at_unix_ms" => System.system_time(:millisecond),
+      "recorded_at_unix_ms" => System.os_time(:millisecond),
       "environment" => [
         %{
           "kind" => "runtime",

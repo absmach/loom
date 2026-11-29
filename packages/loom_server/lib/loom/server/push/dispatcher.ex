@@ -101,7 +101,7 @@ defmodule Loom.Server.Push.Dispatcher do
             {:noreply, %{s | inflight: Map.delete(s.inflight, id)}}
 
           _ ->
-            if System.system_time(:millisecond) > attempt.token_expires do
+            if System.os_time(:millisecond) > attempt.token_expires do
               reason = "no_completion_after_accepted"
 
               {:noreply,
@@ -208,7 +208,7 @@ defmodule Loom.Server.Push.Dispatcher do
   end
 
   defp invoke(s, id, attempt) do
-    now = System.system_time(:millisecond)
+    now = System.os_time(:millisecond)
     deadline = min(attempt.envelope["deadline_unix_ms"], now + s.endpoint.timeout_ms)
     token_expires = deadline + 30_000
     token = Push.mint(s.endpoint, attempt.identity, token_expires)
@@ -292,7 +292,7 @@ defmodule Loom.Server.Push.Dispatcher do
   defp retry(s, id, attempt, reason, delay \\ nil) do
     delay = delay || min(500 * Integer.pow(2, min(attempt.tries - 1, 6)), 30_000)
 
-    if System.system_time(:millisecond) + delay < attempt.envelope["deadline_unix_ms"] - 1_000 do
+    if System.os_time(:millisecond) + delay < attempt.envelope["deadline_unix_ms"] - 1_000 do
       Logger.debug("push endpoint #{s.endpoint.name} unreachable: #{reason}")
       Process.send_after(self(), {:invoke, id}, delay)
       %{s | inflight: Map.put(s.inflight, id, %{attempt | ref: nil})}

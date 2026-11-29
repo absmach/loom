@@ -74,7 +74,7 @@ defmodule Loom.Code.CLIAgent do
   # Publish only explicitly recognized public lifecycle labels. Never forward raw
   # provider JSON/text: it may contain private reasoning, prompts or tool secrets.
   defp activity(line, options) do
-    observed_at = System.system_time(:millisecond)
+    observed_at = System.os_time(:millisecond)
     document = json(line)
     measure(document, line, options)
     spans(document, line, observed_at, options)
