@@ -82,7 +82,7 @@ workers at a chosen point of a real run.
 
 ## Testing workers with the test kit
 
-The Python and JavaScript SDKs ship a test kit that runs a workflow against a
+The Python, JavaScript and Go SDKs ship a test kit that runs a workflow against a
 [dev server](getting-started.md#local-development-server) with the handlers under
 test, in the test's own process. It is the real engine (journaling, replay,
 retries, pauses, faults), with the clock skipped while the run waits on time
@@ -103,6 +103,19 @@ import { TestEnv } from "loom-sdk/testing";
 const run = await new TestEnv().run("research", "1", { topic: "loom" },
   { "agent.research": { 1: research } }, { mocks: { search: { hits: 3 } } });
 ```
+
+```go
+import "github.com/absmach/loom/packages/loom_go/testkit"
+
+run, err := testkit.New("").Run(ctx, "research", "1", map[string]any{"topic": "loom"},
+	map[loom.Operation]loom.Handler{{Name: "agent.research", Version: "1"}: research},
+	testkit.Mocks{"search": map[string]any{"hits": 3}, "send": errors.New("down")})
+// run.Status() == "completed", run.Ran["search"] == 0
+```
+
+In Go, mocks are values, `func() (any, error)` or errors, and `Signal`, `Answer`,
+`Resume`, `Journal` and the application `Client` work as in the other SDKs; a
+mocked value is converted to the call's result type through JSON.
 
 - `run` submits the run, works every attempt with the given handlers and skips
   time over sleeps, backoffs and refills. It returns when the run finishes, or with

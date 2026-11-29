@@ -177,9 +177,10 @@ mix loom.serve --workflows ../../my-app/workflows --skip-time
   [Testing failure handling](testing-failures.md).
 - State is in memory and lost when the server stops; it listens on loopback only.
   Inside an Elixir test, `Loom.Clock` gives the same control.
-- **Test kits:** `loom_worker.testing` (Python) and `loom-sdk/testing` (JavaScript)
-  run a workflow against the dev server with the handlers under test, in the test
-  process, with mocked calls and time skipped; see [testing workers](testing-failures.md#testing-workers-with-the-test-kit).
+- **Test kits:** `loom_worker.testing` (Python), `loom-sdk/testing` (JavaScript) and
+  `loom_go/testkit` (Go) run a workflow against the dev server with the handlers
+  under test, in the test process, with mocked calls and time skipped; see
+  [testing workers](testing-failures.md#testing-workers-with-the-test-kit).
 
 ## Authoring development workflows
 

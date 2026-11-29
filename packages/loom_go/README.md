@@ -134,6 +134,18 @@ the runs they read.
 
 ## Test
 
+Package `testkit` runs a workflow against a local [dev
+server](../../docs/getting-started.md#local-development-server) with your handlers,
+in the test process: time is skipped while the run waits on time alone, calls can
+be mocked by key, and the run comes back when it finishes or waits for someone
+([test kit](../../docs/testing-failures.md#testing-workers-with-the-test-kit)):
+
+```go
+run, err := testkit.New("").Run(ctx, "research", "1", input,
+	map[loom.Operation]loom.Handler{{Name: "agent.research", Version: "1"}: research},
+	testkit.Mocks{"search": map[string]any{"hits": 3}})
+```
+
 ```sh
 go test ./...                         # unit tests against a fake server
 python3 scripts/check_python_worker.py   # also runs them against a real Loom host

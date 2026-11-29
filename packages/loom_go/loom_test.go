@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -315,6 +316,28 @@ func TestStepRetriesByItsOwnPolicyUntilLoomSaysNo(t *testing.T) {
 	if _, err := Step(c, "slow", ReadOnly, func(StepInfo) (int, error) { return 0, errors.New("x") },
 		StepOptions{Retry: &RetryPolicy{MaxAttempts: 2}}); !IsYield(err) || c.Yielded() != "slow" {
 		t.Fatalf("slow %v", err)
+	}
+}
+
+func TestInterceptCallsAnswersInPlaceOfTheCall(t *testing.T) {
+	f, client := setup(t)
+	c := attempt(t, client, "a1")
+	var keys []string
+	c.InterceptCalls(func(key string, call func() (any, error)) (any, error) {
+		keys = append(keys, key)
+		if key == "real" {
+			return call()
+		}
+		return map[string]any{"N": 7}, nil
+	})
+	type out struct{ N int }
+	mocked, err := Step(c, "mocked", ReadOnly, func(StepInfo) (out, error) { t.Fatal("ran"); return out{}, nil })
+	if err != nil || mocked.N != 7 || fmt.Sprint(f.entries["mocked"]["result"]) != "map[N:7]" {
+		t.Fatalf("mocked %v %v %v", mocked, err, f.entries["mocked"])
+	}
+	real, err := Step(c, "real", ReadOnly, func(StepInfo) (int, error) { return 3, nil })
+	if err != nil || real != 3 || fmt.Sprint(keys) != "[mocked real]" {
+		t.Fatalf("real %v %v %v", real, err, keys)
 	}
 }
 

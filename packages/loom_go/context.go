@@ -106,6 +106,30 @@ type Context struct {
 	// lost: Loom said this attempt is no longer this worker's (its lease expired,
 	// or it was replaced), so the worker abandons it without reporting.
 	lost atomic.Bool
+	// intercept, when set (InterceptCalls), runs every Step call of the attempt.
+	intercept func(key string, call func() (any, error)) (any, error)
+}
+
+// InterceptCalls routes every Step call of this attempt that is about to run
+// through f, which may run it (call) or answer in its place. The answer is
+// journaled like the call's own. For test kits: set it from Hooks.Middleware.
+func (c *Context) InterceptCalls(f func(key string, call func() (any, error)) (any, error)) {
+	c.intercept = f
+}
+
+func callStep[T any](c *Context, key string, fn func(StepInfo) (T, error), info StepInfo) (T, error) {
+	if c.intercept == nil {
+		return fn(info)
+	}
+	var zero T
+	out, err := c.intercept(key, func() (any, error) { return fn(info) })
+	if err != nil {
+		return zero, err
+	}
+	if v, ok := out.(T); ok {
+		return v, nil
+	}
+	return roundTrip[T](out)
 }
 
 // Lost reports whether Loom said this attempt is no longer this worker's.
@@ -558,7 +582,7 @@ func tryStep[T any](c *Context, key string, fields map[string]any, fn func(StepI
 			return zero, false, &UnresolvedEffect{Key: key}
 		}
 	}
-	value, err := fn(StepInfo{IdempotencyKey: r.IdempotencyKey})
+	value, err := callStep(c, key, fn, StepInfo{IdempotencyKey: r.IdempotencyKey})
 	var failure *StepFailure
 	if errors.As(err, &failure) {
 		if err := c.commit(key, "failed", failure.Result); err != nil {
