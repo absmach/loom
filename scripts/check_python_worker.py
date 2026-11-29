@@ -16,6 +16,7 @@ import socket
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -28,12 +29,16 @@ KIT = ROOT / "scripts" / "fixtures" / "test_kit"
 
 
 def main() -> int:
-    # Free ports for the JavaScript and Python push endpoints, which the host invokes.
-    ports = []
-    for _ in range(3):
-        with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 0))
-            ports.append(probe.getsockname()[1])
+    # Free ports for the JavaScript and Python push endpoints, which the host
+    # invokes, and the dev server: held open together, so they are distinct.
+    probes = [socket.socket() for _ in range(3)]
+    for probe in probes:
+        probe.bind(("127.0.0.1", 0))
+    ports = [probe.getsockname()[1] for probe in probes]
+    for probe in probes:
+        probe.close()
+    # Both servers' output, kept for diagnosing failures.
+    logs = tempfile.mkdtemp(prefix="loom-sdk-check-")
     push = {"LOOM_PUSH_PORT": str(ports[0]), "LOOM_PUSH_PY_PORT": str(ports[1]),
             "LOOM_PUSH_SECRET": secrets.token_hex(24)}
     env = {**os.environ, "MIX_ENV": "test", **push}
@@ -57,7 +62,7 @@ def main() -> int:
             sys.stderr.write("Loom host did not start:\n" + "".join(lines[-40:]))
             return 2
         # Keep draining host output so it never blocks on a full pipe.
-        threading.Thread(target=lambda: [None for _ in host.stdout], daemon=True).start()
+        threading.Thread(target=keep, args=(host.stdout, os.path.join(logs, "host.log"), lines), daemon=True).start()
         dev_lines = []
         while time.time() < deadline:
             line = dev.stdout.readline()
@@ -67,7 +72,7 @@ def main() -> int:
         if dev.poll() is not None:
             sys.stderr.write("Loom dev server did not start:\n" + "".join(dev_lines[-40:]))
             return 2
-        threading.Thread(target=lambda: [None for _ in dev.stdout], daemon=True).start()
+        threading.Thread(target=keep, args=(dev.stdout, os.path.join(logs, "dev.log"), dev_lines), daemon=True).start()
         test_env = {**os.environ, "LOOM_URL": f"http://127.0.0.1:{port}", **push,
                     "LOOM_DEV_URL": f"http://127.0.0.1:{ports[2]}"}
         # LOOM_OPENAI_AGENTS_DIR: a `pip install --target` directory with openai-agents,
@@ -92,6 +97,10 @@ def main() -> int:
             status = status or golang.returncode
         else:
             print("go not found: skipping the Go SDK tests")
+        if status:
+            sys.stderr.write(f"\nServer logs: {logs}\n--- host.log (last 60 lines) ---\n")
+            with open(os.path.join(logs, "host.log")) as log:
+                sys.stderr.write("".join(log.readlines()[-60:]))
         return status
     finally:
         for process in (host, dev):
@@ -100,6 +109,15 @@ def main() -> int:
                 process.wait(timeout=20)
             except subprocess.TimeoutExpired:
                 process.kill()
+
+
+def keep(stream, path, earlier):
+    """Write a server's output to path, with a timestamp per line, until it ends."""
+    with open(path, "w") as log:
+        log.writelines(earlier)
+        for line in stream:
+            log.write(time.strftime("%H:%M:%S ") + line)
+            log.flush()
 
 
 if __name__ == "__main__":

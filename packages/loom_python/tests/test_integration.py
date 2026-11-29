@@ -43,7 +43,7 @@ class IntegrationTest(unittest.TestCase):
             if run["status"] == status:
                 return run
             time.sleep(0.1)
-        self.fail(f"run stayed {run['status']}, expected {status}")
+        self.fail(f"run stayed {run['status']}, expected {status}: {attempts(run)}")
 
     def calls(self):
         with open(self.log) as log:
@@ -304,6 +304,12 @@ class IntegrationTest(unittest.TestCase):
 
 
 
+def attempts(run):
+    """Each step's attempts in short: number, status, output and retry, for failure messages."""
+    return [(step["id"], step["status"], [(a.get("number"), a.get("status"), a.get("output"), a.get("retry"))
+                                          for a in step.get("attempts", [])]) for step in run.get("steps", [])]
+
+
 PUSH_PORT = os.environ.get("LOOM_PUSH_PY_PORT")
 
 
@@ -360,7 +366,7 @@ class PushIntegrationTest(unittest.TestCase):
             if run["status"] == "completed":
                 return run_id, run
             time.sleep(0.1)
-        self.fail(f"push run stayed {run['status']}")
+        self.fail(f"push run stayed {run['status']}: {attempts(run)}")
 
     def test_loom_invokes_the_function(self):
         run_id, run = self.push_run("ok")
