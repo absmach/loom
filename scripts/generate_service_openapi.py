@@ -437,6 +437,8 @@ def generate():
                   "signal_name": ID, "timeout_ms": integer(0, 604800000), "child": ID, "detached": BOOL, "output_schema": JSON_VALUE, "keys": array(ID, 1, 64),
                   # ask: a question for a person, answered with POST /v1/runs/{run}/answers.
                   "question": JSON_VALUE, "answer_schema": JSON_VALUE,
+                  # wait: a signal whose value does not satisfy it is refused.
+                  "signal_schema": JSON_VALUE,
                   "event_type": string(200, 1), "filter": {"type": "array", "maxItems": 8},
                   # rate_limit: units from a shared limiter; rate_limit_settle: correct by actual units.
                   "limiter": string(128, 1), "limit_key": ID, "units": integer(0, 1000000000),
@@ -453,7 +455,7 @@ def generate():
                                 "backoff_factor": integer(1, 10), "max_delay_ms": integer(0, 86400000)},
                                ["initial_delay_ms", "backoff_factor", "max_delay_ms"])},
                  ["kind", "effect", "input", "duration_ms", "until_unix_ms", "signal_name", "timeout_ms", "child", "detached", "output_schema",
-                  "question", "answer_schema", "keys", "event_type", "filter", "limiter", "limit_key", "units", "wait_ms", "acquired_key", "cache",
+                  "question", "answer_schema", "signal_schema", "keys", "event_type", "filter", "limiter", "limit_key", "units", "wait_ms", "acquired_key", "cache",
                   "circuit_breaker", "compensate", "retry"]), role="worker")
     paths["/v1/worker/journal_begin"]["post"]["x-client-module"] = "Loom.Client.Worker"
     add("worker_journal_commit", "post", "/v1/worker/journal_commit",

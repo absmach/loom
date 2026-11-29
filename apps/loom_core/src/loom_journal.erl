@@ -229,6 +229,13 @@ normalize(#{kind := sleep, until_unix_ms := U}) when is_integer(U), U >= 0, U =<
     {ok, sleep, read_only, #{<<"until_unix_ms">> => U}, #{duration_ms => D}};
 normalize(#{kind := sleep, duration_ms := D}) when is_integer(D), D >= 1, D =< ?MAX_PAUSE_MS ->
     {ok, sleep, read_only, #{<<"duration_ms">> => D}, #{duration_ms => D}};
+normalize(#{kind := wait, signal_name := _, timeout_ms := _, signal_schema := Schema} = R) when Schema =/= null ->
+    case {loom_input_schema:valid(Schema), normalize(maps:remove(signal_schema, R))} of
+        {ok, {ok, wait, Effect, Input, Pause}} ->
+            {ok, wait, Effect, Input#{<<"signal_schema">> => Schema}, Pause#{ask => #{signal_schema => Schema}}};
+        {ok, Other} -> Other;
+        _ -> {error, invalid_signal_schema}
+    end;
 normalize(#{kind := wait, signal_name := S, timeout_ms := T})
         when is_binary(S), is_integer(T), T >= 1, T =< ?MAX_PAUSE_MS ->
     case valid_key(S) of

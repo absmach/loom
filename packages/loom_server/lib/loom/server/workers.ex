@@ -56,6 +56,7 @@ defmodule Loom.Server.Workers do
     "output_schema" => :output_schema,
     "question" => :question,
     "answer_schema" => :answer_schema,
+    "signal_schema" => :signal_schema,
     "channel" => :channel,
     "data" => :data,
     "keys" => :keys,
@@ -177,7 +178,7 @@ defmodule Loom.Server.Workers do
     if Enum.all?(Map.keys(body), &Map.has_key?(@fields, &1)), do: decode(body), else: :error
   end
 
-  @json_fields [:input, :result, :data, :push, :filter, :updates, :question, :answer_schema]
+  @json_fields [:input, :result, :data, :push, :filter, :updates, :question, :answer_schema, :signal_schema]
 
   defp decode(body) do
     native = Map.new(body, fn {k, v} -> {Map.fetch!(@fields, k), v} end)

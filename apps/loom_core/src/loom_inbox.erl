@@ -32,10 +32,13 @@ send_call(Instance, Context, Command) ->
             Options = loom_instance:options(Instance),
             #{workflow_id := W, message_id := MsgId, value := Value} = Command,
             case loom_workflow:lookup(Options, Context, W) of
-                {ok, _} ->
-                    case loom_authorization:check(Options, signal, Context, #{workflow_id => W}) of
-                        ok -> append(Instance, Options, W, MsgId, Value);
-                        Error -> Error
+                {ok, P} ->
+                    Schema = maps:get(message_schema, maps:get(definition, loom_workflow:metadata(P)), null),
+                    case {loom_authorization:check(Options, signal, Context, #{workflow_id => W}),
+                          Schema =:= null orelse loom_input_schema:check(Schema, Value) =:= ok} of
+                        {ok, true} -> append(Instance, Options, W, MsgId, Value);
+                        {ok, false} -> loom_workflow:error_result(message_schema_mismatch);
+                        {Error, _} -> Error
                     end;
                 Error -> Error
             end;

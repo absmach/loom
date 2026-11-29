@@ -61,7 +61,7 @@ worker.run(stop_event)  # idle discovery waits for new work (wait_ms, default 50
 | `ctx.rate_limit(key, limiter, units=1, limit_key=None, wait_ms=10000)` | Takes units from a [shared rate limiter](../../docs/execution-primitives.md#shared-rate-limits) before a call; waits in the worker up to `wait_ms`, then pauses the step until they refill. Returns `{"units", "remaining"}`; replays reuse the grant. |
 | `ctx.settle_rate_limit(acquired_key, used_units)` | Refunds or charges the difference between acquired and used units, once. |
 | `ctx.log(level, message, **fields)` | Appends a structured log line to the run's output stream (channel `log`). |
-| `ctx.wait(key, signal_name, timeout_ms)` | Pauses until a signal for this step arrives; returns `(True, value)` or `(False, None)`. |
+| `ctx.wait(key, signal_name, timeout_ms, schema=None)` | Pauses until a signal for this step arrives; returns `(True, value)` or `(False, None)`. With `schema`, Loom refuses signals that do not satisfy it ([schemas](../../docs/execution-primitives.md#signal-and-message-schemas)). |
 | `ctx.continue_as_new(input)` | Starts a run of the same definition with `input` (fresh deadline and journal) and ends the handler; the step completes with `{"continued_as": id}`. For sessions that would outgrow one run. |
 | `ctx.set_metadata(key, value)`, `ctx.update_metadata(updates)` | Update the run's metadata (progress, phase) that clients read with the run; last write wins, not journaled. |
 | `ctx.on_query(name, fn)` | Answers `client.query(run_id, name, args)` with `fn(args)` while this attempt runs (on the worker's query thread); nothing is recorded. See [queries](../../docs/execution-primitives.md#queries). |

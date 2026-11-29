@@ -52,6 +52,10 @@ defmodule Loom.Workflow do
   Options: `on_timeout: :fail` (default) fails the step when the timeout passes;
   `on_timeout: :continue` completes it with output `%{"timed_out" => true}` so later
   steps can branch with `run_if`. `run_if` is accepted as for `operation/5`.
+  `signal_schema:` (the `input_schema` subset, string keys) refuses a signal whose
+  value does not satisfy it with `:signal_schema_mismatch`, so a malformed signal
+  never wakes the step. A definition's `message_schema:` (an option of `new/2`) does
+  the same for messages sent to the run's inbox (`:message_schema_mismatch`).
   """
   def wait(workflow, id, signal_name, timeout_ms, dependencies \\ [], options \\ []) do
     step =

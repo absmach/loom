@@ -264,7 +264,7 @@ export class Context {
   updateMetadata(updates: MetadataUpdate[]): Promise<Record<string, Json>>;
   setMetadata(key: string, value: Json): Promise<Record<string, Json>>;
   receive(key: string, options: { timeoutMs: number }): Promise<{ message_id: string; sequence: number; value: Json; sent_at_unix_ms: number } | null>;
-  wait(key: string, signalName: string, timeoutMs: number): Promise<{ signalled: boolean; value: Json }>;
+  wait(key: string, signalName: string, timeoutMs: number, options?: { schema?: Json }): Promise<{ signalled: boolean; value: Json }>;
   respond(key: string, value: Json): Promise<void>;
   createWaitpoint(key: string, signalName: string): Promise<{ token: string; url: string }>;
   /** Start a run of the same definition with `input` and end this handler. Never returns. */

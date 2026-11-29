@@ -60,9 +60,11 @@ step_descriptor(map) -> object(#{id => id, kind => {enum, [map]},
     max_items => {integer, 1, 64},
     on_item_failure => {optional, {enum, [fail, continue]}},
     run_if => {optional, run_if()}});
+%% `signal_schema` (the input_schema subset): a signal whose value does not
+%% satisfy it is refused (signal_schema_mismatch) instead of waking the step.
 step_descriptor(wait) -> object(#{id => id, kind => {enum, [wait]},
     dependencies => {list, id, 0, 256}, signal_name => id,
-    timeout_ms => {integer, 1, 604800000},
+    timeout_ms => {integer, 1, 604800000}, signal_schema => {optional, json},
     on_timeout => {optional, {enum, [fail, continue]}}, run_if => {optional, run_if()}});
 step_descriptor(sleep) -> object(#{id => id, kind => {enum, [sleep]},
     dependencies => {list, id, 0, 256}, duration_ms => {integer, 1, 604800000},
@@ -494,6 +496,8 @@ schema(definition) -> object(#{schema_version => version, name => id,
     %% (tool interfaces publish both); submissions must satisfy input_schema.
     description => {optional, {text, 2048}},
     input_schema => {optional, json},
+    %% Messages sent to a run's inbox must satisfy it (message_schema_mismatch).
+    message_schema => {optional, json},
     admission_policy => {optional, {enum, [fail, suspend]}},
     flow => {optional, flow()},
     sticky => {optional, {enum, [soft, hard]}},
@@ -745,12 +749,25 @@ topology(Definition) ->
             end;
         error -> ok
     end,
-    lists:foreach(fun({N, #{output_schema := Schema}}) ->
-            case loom_input_schema:valid(Schema) of
+    case maps:find(message_schema, Definition) of
+        {ok, MessageSchema} ->
+            case loom_input_schema:valid(MessageSchema) of
                 ok -> ok;
-                {error, OutPath, OutReason} -> invalid([steps, N - 1, output_schema | OutPath], OutReason)
+                {error, MessagePath, MessageReason} -> invalid([message_schema | MessagePath], MessageReason)
             end;
-        (_) -> ok
+        error -> ok
+    end,
+    lists:foreach(fun({N, Step}) ->
+            lists:foreach(fun(Field) ->
+                case maps:find(Field, Step) of
+                    {ok, StepSchema} ->
+                        case loom_input_schema:valid(StepSchema) of
+                            ok -> ok;
+                            {error, OutPath, OutReason} -> invalid([steps, N - 1, Field | OutPath], OutReason)
+                        end;
+                    error -> ok
+                end
+            end, [output_schema, signal_schema])
     end, lists:enumerate(maps:get(steps, Definition, []))),
     flow_policy(maps:get(flow, Definition, none)),
     lists:foreach(fun({N, C}) -> conditions_valid(maps:get(filter, C, []), [cancel_on, N - 1, filter]) end,

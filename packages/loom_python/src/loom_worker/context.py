@@ -444,10 +444,17 @@ class Context:
         reply = self._pause({"key": key, "kind": "receive", "timeout_ms": timeout_ms})
         return reply.get("result")
 
-    def wait(self, key: str, signal_name: str, timeout_ms: int) -> Tuple[bool, Any]:
-        """Wait for a named signal. Returns ``(True, value)`` or ``(False, None)`` on timeout."""
-        reply = self._pause({"key": key, "kind": "wait", "signal_name": signal_name,
-                             "timeout_ms": timeout_ms})
+    def wait(self, key: str, signal_name: str, timeout_ms: int,
+             schema: Optional[Dict[str, Any]] = None) -> Tuple[bool, Any]:
+        """Wait for a named signal. Returns ``(True, value)`` or ``(False, None)`` on timeout.
+
+        With ``schema`` (the input_schema subset of JSON Schema), Loom refuses a
+        signal whose value does not satisfy it (``signal_schema_mismatch``) and the
+        step keeps waiting, so the code only ever sees a well-formed value."""
+        fields = {"key": key, "kind": "wait", "signal_name": signal_name, "timeout_ms": timeout_ms}
+        if schema is not None:
+            fields["signal_schema"] = schema
+        reply = self._pause(fields)
         if reply.get("wait_outcome") == "timed_out":
             return False, None
         return True, reply.get("result")

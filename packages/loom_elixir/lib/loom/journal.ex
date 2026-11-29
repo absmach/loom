@@ -229,17 +229,29 @@ defmodule Loom.Journal do
   Returns `{:ok, value}` with the signal's value or `:timeout`. As with `sleep/3`,
   the first call ends the attempt and the step resumes on a new attempt. Deliver the
   signal with `Loom.signal/3` using this step's ID and `signal_name`.
+
+  `schema:` (the `input_schema` subset, string keys) is checked when the signal is
+  delivered: a value that does not satisfy it is refused with
+  `:signal_schema_mismatch` and the step keeps waiting.
   """
-  def wait(options, key, signal_name, timeout_ms) do
+  def wait(options, key, signal_name, timeout_ms, wait_options \\ []) do
+    request = %{
+      action: :begin_entry,
+      key: key,
+      kind: :wait,
+      signal_name: signal_name,
+      timeout_ms: timeout_ms
+    }
+
+    request =
+      case Keyword.get(wait_options, :schema) do
+        nil -> request
+        schema -> Map.put(request, :signal_schema, schema)
+      end
+
     pause(
       options,
-      %{
-        action: :begin_entry,
-        key: key,
-        kind: :wait,
-        signal_name: signal_name,
-        timeout_ms: timeout_ms
-      },
+      request,
       fn
         %{wait_outcome: :timed_out} -> :timeout
         %{result: value} -> {:ok, value}

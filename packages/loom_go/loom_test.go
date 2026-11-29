@@ -262,6 +262,20 @@ func TestARefusedOutputIsAStepError(t *testing.T) {
 	}
 }
 
+func TestWaitSendsItsSignalSchemaWhenGivenOne(t *testing.T) {
+	f, client := setup(t)
+	f.pauses["approval"] = map[string]any{"state": "completed", "result": map[string]any{"ok": true}}
+	f.pauses["plain"] = map[string]any{"state": "completed", "result": 1}
+	c := attempt(t, client, "a1")
+	if _, ok, err := c.Wait("approval", "approved", time.Second, WaitOptions{Schema: map[string]any{"type": "object"}}); err != nil || !ok ||
+		f.bodies["journal_begin"]["signal_schema"] == nil {
+		t.Fatalf("wait %v %v %v", ok, err, f.bodies["journal_begin"])
+	}
+	if _, _, err := c.Wait("plain", "go", time.Second); err != nil || f.bodies["journal_begin"]["signal_schema"] != nil {
+		t.Fatalf("plain %v %v", err, f.bodies["journal_begin"])
+	}
+}
+
 func TestAskSendsTheQuestionAndReturnsTheAnswer(t *testing.T) {
 	f, client := setup(t)
 	f.pauses["refund"] = map[string]any{"state": "completed", "result": map[string]any{"ok": true}, "wait_outcome": "signalled"}

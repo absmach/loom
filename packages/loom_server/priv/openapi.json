@@ -688,6 +688,9 @@
                         ],
                         "type": "object"
                       },
+                      "message_schema": {
+                        "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+                      },
                       "name": {
                         "maxLength": 256,
                         "minLength": 1,
@@ -843,6 +846,9 @@
                                   "minLength": 1,
                                   "type": "string",
                                   "x-max-utf8-bytes": 256
+                                },
+                                "output_schema": {
+                                  "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
                                 },
                                 "placement": {
                                   "additionalProperties": false,
@@ -1526,6 +1532,9 @@
                                   "minLength": 1,
                                   "type": "string",
                                   "x-max-utf8-bytes": 256
+                                },
+                                "signal_schema": {
+                                  "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
                                 },
                                 "timeout_ms": {
                                   "maximum": 604800000,
@@ -25281,6 +25290,9 @@
                   "answer_schema": {
                     "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
                   },
+                  "signal_schema": {
+                    "description": "Native bounded JSON; null is preserved. Input depth at most 24 before native validation."
+                  },
                   "event_type": {
                     "type": "string",
                     "minLength": 1,
@@ -27378,6 +27390,9 @@
             ],
             "type": "object"
           },
+          "message_schema": {
+            "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
+          },
           "name": {
             "maxLength": 256,
             "minLength": 1,
@@ -27533,6 +27548,9 @@
                       "minLength": 1,
                       "type": "string",
                       "x-max-utf8-bytes": 256
+                    },
+                    "output_schema": {
+                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
                     },
                     "placement": {
                       "additionalProperties": false,
@@ -28216,6 +28234,9 @@
                       "minLength": 1,
                       "type": "string",
                       "x-max-utf8-bytes": 256
+                    },
+                    "signal_schema": {
+                      "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
                     },
                     "timeout_ms": {
                       "maximum": 604800000,

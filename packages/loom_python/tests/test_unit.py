@@ -39,6 +39,15 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(raised.exception.result["reason"], "output_schema_mismatch")
         self.assertEqual(client.calls[0][1]["output_schema"], schema)
 
+    def test_wait_sends_its_signal_schema_when_given_one(self):
+        client = FakeClient([{"state": "completed", "result": {"ok": True}}, {"state": "completed", "result": 1}])
+        ctx = Context(client, IDENTITY, {})
+        self.assertEqual(ctx.wait("approval", "approved", 1000, schema={"type": "object"}), (True, {"ok": True}))
+        self.assertEqual(client.calls[0][1], {**IDENTITY, "key": "approval", "kind": "wait", "signal_name": "approved",
+                                              "timeout_ms": 1000, "signal_schema": {"type": "object"}})
+        ctx.wait("plain", "go", 1000)
+        self.assertNotIn("signal_schema", client.calls[1][1])
+
     def test_ask_sends_the_question_and_returns_the_answer_or_a_timeout(self):
         client = FakeClient([{"state": "completed", "result": {"ok": True}, "wait_outcome": "signalled"},
                              {"state": "completed", "result": None, "wait_outcome": "timed_out"}])

@@ -472,9 +472,15 @@ export class Context {
     return reply.result ?? null;
   }
 
-  /** Wait for a named signal. Resolves with { signalled: true, value } or { signalled: false, value: null }. */
-  async wait(key, signalName, timeoutMs) {
-    const reply = await this.#pause({ key, kind: "wait", signal_name: signalName, timeout_ms: timeoutMs });
+  /**
+   * Wait for a named signal. Resolves with { signalled: true, value } or { signalled: false, value: null }.
+   * With `schema` (the input_schema subset of JSON Schema), Loom refuses a signal whose
+   * value does not satisfy it (signal_schema_mismatch) and the step keeps waiting.
+   */
+  async wait(key, signalName, timeoutMs, { schema } = {}) {
+    const fields = { key, kind: "wait", signal_name: signalName, timeout_ms: timeoutMs };
+    if (schema !== undefined) fields.signal_schema = schema;
+    const reply = await this.#pause(fields);
     if (reply.wait_outcome === "timed_out") return { signalled: false, value: null };
     return { signalled: true, value: reply.result ?? null };
   }

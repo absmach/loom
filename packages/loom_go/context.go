@@ -729,9 +729,20 @@ func (c *Context) SleepUntil(key string, t time.Time) error {
 	return err
 }
 
+// WaitOptions tune Wait. Schema (the input_schema subset of JSON Schema) makes
+// Loom refuse a signal whose value does not satisfy it (signal_schema_mismatch):
+// the step keeps waiting and the code only sees a well-formed value.
+type WaitOptions struct {
+	Schema any
+}
+
 // Wait waits up to timeout for the named signal: (value, true) or (nil, false) on timeout.
-func (c *Context) Wait(key, signal string, timeout time.Duration) (json.RawMessage, bool, error) {
-	r, err := c.pause(map[string]any{"key": key, "kind": "wait", "signal_name": signal, "timeout_ms": timeout.Milliseconds()})
+func (c *Context) Wait(key, signal string, timeout time.Duration, opts ...WaitOptions) (json.RawMessage, bool, error) {
+	fields := map[string]any{"key": key, "kind": "wait", "signal_name": signal, "timeout_ms": timeout.Milliseconds()}
+	if len(opts) > 0 && opts[0].Schema != nil {
+		fields["signal_schema"] = opts[0].Schema
+	}
+	r, err := c.pause(fields)
 	if err != nil {
 		return nil, false, err
 	}

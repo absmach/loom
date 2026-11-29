@@ -831,7 +831,7 @@ specifies command fields, authority, replay, bounds and recovery semantics.
 
 | Route | Contract | Native authority |
 | --- | --- | --- |
-| POST `/v1/runs/{id}/signals` | Revision-bound named signal | `signal` |
+| POST `/v1/runs/{id}/signals` | Revision-bound named signal; a value its wait's schema does not accept is refused (`signal_schema_mismatch`, [schemas](../../docs/execution-primitives.md#signal-and-message-schemas)) | `signal` |
 | POST `/v1/worker/presence` | Session, sequence, operations and occupancy | `worker_presence` |
 | POST `/v1/worker/journal_begin` | Claimed identity, `key`, and either `effect` with optional JSON `input` (a call) or `kind` `sleep` with `duration_ms` / `wait` with `signal_name` and `timeout_ms` /
 `spawn` with `child` (a name declared in the step's `spawn`) and optional `input` /

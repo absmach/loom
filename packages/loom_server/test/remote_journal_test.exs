@@ -639,6 +639,60 @@ defmodule Loom.Server.RemoteJournalTest do
              Loom.Client.resolve_step(c.app, c.id, %{body | "outcome" => "maybe"})
   end
 
+  test "a remote worker's wait refuses signals its schema does not accept", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+    schema = %{"type" => "object", "required" => ["approved"]}
+
+    wait =
+      Map.merge(first, %{
+        "key" => "approval",
+        "kind" => "wait",
+        "signal_name" => "approved",
+        "timeout_ms" => 600_000,
+        "signal_schema" => schema
+      })
+
+    assert {:ok, %{"state" => "yield"}} = W.journal_begin(c.worker, wait)
+    assert {:ok, _} = W.complete(c.worker, yielded(first, "approval"))
+
+    {:ok, run} =
+      eventually(fn ->
+        case Loom.Client.get(c.app, c.id) do
+          {:ok, %{"steps" => [%{"status" => "waiting_signal"}]}} = ok -> ok
+          _ -> false
+        end
+      end)
+
+    signal = %{
+      "command_id" => "bad",
+      "expected_revision" => run["revision"],
+      "step_id" => "draft",
+      "signal_name" => "approved",
+      "value" => %{"other" => 1}
+    }
+
+    assert {:error, %{status: 422, response: %{"error" => %{"code" => "signal_schema_mismatch"}}}} =
+             Loom.Client.signal(c.app, c.id, signal)
+
+    assert {:ok, _} =
+             Loom.Client.signal(c.app, c.id, %{
+               signal
+               | "command_id" => "good",
+                 "value" => %{"approved" => true}
+             })
+
+    second = claim(c, 2)
+    assert {:ok, _} = W.start(c.worker, second)
+    resumed = %{wait | "attempt_id" => second["attempt_id"], "claim_id" => second["claim_id"]}
+
+    assert {:ok, %{"state" => "completed", "result" => %{"approved" => true}}} =
+             W.journal_begin(c.worker, resumed)
+
+    bad = %{resumed | "key" => "bad", "signal_schema" => %{"type" => 7}}
+    assert {:error, %{status: 422}} = W.journal_begin(c.worker, bad)
+  end
+
   test "a recorded remote step is replay-checked over HTTP", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)

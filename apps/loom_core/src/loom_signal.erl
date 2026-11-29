@@ -80,11 +80,17 @@ operation_action(_, W, #{step_id := Id, signal_name := Name, value := Value}, Op
     Limit = maps:get(max_output_bytes, maps:get(limits, maps:get(definition, W))),
     case loom_store:get(loom_services:store(Options), tasks, TaskId) of
         {ok, T = #task{status = waiting_signal}} ->
+            Store = loom_services:store(Options),
+            Schema = case loom_journal:waiting_entry(Store, T) of
+                #journal_entry{data = #{signal_schema := S}} -> S;
+                _ -> null
+            end,
             case {yield_signal(T) =:= Name, loom_clock:now_ms() < yield_deadline(T),
-                    iolist_size(json:encode(Value)) =< Limit} of
-                {true, true, true} -> {ok, {signal, TaskId, Value}};
-                {_, _, false} -> loom_workflow:error_result(output_limit_exceeded);
-                {true, false, _} -> loom_workflow:error_result(wait_expired);
+                    iolist_size(json:encode(Value)) =< Limit, matches(Schema, Value)} of
+                {true, true, true, true} -> {ok, {signal, TaskId, Value}};
+                {_, _, false, _} -> loom_workflow:error_result(output_limit_exceeded);
+                {true, false, _, _} -> loom_workflow:error_result(wait_expired);
+                {true, true, true, false} -> loom_workflow:error_result(signal_schema_mismatch);
                 _ -> loom_workflow:error_result(signal_not_waiting)
             end;
         _ -> loom_workflow:error_result(signal_not_waiting)
@@ -92,16 +98,23 @@ operation_action(_, W, #{step_id := Id, signal_name := Name, value := Value}, Op
 
 step_action(P, W, Matches, Id, Value) ->
     case Matches of
-        [_] ->
+        [Step] ->
             TaskId = maps:get(Id, maps:get(task_ids, W)),
             Limit = maps:get(max_output_bytes, maps:get(limits, maps:get(definition, W))),
             case {maps:get(TaskId, maps:get(statuses, W)) =:= waiting_signal,
                     loom_clock:now_ms() < deadline(P, TaskId),
-                    iolist_size(json:encode(Value)) =< Limit} of
-                {true, true, true} -> {ok, {signal, TaskId, Value}};
-                {_, _, false} -> loom_workflow:error_result(output_limit_exceeded);
-                {true, false, _} -> loom_workflow:error_result(wait_expired);
+                    iolist_size(json:encode(Value)) =< Limit,
+                    matches(maps:get(signal_schema, Step, null), Value)} of
+                {true, true, true, true} -> {ok, {signal, TaskId, Value}};
+                {_, _, false, _} -> loom_workflow:error_result(output_limit_exceeded);
+                {true, false, _, _} -> loom_workflow:error_result(wait_expired);
+                {true, true, true, false} -> loom_workflow:error_result(signal_schema_mismatch);
                 _ -> loom_workflow:error_result(signal_not_waiting)
             end;
         _ -> loom_workflow:error_result(signal_not_waiting)
     end.
+
+%% A signal's value against the wait's `signal_schema` (null: anything).
+matches(null, _) -> true;
+matches(Schema, Value) -> loom_input_schema:check(Schema, Value) =:= ok.
+

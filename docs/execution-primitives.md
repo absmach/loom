@@ -914,6 +914,26 @@ together. Exact replay returns the original reply; conflicting replay, wrong nam
 late signals and stale revisions are rejected. Signals are single-consumption waits;
 evidence-bound approval decisions still use gates.
 
+### Signal and message schemas
+
+A wait can declare what it accepts, so a malformed signal is refused at the API
+(`signal_schema_mismatch`, 422) and the step keeps waiting, instead of waking code
+that then fails on the value:
+
+- **Wait steps:** `"signal_schema"` on a definition's wait step
+  (`Loom.Workflow.wait(d, "review", "reviewed", timeout, [], signal_schema: schema)`).
+- **Waits in code:** `ctx.wait(key, name, timeout_ms, schema=...)` in Python,
+  `ctx.wait(key, name, timeoutMs, { schema })` in JavaScript, `c.Wait(key, name,
+  timeout, loom.WaitOptions{Schema: ...})` in Go and `Loom.Journal.wait(options, key,
+  name, timeout_ms, schema: ...)` in Elixir record the schema with the wait.
+- **The run's inbox:** a definition's top-level `"message_schema"` checks every
+  message sent to the run (`Loom.send_message/3`, message-with-start, bulk
+  messages): one that does not satisfy it is refused with `message_schema_mismatch`.
+
+Schemas use the `input_schema` subset of JSON Schema and are checked when declared:
+an invalid one fails the definition (`invalid_input` at its path) or the wait in
+code (`invalid_signal_schema`).
+
 ## Wait timeouts, sleeps and conditional steps
 
 By default a wait that passes its timeout fails its step and the run. Declare

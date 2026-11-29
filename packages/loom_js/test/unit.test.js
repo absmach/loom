@@ -344,6 +344,16 @@ test("patched asks for a patch marker and returns its recorded answer", async ()
   assert.deepEqual(client.calls[0][1], { ...IDENTITY, key: "patch:dedupe", kind: "patch" });
 });
 
+test("wait sends its signal schema when given one", async () => {
+  const client = new FakeClient([{ state: "completed", result: { ok: true } }, { state: "completed", result: 1 }]);
+  const ctx = new Context(client, IDENTITY, {});
+  assert.deepEqual(await ctx.wait("approval", "approved", 1000, { schema: { type: "object" } }), { signalled: true, value: { ok: true } });
+  assert.deepEqual(client.calls[0][1], { ...IDENTITY, key: "approval", kind: "wait", signal_name: "approved", timeout_ms: 1000,
+    signal_schema: { type: "object" } });
+  await ctx.wait("plain", "go", 1000);
+  assert.ok(!("signal_schema" in client.calls[1][1]));
+});
+
 test("ask sends the question and schema and returns the answer or a timeout", async () => {
   const client = new FakeClient([{ state: "completed", result: { ok: true }, wait_outcome: "signalled" },
     { state: "completed", result: null, wait_outcome: "timed_out" }]);
