@@ -66,6 +66,7 @@ func research(c *loom.Context) (any, error) {
 | `loom.Map(c, key, effect, items, fn, loom.MapOptions{Concurrency: n})`, `loom.Parallel`, `c.FanOut(key, name, inputs)` | Many journaled calls at once, bounded and replayed per item; one child run per input, joined ([parallel calls](../../docs/execution-primitives.md#parallel-calls-in-code)). |
 | `c.Wait(key, signal, timeout, loom.WaitOptions{Schema: s})` | `(value, true)`, or `(nil, false)` on timeout; with a `Schema`, Loom refuses signals that do not satisfy it ([schemas](../../docs/execution-primitives.md#signal-and-message-schemas)). |
 | `c.Respond(key, value)` | Answers the [request](../../docs/execution-primitives.md#synchronous-requests) that resumed the wait recorded under `key`. |
+| `c.WaitAny(key, timeout, loom.Branch{Name: "reply", Message: true}, loom.Branch{Name: "ok", Signal: "approved"}, ...)` | The first of up to 8 signals, messages or events, or `Name: "timeout"` ([first of several](../../docs/execution-primitives.md#waiting-for-the-first-of-several-things)). |
 | `c.WaitForEvent(key, type, timeout, loom.Equals(path, v)...)` | The next matching published event, or nil on timeout. |
 | `c.Receive(key, timeout)` | The next message sent to the run's inbox, or nil; a zero timeout never waits. |
 | `NewWorkflow(name, version)` | Build the workflow-v1 definition in code and `Save(dir)` it for the host or dev server ([definitions in code](../../docs/authoring.md#definitions-in-code)). |

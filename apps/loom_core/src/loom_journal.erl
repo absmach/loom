@@ -15,7 +15,7 @@
 -module(loom_journal).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([answer_signal/0, replay_spec/1]).
--export([pause_signal/0, recovery/2]).
+-export([pause_signal/0, recovery/2, any_signal/0, any_branch_for/2]).
 -export([begin_record/3, finish_begin/3]).
 -export([callback/2, begin_entry/3, commit/3, recoverable/3, list/3, projection/1, journaled/2,
     waiting_entry/2, resolve_waiting/4, join_results/2, spawned_children/2]).
@@ -285,6 +285,26 @@ normalize(#{kind := ask, question := Q, timeout_ms := T} = R)
 normalize(#{kind := 'receive', timeout_ms := T}) when is_integer(T), T >= 0, T =< ?MAX_PAUSE_MS ->
     {ok, wait, read_only, #{<<"receive">> => true, <<"timeout_ms">> => T},
         #{signal_name => loom_inbox:signal_name(), timeout_ms => T, inbox => true}};
+%% Wait for the first of several things (loom_signal, loom_inbox,
+%% loom_event_wait): named branches, each a signal, the run's next message or an
+%% event, and a timeout. The entry is a wait for the reserved signal `loom:any`
+%% whose branches each accept one delivery name; its result is `{name, value}`,
+%% or `{name: "timeout", value: null}`.
+normalize(#{kind := wait_any, branches := Bs, timeout_ms := T})
+        when is_list(Bs), length(Bs) >= 1, length(Bs) =< 8, is_integer(T), T >= 0, T =< ?MAX_PAUSE_MS ->
+    Converted = [any_branch(B) || B <- Bs],
+    case lists:member(error, Converted) of
+        true -> {error, invalid_wait_branches};
+        false ->
+            Native = [N || {N, _} <- Converted],
+            Names = [N || #{name := N} <- Native], Accepts = [A || #{accept := A} <- Native],
+            case length(lists:usort(Names)) =:= length(Names) andalso length(lists:usort(Accepts)) =:= length(Accepts) of
+                true ->
+                    {ok, wait, read_only, #{<<"any">> => [J || {_, J} <- Converted], <<"timeout_ms">> => T},
+                        #{signal_name => any_signal(), timeout_ms => T, any => Native}};
+                false -> {error, invalid_wait_branches}
+            end
+    end;
 %% Create a waitpoint token that delivers this step's signal `signal_name`.
 %% A code patch marker: whether this step runs the patched code (patched/3).
 normalize(#{kind := patch}) -> {ok, patch, read_only, #{<<"patch">> => true}, #{patch => true}};
@@ -341,6 +361,48 @@ normalize(#{effect := Effect} = R) ->
     end;
 normalize(_) -> error.
 
+%% One branch of a wait_any (atom or binary keys): `name` and exactly one of
+%% `signal` (with an optional `schema`), `message: true` or `event` (with an
+%% optional `filter`). Returns {Native, Json} or error.
+any_branch(B) when is_map(B) ->
+    G = fun(K) -> maps:get(K, B, maps:get(atom_to_binary(K), B, undefined)) end,
+    Known = [name, signal, schema, message, event, filter],
+    KnownKeys = lists:all(fun(K) -> lists:member(K, Known) orelse lists:member(K, [atom_to_binary(A) || A <- Known]) end,
+        maps:keys(B)),
+    Name = G(name),
+    case KnownKeys andalso valid_key(Name) andalso Name =/= <<"timeout">> of
+        false -> error;
+        true ->
+            case {G(signal), G(message), G(event)} of
+                {S, undefined, undefined} when is_binary(S) ->
+                    Schema = case G(schema) of undefined -> null; Sc -> Sc end,
+                    %% Reserved delivery names: Loom's own (loom:...) and events'.
+                    Reserved = prefixed(S, <<"loom:">>) orelse prefixed(S, <<"event:">>),
+                    case valid_key(S) andalso not Reserved andalso G(filter) =:= undefined
+                            andalso (Schema =:= null orelse loom_input_schema:valid(Schema) =:= ok) of
+                        true -> {#{name => Name, kind => signal, accept => S, signal_schema => Schema},
+                                 #{<<"name">> => Name, <<"signal">> => S, <<"schema">> => Schema}};
+                        false -> error
+                    end;
+                {undefined, true, undefined} when map_size(B) =:= 2 ->
+                    {#{name => Name, kind => message, accept => loom_inbox:signal_name()},
+                     #{<<"name">> => Name, <<"message">> => true}};
+                {undefined, undefined, Type} when is_binary(Type) ->
+                    case {valid_key(Type) andalso byte_size(Type) =< 200 andalso G(schema) =:= undefined,
+                          event_filter(case G(filter) of undefined -> []; F -> F end)} of
+                        {true, {ok, Filter}} ->
+                            {#{name => Name, kind => event, accept => loom_event_wait:signal_name(Type),
+                               event_type => Type, filter => Filter},
+                             #{<<"name">> => Name, <<"event">> => Type, <<"filter">> => [condition_json(C) || C <- Filter]}};
+                        _ -> error
+                    end;
+                _ -> error
+            end
+    end;
+any_branch(_) -> error.
+
+prefixed(S, P) -> byte_size(S) >= byte_size(P) andalso binary:part(S, 0, byte_size(P)) =:= P.
+
 %% Up to 8 conditions, each a key path and exactly one operator, or an `any_of` /
 %% `all_of` group of conditions (loom_condition).
 event_filter(Filter) when is_list(Filter), length(Filter) =< 8 ->
@@ -382,6 +444,28 @@ condition_json(C) ->
 key(K, Names) when is_atom(K) -> case lists:member(K, Names) of true -> K; false -> error end;
 key(K, Names) when is_binary(K) -> case [N || N <- Names, atom_to_binary(N) =:= K] of [N] -> N; [] -> error end;
 key(_, _) -> error.
+
+any_signal() -> <<"loom:any">>.
+
+%% A wait_any: the run's next message (when a branch takes messages) completes
+%% it at once; otherwise it waits, watching the events its event branches name.
+any_entry(Store, Envelope, Id, Base, #{any := Branches} = Pause, Now) ->
+    Message = [N || #{kind := message, name := N} <- Branches],
+    Taken = case Message of
+        [] -> empty;
+        _ -> loom_inbox:begin_receive(Store, Envelope)
+    end,
+    case Taken of
+        {message, M} ->
+            completed_entry(Store, Id, Base#{any => Branches, wait_outcome => signalled},
+                #{<<"name">> => hd(Message), <<"value">> => M});
+        in_use -> err(inbox_in_use);
+        empty ->
+            Reply = wait_entry(Store, Envelope, Id, Base#{any => Branches}, maps:remove(any, Pause), Now),
+            [ok = loom_event_wait:watch_wait(Store, Envelope, maps:get(key, Base), Type, Filter)
+                || #{kind := event, event_type := Type, filter := Filter} <- Branches],
+            Reply
+    end.
 
 %% A call's stable idempotency key: the same for every attempt of this entry, so
 %% tools can pass it to APIs that deduplicate.
@@ -428,6 +512,7 @@ begin_current(Store, Envelope, E, Key, {Kind, Effect, Digest, Pause}, Policy) ->
                             completed_entry(Store, Id, Base, #{<<"token">> => loom_waitpoint:create(Store, Envelope, Signal)});
                         #{patch := true} -> completed_entry(Store, Id, Base, patched(Store, Envelope, Attempt));
                         #{keys := Keys} -> join_entry(Store, Envelope, Id, Base, Keys);
+                        #{any := _} -> any_entry(Store, Envelope, Id, Base, Pause, Now);
                         #{inbox := true, timeout_ms := Timeout} ->
                             case loom_inbox:begin_receive(Store, Envelope) of
                                 {message, Message} -> completed_entry(Store, Id, Base, Message);
@@ -946,6 +1031,15 @@ respond_entry(Store, Id, Value) ->
         _ -> err(respond_without_request)
     end.
 
+%% The wait_any branch that accepts delivery `Name` (a signal name, the inbox's
+%% or an event's), or none.
+any_branch_for(#{any := Branches}, Name) ->
+    case [B || B = #{accept := A} <- Branches, A =:= Name] of
+        [B] -> B;
+        [] -> none
+    end;
+any_branch_for(_, _) -> none.
+
 %% The step's pending sleep or wait, if any (at most one: the attempt yields).
 waiting_entry(Store, #task{project_id = W, id = T}) ->
     case [R || R = #journal_entry{data = #{status := waiting}} <- loom_store:journal_entries(Store, W, T)] of
@@ -959,6 +1053,16 @@ waiting_entry(Store, #task{project_id = W, id = T}) ->
 resolve_waiting(Store, T, Result, Extra) ->
     case waiting_entry(Store, T) of
         none -> none;
+        %% A wait_any: a timeout is its own branch; callers that deliver a branch
+        %% pass the wrapped {name, value}. Its other event watches go.
+        R = #journal_entry{data = D = #{any := _}} ->
+            ok = loom_event_wait:unwatch_any(Store, T, D),
+            Wrapped = case Extra of
+                #{wait_outcome := timed_out} -> #{<<"name">> => <<"timeout">>, <<"value">> => null};
+                _ -> Result
+            end,
+            {ok, R#journal_entry{data = maps:merge(D#{status => completed, result => Wrapped,
+                finished_at_unix_ms => loom_clock:now_ms()}, Extra)}};
         R = #journal_entry{data = D} ->
             {ok, R#journal_entry{data = maps:merge(D#{status => completed, result => Result,
                 finished_at_unix_ms => loom_clock:now_ms()}, Extra)}}

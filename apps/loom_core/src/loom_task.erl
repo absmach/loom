@@ -21,6 +21,10 @@ fail_running(P, R) -> gen_statem:call(P, {fail_running, R}).
 cancel(P) -> gen_statem:call(P, cancel).
 with_execution(P, Action, Execution) -> gen_statem:call(P, {with_execution, Action, Execution}).
 callback_mode() -> [handle_event_function, state_enter].
+%% A journaled step reattached while it waits (an instance restart) takes what
+%% arrived while nothing could wake it: a queued message or a held event.
+init({T = #task{status = waiting_signal, worker_type = operation}, Owner, O}) ->
+    {ok, waiting_signal, #{task => T, owner => Owner, options => O}, [{next_event, internal, check_arrived}]};
 init({T, Owner, O}) -> {ok, T#task.status, #{task => T, owner => Owner, options => O}}.
 terminate(_, _, _) -> ok.
 handle_event(enter, _, Status, D = #{task := T, options := O, owner := Owner}) ->
@@ -56,7 +60,7 @@ handle_event({call, From}, {signal_commit, Value, Project, Statuses0, Audit}, wa
     Result = try loom_store:transaction(Store, fun() ->
         %% A message wait takes the run's next queued message instead of `Value`.
         case {loom_clock:now_ms() < loom_signal:yield_deadline(T),
-                loom_inbox:resolve_waiting(Store, T, Value)} of
+                loom_inbox:resolve_waiting(Store, T, Value, maps:get(<<"signal_name">>, Audit, none))} of
             {true, {ok, Entry, Extra}} ->
                 Next = T#task{status = ready, execution_history = T#task.execution_history ++ [#{signal_received => true}]},
                 Saved = loom_workflow:save(Project, Statuses0#{T#task.id => ready}, O, workflow_signalled, Audit,
@@ -110,6 +114,12 @@ handle_event({call, From}, {resolve_commit, Outcome, Output, Project, Statuses, 
     catch
         error:stale_revision -> {keep_state, D, [{reply, From, {error, stale_revision}}]};
         error:{transaction_aborted, {stale_revision, _}} -> {keep_state, D, [{reply, From, {error, stale_revision}}]}
+    end;
+handle_event(internal, check_arrived, waiting_signal, D) ->
+    %% Still waiting: no state change, so no enter event clears the commit mark.
+    case wait_or_resume(internal, D) of
+        {next_state, waiting_signal, Next} -> {keep_state, maps:remove(committed, Next)};
+        Resumed -> Resumed
     end;
 %% An operator moves the step's timer (loom_workflow reschedule_timer): the
 %% run's wait deadline for a sleep or wait step, or a yielded journaled step's
@@ -327,6 +337,26 @@ arrived(Store, T) ->
     Inbox = loom_inbox:signal_name(), Unpause = loom_journal:pause_signal(),
     case loom_journal:waiting_entry(Store, T) of
         #journal_entry{data = #{signal_name := Inbox}} -> loom_inbox:resolve_waiting(Store, T, null);
+        %% A wait_any: a message queued, or an event held, while the attempt ended.
+        #journal_entry{data = #{any := Branches, key := Key}} ->
+            Message = [B || B = #{kind := message} <- Branches],
+            Queued = case Message of
+                [] -> none;
+                _ -> loom_inbox:resolve_waiting(Store, T, null, Inbox)
+            end,
+            case Queued of
+                none ->
+                    Held = [{Name, Event} || #{kind := event, name := Name, event_type := Type} <- Branches,
+                        {ok, Event} <- [loom_event_wait:held_event(Store, T, Key, Type)]],
+                    case Held of
+                        [] -> none;
+                        [{Name, Event} | _] ->
+                            {ok, Entry} = loom_journal:resolve_waiting(Store, T,
+                                #{<<"name">> => Name, <<"value">> => Event}, #{wait_outcome => signalled}),
+                            {ok, Entry, []}
+                    end;
+                Found -> Found
+            end;
         %% The run was unpaused (or paused again by another command) while this
         %% attempt was ending at a paused call: resume now.
         #journal_entry{data = #{signal_name := Unpause, key := Key}} ->

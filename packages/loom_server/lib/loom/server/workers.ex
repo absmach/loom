@@ -81,6 +81,7 @@ defmodule Loom.Server.Workers do
     "acquired_key" => :acquired_key,
     "store" => :store,
     "memory_key" => :memory_key,
+    "branches" => :branches,
     "expected_revision" => :expected_revision,
     "value" => :value,
     "cache" => :cache,
@@ -182,7 +183,19 @@ defmodule Loom.Server.Workers do
     if Enum.all?(Map.keys(body), &Map.has_key?(@fields, &1)), do: decode(body), else: :error
   end
 
-  @json_fields [:input, :value, :result, :data, :push, :filter, :updates, :question, :answer_schema, :signal_schema]
+  @json_fields [
+    :input,
+    :value,
+    :branches,
+    :result,
+    :data,
+    :push,
+    :filter,
+    :updates,
+    :question,
+    :answer_schema,
+    :signal_schema
+  ]
 
   defp decode(body) do
     native = Map.new(body, fn {k, v} -> {Map.fetch!(@fields, k), v} end)
@@ -249,6 +262,7 @@ defmodule Loom.Server.Workers do
                 "receive" => :receive,
                 "rate_limit" => :rate_limit,
                 "rate_limit_settle" => :rate_limit_settle,
+                "wait_any" => :wait_any,
                 "memory_get" => :memory_get,
                 "memory_put" => :memory_put,
                 "memory_delete" => :memory_delete,
@@ -331,7 +345,12 @@ defmodule Loom.Server.Workers do
     end
   end
 
-  @rate_limit_fields %{"limiter" => :limiter, "units" => :units, "limit_key" => :limit_key, "settle" => :settle}
+  @rate_limit_fields %{
+    "limiter" => :limiter,
+    "units" => :units,
+    "limit_key" => :limit_key,
+    "settle" => :settle
+  }
   defp rate_limit(limit) when is_map(limit) do
     if Enum.all?(Map.keys(limit), &Map.has_key?(@rate_limit_fields, &1)) do
       Map.new(limit, fn

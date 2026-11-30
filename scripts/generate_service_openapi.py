@@ -458,7 +458,7 @@ def generate():
         body=obj({**worker_identity, "key": ID,
                   "kind": enum("call", "sleep", "wait", "spawn", "join", "respond", "event", "continue", "token",
                                "receive", "rate_limit", "rate_limit_settle", "patch", "ask",
-                               "memory_get", "memory_put", "memory_delete"), "effect": effects,
+                               "memory_get", "memory_put", "memory_delete", "wait_any"), "effect": effects,
                   "input": JSON_VALUE, "duration_ms": integer(1, 604800000), "until_unix_ms": integer(),
                   "signal_name": ID, "timeout_ms": integer(0, 604800000), "child": ID, "detached": BOOL, "output_schema": JSON_VALUE, "keys": array(ID, 1, 64),
                   # ask: a question for a person, answered with POST /v1/runs/{run}/answers.
@@ -471,6 +471,11 @@ def generate():
                   "wait_ms": integer(0, 60000), "acquired_key": ID,
                   # memory_get/put/delete: one key of a durable memory store in the run's scope.
                   "store": ID, "memory_key": ID, "value": JSON_VALUE, "expected_revision": integer(0),
+                  # wait_any: the first of these named branches (with timeout_ms): each a signal
+                  # (with an optional schema), message: true, or an event (with an optional filter).
+                  "branches": array(obj({"name": ID, "signal": ID, "schema": JSON_VALUE, "message": {"const": True},
+                                         "event": string(200, 1), "filter": {"type": "array", "maxItems": 8}},
+                                        ["signal", "schema", "message", "event", "filter"]), 1, 8),
                   # call: reuse a result recorded by another run for the same input.
                   "cache": obj({"ttl_ms": integer(1000, 2592000000), "name": ID}, ["name"]),
                   # call: hold it while this circuit breaker is open (reply state retry or yield).
@@ -483,7 +488,7 @@ def generate():
                                 "backoff_factor": integer(1, 10), "max_delay_ms": integer(0, 86400000)},
                                ["initial_delay_ms", "backoff_factor", "max_delay_ms"])},
                  ["kind", "effect", "input", "duration_ms", "until_unix_ms", "signal_name", "timeout_ms", "child", "detached", "output_schema",
-                  "question", "answer_schema", "signal_schema", "keys", "event_type", "filter", "limiter", "limit_key", "units", "wait_ms", "acquired_key", "store", "memory_key", "value", "expected_revision", "cache",
+                  "question", "answer_schema", "signal_schema", "keys", "event_type", "filter", "limiter", "limit_key", "units", "wait_ms", "acquired_key", "store", "memory_key", "value", "expected_revision", "branches", "cache",
                   "circuit_breaker", "compensate", "retry"]), role="worker")
     paths["/v1/worker/journal_begin"]["post"]["x-client-module"] = "Loom.Client.Worker"
     add("worker_journal_commit", "post", "/v1/worker/journal_commit",

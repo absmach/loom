@@ -334,6 +334,22 @@ class ContextTest(unittest.TestCase):
         self.assertEqual((result, ran), ({"answer": 42}, []))
         self.assertEqual(client.calls[0][1]["cache"], {"ttl_ms": 60_000})
 
+    def test_wait_any_sends_named_branches(self):
+        client = FakeClient([{"state": "completed", "result": {"name": "reply", "value": {"value": "hi"}},
+                              "wait_outcome": "signalled"},
+                             {"state": "completed", "result": {"name": "timeout", "value": None},
+                              "wait_outcome": "timed_out"}])
+        ctx = Context(client, IDENTITY, {})
+        branches = {"reply": {"message": True}, "ok": {"signal": "approved", "schema": {"type": "object"}},
+                    "paid": {"event": "order.paid", "match": [{"path": ["order"], "equals": "o1"}]}}
+        self.assertEqual(ctx.wait_any("turn", branches, 1000), ("reply", {"value": "hi"}))
+        self.assertEqual(client.calls[0][1], {**IDENTITY, "key": "turn", "kind": "wait_any", "timeout_ms": 1000,
+                                              "branches": [{"name": "reply", "message": True},
+                                                           {"name": "ok", "signal": "approved", "schema": {"type": "object"}},
+                                                           {"name": "paid", "event": "order.paid",
+                                                            "filter": [{"path": ["order"], "equals": "o1"}]}]})
+        self.assertEqual(ctx.wait_any("again", branches, 10), ("timeout", None))
+
     def test_update_memory_reads_again_after_a_competing_write(self):
         client = FakeClient([{"state": "completed", "result": {"value": {"visits": 1}, "revision": 4}},
                              {"state": "completed", "result": {"written": False, "revision": 7}},

@@ -6,7 +6,7 @@
 %% watch was recorded count.
 -module(loom_event_wait).
 -include_lib("loom_store/include/loom_store.hrl").
--export([watch_wait/5, watch_cancel/2, dispatch/4, signal_name/1, take_held/3]).
+-export([watch_wait/5, watch_cancel/2, dispatch/4, signal_name/1, take_held/3, held_event/4, unwatch_any/3]).
 
 -define(MAX_WATCHES, 1000).
 
@@ -89,8 +89,18 @@ deliver_wait(Instance, Store, Id, #{workflow_id := W} = Watch, Type, Event, Comm
                 {{error, #{code := stale_revision}}, true} ->
                     deliver_wait(Instance, Store, Id, Watch, Type, Event, CommandId, Tries - 1);
                 {{error, #{code := signal_not_waiting}}, true} ->
-                    case hold(Store, Id, Watch, Type, Event) of
+                    case hold(Store, Id, Watch, Type, Event, running) of
                         paused -> deliver_wait(Instance, Store, Id, Watch, Type, Event, CommandId, Tries - 1);
+                        Held -> Held
+                    end;
+                %% The run's coordinator is not up (an instance restarting): keep
+                %% the event on the watch, where the step finds it when it is
+                %% reattached (loom_task), and try once more.
+                {{error, #{code := unavailable}}, _} ->
+                    case hold(Store, Id, Watch, Type, Event, waiting) of
+                        held when Tries > 1 ->
+                            timer:sleep(100),
+                            deliver_wait(Instance, Store, Id, Watch, Type, Event, CommandId, Tries - 1);
                         Held -> Held
                     end;
                 {Reply, _} -> outcome(Reply, resumed)
@@ -101,9 +111,14 @@ deliver_wait(Instance, Store, Id, #{workflow_id := W} = Watch, Type, Event, Comm
 %% The step recorded its wait but has not paused yet (its attempt is still
 %% ending). Keep the event on the watch; the step takes it in its pause commit.
 %% If it paused meanwhile, deliver again; both checks serialize with that commit.
-hold(Store, Id, #{task_id := T, scope := Scope}, Type, Event) ->
+%% With `waiting`, a step already paused on it also gets the event held: its
+%% coordinator could not take it.
+hold(Store, Id, #{task_id := T, scope := Scope}, Type, Event, Mode) ->
     loom_store:transaction(Store, fun() ->
         case {loom_store:get(Store, tasks, T), maps:find(Id, watches(Store, Scope, Type))} of
+            {{ok, #task{status = waiting_signal}}, {ok, Current}} when Mode =:= waiting ->
+                save(Store, Scope, Type, (watches(Store, Scope, Type))#{Id => Current#{held => Event}}),
+                held;
             {{ok, #task{status = waiting_signal}}, _} -> paused;
             {{ok, #task{status = running} = Task}, {ok, Current}} ->
                 case loom_journal:waiting_entry(Store, Task) of
@@ -154,15 +169,41 @@ save(Store, Scope, Type, Watches) ->
 
 %% In a step's pause commit: the event held for its event wait, if one arrived
 %% before it paused. Removes the watch and returns the completed entry.
-take_held(Store, #task{project_id = W} = T, #{key := Key, signal_name := <<"event:", Type/binary>>}) ->
-    {ok, P} = loom_store:get(Store, projects, W),
-    Scope = maps:get(scope, maps:get(context, loom_workflow:metadata(P))),
+take_held(Store, T, #{key := Key, signal_name := <<"event:", Type/binary>>}) ->
+    case held_event(Store, T, Key, Type) of
+        {ok, Event} -> loom_journal:resolve_waiting(Store, T, Event, #{wait_outcome => signalled});
+        none -> none
+    end;
+take_held(_, _, _) -> none.
+
+%% The event held for wait `Key` of type `Type`, removing its watch, or none.
+held_event(Store, #task{project_id = W} = T, Key, Type) ->
+    Scope = scope(Store, W),
     Id = {wait, W, T#task.id, Key},
     Watches = watches(Store, Scope, Type),
     case maps:find(Id, Watches) of
         {ok, #{held := Event}} ->
             save(Store, Scope, Type, maps:remove(Id, Watches)),
-            loom_journal:resolve_waiting(Store, T, Event, #{wait_outcome => signalled});
+            {ok, Event};
         _ -> none
-    end;
-take_held(_, _, _) -> none.
+    end.
+
+%% A wait_any finished: its event branches no longer watch.
+unwatch_any(Store, #task{project_id = W} = T, #{key := Key, any := Branches}) ->
+    case [Type || #{kind := event, event_type := Type} <- Branches] of
+        [] -> ok;
+        Types ->
+            Scope = scope(Store, W),
+            lists:foreach(fun(Type) ->
+                Watches = watches(Store, Scope, Type),
+                Id = {wait, W, T#task.id, Key},
+                case maps:is_key(Id, Watches) of
+                    true -> save(Store, Scope, Type, maps:remove(Id, Watches));
+                    false -> ok
+                end
+            end, Types)
+    end.
+
+scope(Store, W) ->
+    {ok, P} = loom_store:get(Store, projects, W),
+    maps:get(scope, maps:get(context, loom_workflow:metadata(P))).

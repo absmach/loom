@@ -509,6 +509,33 @@ class Context:
             return False, None
         return True, reply.get("result")
 
+    def wait_any(self, key: str, branches: Dict[str, Dict[str, Any]], timeout_ms: int) -> Tuple[str, Any]:
+        """Wait for the first of several things, recorded under ``key``.
+
+        ``branches`` maps a name to what it waits for: ``{"signal": name}`` (with an
+        optional ``"schema"``), ``{"message": True}`` (the run's next message) or
+        ``{"event": type}`` (with an optional ``"match"``, as for ``wait_for_event``);
+        up to 8, each signal or event type once, and ``"timeout"`` is reserved. Returns
+        ``(name, value)`` for the first that came, or ``("timeout", None)``. The step
+        pauses without holding this worker; later attempts get the recorded answer.
+        """
+        wire = []
+        for name, b in branches.items():
+            if b.get("message"):
+                wire.append({"name": name, "message": True})
+            elif "event" in b:
+                wire.append({"name": name, "event": b["event"], "filter": list(b.get("match") or [])})
+            else:
+                branch = {"name": name, "signal": b["signal"]}
+                if b.get("schema") is not None:
+                    branch["schema"] = b["schema"]
+                wire.append(branch)
+        reply = self._pause({"key": key, "kind": "wait_any", "branches": wire, "timeout_ms": timeout_ms})
+        if reply.get("wait_outcome") == "timed_out":
+            return "timeout", None
+        result = reply.get("result") or {}
+        return result.get("name"), result.get("value")
+
     def wait_for_event(self, key: str, event_type: str, timeout_ms: int,
                        match: Optional[List[Dict[str, Any]]] = None) -> Tuple[bool, Any]:
         """Wait for the next event of ``event_type`` in this run's scope matching ``match``.

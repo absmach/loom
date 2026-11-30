@@ -755,6 +755,26 @@ test("waitForEvent sends every operator in wire form and needs exactly one per c
   }), TypeError);
 });
 
+test("waitAny sends named branches and returns the one that came, or the timeout", async () => {
+  const client = new FakeClient([
+    { state: "completed", result: { name: "approved", value: { by: "ana" } }, wait_outcome: "signalled" },
+    { state: "completed", result: { name: "timeout", value: null }, wait_outcome: "timed_out" },
+  ]);
+  const ctx = new Context(client, IDENTITY, {});
+  const branches = {
+    reply: { message: true },
+    approved: { signal: "approved", schema: { type: "object" } },
+    paid: { event: "order.paid", match: [{ path: ["order"], equals: "o1" }, { path: ["sku"], startsWith: "P" }] },
+  };
+  assert.deepEqual(await ctx.waitAny("turn", branches, { timeoutMs: 1000 }), { name: "approved", value: { by: "ana" } });
+  assert.deepEqual(client.calls[0][1], { ...IDENTITY, key: "turn", kind: "wait_any", timeout_ms: 1000, branches: [
+    { name: "reply", message: true },
+    { name: "approved", signal: "approved", schema: { type: "object" } },
+    { name: "paid", event: "order.paid", filter: [{ path: ["order"], equals: "o1" }, { path: ["sku"], starts_with: "P" }] },
+  ] });
+  assert.deepEqual(await ctx.waitAny("again", branches, { timeoutMs: 10 }), { name: "timeout", value: null });
+});
+
 test("waitForEvent sends anyOf and allOf groups in wire form, mapping their members", async () => {
   const client = new FakeClient([{ state: "yield" }]);
   await assert.rejects(new Context(client, IDENTITY, {}).waitForEvent("g", "order.paid", {

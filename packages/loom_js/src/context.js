@@ -599,6 +599,26 @@ export class Context {
   }
 
   /**
+   * Wait for the first of several things, recorded under `key`. `branches` maps a
+   * name to what it waits for: `{ signal: name, schema? }`, `{ message: true }`
+   * (the run's next message) or `{ event: type, match? }`; up to 8, each signal or
+   * event type once, and "timeout" is reserved. Resolves `{ name, value }` for the
+   * first that came (a message as receive returns it, an event as waitForEvent
+   * does), or `{ name: "timeout", value: null }` after `timeoutMs`. The step pauses
+   * without holding this worker; later attempts get the recorded answer.
+   */
+  async waitAny(key, branches, { timeoutMs }) {
+    const wire = Object.entries(branches).map(([name, b]) => {
+      if (b.message) return { name, message: true };
+      if (b.event !== undefined) return { name, event: b.event, filter: (b.match ?? []).map(condition) };
+      return b.schema === undefined ? { name, signal: b.signal } : { name, signal: b.signal, schema: b.schema };
+    });
+    const reply = await this.#pause({ key, kind: "wait_any", branches: wire, timeout_ms: timeoutMs });
+    if (reply.wait_outcome === "timed_out") return { name: "timeout", value: null };
+    return { name: reply.result.name, value: reply.result.value ?? null };
+  }
+
+  /**
    * Answer the request that resumed the wait recorded under `key`. The caller's
    * Client.sendRequest receives `value`. A later attempt may repeat the same response.
    */

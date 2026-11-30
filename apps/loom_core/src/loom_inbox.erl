@@ -15,7 +15,7 @@
 %% the original sequence.
 -module(loom_inbox).
 -include_lib("loom_store/include/loom_store.hrl").
--export([send/3, signal_name/0, begin_receive/2, take/3, resolve_waiting/3]).
+-export([send/3, signal_name/0, begin_receive/2, take/3, resolve_waiting/3, resolve_waiting/4]).
 
 -define(SIGNAL, <<"loom:message">>).
 -define(MAX_MESSAGES, 1000).
@@ -124,8 +124,28 @@ take(Store, W, T) ->
 
 %% Complete a step's pending wait. A message wait takes the next message instead
 %% of the delivered value; returns the entry and any extra records to write.
-resolve_waiting(Store, T = #task{project_id = W, id = Id}, Value) ->
+resolve_waiting(Store, T, Value) -> resolve_waiting(Store, T, Value, none).
+
+%% `Name` is the delivery that resolves it (a signal, the inbox's or an event's
+%% name): a wait_any takes the branch that accepts it and records {name, value}.
+resolve_waiting(Store, T = #task{project_id = W, id = Id}, Value, Name) ->
     case loom_journal:waiting_entry(Store, T) of
+        #journal_entry{data = #{any := _} = E} ->
+            case loom_journal:any_branch_for(E, Name) of
+                #{kind := message, name := Branch} ->
+                    case take(Store, W, Id) of
+                        {ok, Message, Cursor} ->
+                            {ok, Entry} = loom_journal:resolve_waiting(Store, T,
+                                #{<<"name">> => Branch, <<"value">> => Message}, #{wait_outcome => signalled}),
+                            {ok, Entry, [{capacity_controls, Cursor}]};
+                        _ -> none
+                    end;
+                #{name := Branch} ->
+                    {ok, Entry} = loom_journal:resolve_waiting(Store, T,
+                        #{<<"name">> => Branch, <<"value">> => Value}, #{wait_outcome => signalled}),
+                    {ok, Entry, []};
+                none -> none
+            end;
         #journal_entry{data = #{signal_name := ?SIGNAL}} ->
             case take(Store, W, Id) of
                 {ok, Message, Cursor} ->

@@ -307,6 +307,12 @@ export class Context {
   receive(key: string, options: { timeoutMs: number }): Promise<{ message_id: string; sequence: number; value: Json; sent_at_unix_ms: number } | null>;
   wait(key: string, signalName: string, timeoutMs: number, options?: { schema?: Json }): Promise<{ signalled: boolean; value: Json }>;
   respond(key: string, value: Json): Promise<void>;
+  /** Wait for the first of several branches (signal, message or event), or the timeout ("timeout"). */
+  waitAny(
+    key: string,
+    branches: Record<string, { signal: string; schema?: Json } | { message: true } | { event: string; match?: Condition[] }>,
+    options: { timeoutMs: number },
+  ): Promise<{ name: string; value: Json }>;
   createWaitpoint(key: string, signalName: string): Promise<{ token: string; url: string }>;
   /** Start a run of the same definition with `input` and end this handler. Never returns. */
   continueAsNew(input: Json, options?: { key?: string }): Promise<never>;

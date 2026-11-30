@@ -512,6 +512,29 @@ func TestRateLimitGrantsYieldsAndSettles(t *testing.T) {
 	}
 }
 
+func TestWaitAnySendsNamedBranches(t *testing.T) {
+	f, client := setup(t)
+	f.pauses["turn"] = map[string]any{"state": "completed", "wait_outcome": "signalled",
+		"result": map[string]any{"name": "ok", "value": map[string]any{"by": "ana"}}}
+	f.pauses["late"] = map[string]any{"state": "completed", "wait_outcome": "timed_out",
+		"result": map[string]any{"name": "timeout", "value": nil}}
+	c := attempt(t, client, "a1")
+	fired, err := c.WaitAny("turn", time.Second, Branch{Name: "reply", Message: true},
+		Branch{Name: "ok", Signal: "approved"}, Branch{Name: "paid", Event: "order.paid", Match: []Condition{Equals([]string{"order"}, "o1")}})
+	if err != nil || fired.Name != "ok" || string(fired.Value) != `{"by":"ana"}` {
+		t.Fatalf("got %+v %s, %v", fired, fired.Value, err)
+	}
+	body := f.bodies["journal_begin"]
+	branches, _ := body["branches"].([]any)
+	if body["kind"] != "wait_any" || len(branches) != 3 || branches[0].(map[string]any)["message"] != true ||
+		branches[2].(map[string]any)["event"] != "order.paid" {
+		t.Fatalf("sent %v", body)
+	}
+	if fired, err := c.WaitAny("late", time.Millisecond, Branch{Name: "ok", Signal: "approved"}); err != nil || fired.Name != "timeout" {
+		t.Fatalf("got %+v, %v", fired, err)
+	}
+}
+
 func TestUpdateMemoryReadsAgainAfterACompetingWrite(t *testing.T) {
 	f, client := setup(t)
 	f.pauses["visit:get:0"] = map[string]any{"state": "completed", "result": map[string]any{"value": map[string]any{"visits": 1}, "revision": 4}}

@@ -800,6 +800,16 @@ commit stores the result. `POST /v1/step-cache/clear` with `namespace` empties o
 cache namespace of the caller's scope (`manage_step_cache`) and returns `cleared`.
 See [cross-run cache](../../docs/execution-primitives.md#cross-run-cache).
 
+`journal_begin` kind `wait_any` with `branches` (1–8 objects: `name` and one of
+`signal` with optional `schema`, `message: true`, or `event` with optional `filter`)
+and `timeout_ms` waits for the first of them. The reply is `yield` (the step waits
+as `waiting_signal`), or `completed` with `result` `{name, value}` when a queued
+message wins at once or on a later attempt; a timeout records
+`{name: "timeout", value: null}` with `wait_outcome: "timed_out"`. Signals, messages
+and events reach it as they reach single waits. Malformed branches are 422
+`invalid_wait_branches`. See
+[waiting for the first of several things](../../docs/execution-primitives.md#waiting-for-the-first-of-several-things).
+
 `journal_begin` kinds `memory_get`, `memory_put` and `memory_delete` read, write or
 delete one key of a durable memory store in the run's scope: `store`, `memory_key`,
 and for a put `value` (JSON, at most 64 KiB), with an optional `expected_revision`

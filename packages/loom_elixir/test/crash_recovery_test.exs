@@ -99,6 +99,29 @@ defmodule LoomCrashRecoveryTest do
     end
   end
 
+  # Waits for the first of an approval signal or this order's payment event.
+  defmodule Either do
+    @behaviour Loom.Operation
+    def execute(envelope, %{counts: counts} = options) do
+      order = envelope.input["workflow"]["order"]
+
+      {:ok, name, _} =
+        Loom.Journal.wait_any(
+          options,
+          "either",
+          %{
+            "approved" => {:signal, "approved"},
+            "reply" => :message,
+            "paid" => {:event, "order.paid", [%{path: ["order"], equals: order}]}
+          },
+          600_000
+        )
+
+      :ets.update_counter(counts, "either", 1, {"either", 0})
+      Loom.Operation.result(envelope, :completed, %{"won" => name})
+    end
+  end
+
   # Sleeps in code for ten minutes, then completes.
   defmodule Napper do
     @behaviour Loom.Operation
@@ -184,6 +207,12 @@ defmodule LoomCrashRecoveryTest do
         {"chat", "1"} => %{module: Chat, options: %{}, effect: :read_only, journaled: true},
         {"stuck", "1"} => %{module: Stuck, options: options, effect: :read_only, journaled: true},
         {"look", "1"} => %{module: Work, options: options, effect: :read_only},
+        {"either", "1"} => %{
+          module: Either,
+          options: options,
+          effect: :read_only,
+          journaled: true
+        },
         {"napper", "1"} => %{
           module: Napper,
           options: options,
@@ -283,6 +312,57 @@ defmodule LoomCrashRecoveryTest do
       )
 
     at
+  end
+
+  test "a wait for the first of a signal or an event takes either after a restart", c do
+    d = new("either") |> Loom.Workflow.operation("wait", "either", "1")
+    by_event = submit(c.i, d, "either-event", %{"order" => "o1"})
+    by_signal = submit(c.i, d, "either-signal", %{"order" => "o2"})
+    by_message = submit(c.i, d, "either-message", %{"order" => "o3"})
+    eventually(fn -> step_status(c.i, by_event, "wait") == :waiting_signal end)
+    eventually(fn -> step_status(c.i, by_signal, "wait") == :waiting_signal end)
+    eventually(fn -> step_status(c.i, by_message, "wait") == :waiting_signal end)
+
+    i = restart(c.spec)
+
+    # Sent at once, too: queued, and taken when the step is reattached.
+    {:ok, _} =
+      Loom.send_message(i, @context, %{workflow_id: by_message, message_id: "m1", value: "hi"})
+
+    # Published at once: the run's coordinator may not be up yet. The event is
+    # then held for the step, which takes it when it is reattached.
+    {:ok, _} =
+      Loom.publish_event(i, @context, %{
+        schema_version: 1,
+        event_id: "paid-o1",
+        type: "order.paid",
+        payload: %{"order" => "o1"}
+      })
+
+    eventually(fn ->
+      {:ok, waiting} = Loom.get(i, @context, by_signal)
+
+      match?(
+        {:ok, _},
+        Loom.signal(i, @context, %{
+          schema_version: 1,
+          command_id: "approve-o2",
+          workflow_id: by_signal,
+          expected_revision: waiting.revision,
+          step_id: "wait",
+          signal_name: "approved",
+          value: true
+        })
+      )
+    end)
+
+    {:ok, e} = await(i, by_event, :completed)
+    {:ok, s} = await(i, by_signal, :completed)
+    assert hd(e.steps).output == %{"won" => "paid"}
+    assert hd(s.steps).output == %{"won" => "approved"}
+    {:ok, m} = await(i, by_message, :completed)
+    assert hd(m.steps).output == %{"won" => "reply"}
+    assert count(c, "either") == 3
   end
 
   test "a sleep moved earlier wakes at its new time after a restart", c do

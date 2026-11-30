@@ -260,6 +260,48 @@ defmodule Loom.Journal do
   end
 
   @doc """
+  Wait for the first of several things, recorded under `key`: a signal, the
+  run's next message or a matching event, or `timeout_ms` passing. `branches`
+  maps a name to what it waits for:
+
+      Loom.Journal.wait_any(options, "turn", %{
+        "reply" => :message,
+        "approved" => {:signal, "approved"},
+        "paid" => {:event, "payment.succeeded", [%{path: ["order"], equals: id}]}
+      }, 600_000)
+
+  `{:signal, name}` (or `{:signal, name, schema}`), `:message` and
+  `{:event, type}` (or `{:event, type, filter}`), up to 8, each name and signal
+  or event type once; `"timeout"` is reserved. Returns `{:ok, name, value}` for
+  the first that came (a message as `receive_message/3` returns it, an event as
+  `wait_for_event` does) or `:timeout`. Like `wait/5`, the step pauses without a
+  worker and later attempts get the recorded answer.
+  """
+  def wait_any(options, key, branches, timeout_ms) when is_map(branches) do
+    request = %{
+      action: :begin_entry,
+      key: key,
+      kind: :wait_any,
+      branches: Enum.map(branches, &branch/1),
+      timeout_ms: timeout_ms
+    }
+
+    pause(options, request, fn
+      %{wait_outcome: :timed_out} -> :timeout
+      %{result: %{"name" => name, "value" => value}} -> {:ok, name, value}
+    end)
+  end
+
+  defp branch({name, :message}), do: %{name: name, message: true}
+  defp branch({name, {:signal, signal}}), do: %{name: name, signal: signal}
+
+  defp branch({name, {:signal, signal, schema}}),
+    do: %{name: name, signal: signal, schema: schema}
+
+  defp branch({name, {:event, type}}), do: %{name: name, event: type}
+  defp branch({name, {:event, type, filter}}), do: %{name: name, event: type, filter: filter}
+
+  @doc """
   Start a child run of the definition declared as `name` in this step's `spawn`
   option, with JSON `input`. Returns `{:ok, %{workflow_id: id}}` (also on a later
   attempt, without starting a second child) or `{:error, result}` if it was refused.

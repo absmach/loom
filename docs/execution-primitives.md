@@ -1103,6 +1103,45 @@ Schemas use the `input_schema` subset of JSON Schema and are checked when declar
 an invalid one fails the definition (`invalid_input` at its path) or the wait in
 code (`invalid_signal_schema`).
 
+## Waiting for the first of several things
+
+An agent often waits for whichever comes first: the user's reply, an approval, a
+payment, or ten minutes passing. `waitAny` waits for all of them at once in one
+journal entry, without holding a worker:
+
+```js
+const { name, value } = await ctx.waitAny("turn", {
+  reply: { message: true },
+  approved: { signal: "approved", schema: { type: "object", required: ["by"] } },
+  paid: { event: "payment.succeeded", match: [{ path: ["order"], equals: orderId }] },
+}, { timeoutMs: 600_000 });
+if (name === "timeout") { /* nothing came */ }
+```
+
+`wait_any(key, branches, timeout_ms)` returns `(name, value)` in Python,
+`c.WaitAny(key, timeout, loom.Branch{...}...)` a `Fired` in Go and
+`Loom.Journal.wait_any/4` `{:ok, name, value}` or `:timeout` in Elixir.
+
+- **Branches:** up to 8, each named. A **signal** (with an optional schema; a
+  signal that does not satisfy it is refused with `signal_schema_mismatch`), the
+  run's next **message** (one branch at most; its value is the message as
+  `receive` returns it) or an **event** of a type whose payload matches a filter
+  (its value is the event as `waitForEvent` returns it). Each signal name and
+  event type appears once; `timeout` is reserved. Anything else is
+  `invalid_wait_branches`.
+- **First wins:** the step resumes with `{ name, value }` for the first that came,
+  or `{ name: "timeout", value: null }`. A message already queued when the wait
+  begins wins at once. The other branches stop listening: later signals for them
+  are refused and their events start nothing.
+- **Durable:** the answer is recorded, so a later attempt of the step gets the same
+  branch back, and the wait survives a restart: a message or event that arrives
+  while the instance restarts is taken when the step is reattached.
+- **Operators:** the step waits as `waiting_signal` with `yield.signal_name`
+  `loom:any`; [move its timer](#moving-a-steps-timer) or
+  [complete it](#completing-or-skipping-a-stuck-step) like any wait.
+
+Child runs are not a branch yet: join them separately.
+
 ## Wait timeouts, sleeps and conditional steps
 
 By default a wait that passes its timeout fails its step and the run. Declare
@@ -1380,7 +1419,7 @@ cannot safely be repeated. That case waits for a person, as before.
 
 | In flight when the instance stopped | After the restart |
 | --- | --- |
-| Nothing (the run was waiting, sleeping or between steps) | Resumes. |
+| Nothing (the run was waiting, sleeping or between steps) | Resumes. A message sent, or an event published, to a waiting step while the instance was coming back is taken when the step is reattached. |
 | A remote attempt | Watched again. A live worker carries on and reports as usual; a worker that is gone stops renewing its lease, and the step then recovers like any [lost worker](concepts.md#steps-and-attempts) would. |
 | An embedded attempt of a journaled step whose open calls are all safe to repeat (`read_only`, `idempotent_mutation`, `billable` under `billable: :retry`, or an `uncertain_mutation` its reconcile check settles) | Replaced at once by a new attempt that reuses completed calls and repeats open ones with the same idempotency key. |
 | Any other embedded attempt | The run is suspended with `restart_requires_reconciliation`, the step `uncertain`, for an operator to inspect and resume or retry. |

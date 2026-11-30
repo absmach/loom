@@ -909,6 +909,57 @@ func (c *Context) WaitForEvent(key, eventType string, timeout time.Duration, mat
 	return &e, json.Unmarshal(r.Result, &e)
 }
 
+// Branch is one thing WaitAny waits for: set exactly one of Signal (with an
+// optional Schema), Message (the run's next message) or Event (with an
+// optional Match). Name identifies it in the result; "timeout" is reserved.
+type Branch struct {
+	Name    string
+	Signal  string
+	Schema  any
+	Message bool
+	Event   string
+	Match   []Condition
+}
+
+// Fired is the branch WaitAny resumed with: Name "timeout" (and a null Value)
+// when nothing came in time. A message's Value is a Message, an event's an Event.
+type Fired struct {
+	Name  string          `json:"name"`
+	Value json.RawMessage `json:"value"`
+}
+
+// WaitAny waits for the first of up to 8 branches, recorded under key, without
+// holding this worker; later attempts get the recorded answer.
+func (c *Context) WaitAny(key string, timeout time.Duration, branches ...Branch) (Fired, error) {
+	wire := make([]map[string]any, 0, len(branches))
+	for _, b := range branches {
+		switch {
+		case b.Message:
+			wire = append(wire, map[string]any{"name": b.Name, "message": true})
+		case b.Event != "":
+			match := b.Match
+			if match == nil {
+				match = []Condition{}
+			}
+			wire = append(wire, map[string]any{"name": b.Name, "event": b.Event, "filter": match})
+		default:
+			w := map[string]any{"name": b.Name, "signal": b.Signal}
+			if b.Schema != nil {
+				w["schema"] = b.Schema
+			}
+			wire = append(wire, w)
+		}
+	}
+	r, err := c.pause(map[string]any{"key": key, "kind": "wait_any", "branches": wire, "timeout_ms": timeout.Milliseconds()})
+	if err != nil {
+		return Fired{}, err
+	}
+	if r.WaitOutcome == "timed_out" {
+		return Fired{Name: "timeout", Value: json.RawMessage("null")}, nil
+	}
+	return decode[Fired](r.Result)
+}
+
 // Message is one message sent to the run's inbox.
 type Message struct {
 	MessageID    string          `json:"message_id"`

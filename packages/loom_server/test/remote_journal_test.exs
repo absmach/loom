@@ -717,6 +717,57 @@ defmodule Loom.Server.RemoteJournalTest do
              Loom.Client.resolve_step(c.app, c.id, %{body | "outcome" => "maybe"})
   end
 
+  test "a remote worker waits for the first of a signal, a message or an event", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+
+    turn =
+      Map.merge(first, %{
+        "key" => "turn",
+        "kind" => "wait_any",
+        "timeout_ms" => 600_000,
+        "branches" => [
+          %{"name" => "reply", "message" => true},
+          %{"name" => "ok", "signal" => "approved"},
+          %{
+            "name" => "paid",
+            "event" => "order.paid",
+            "filter" => [%{"path" => ["order"], "equals" => "o1"}]
+          }
+        ]
+      })
+
+    assert {:ok, %{"state" => "yield"}} = W.journal_begin(c.worker, turn)
+    assert {:ok, _} = W.complete(c.worker, yielded(first, "turn"))
+
+    eventually(fn ->
+      match?({:ok, %{"steps" => [%{"status" => "waiting_signal"}]}}, Loom.Client.get(c.app, c.id))
+    end)
+
+    assert {:ok, _} =
+             Loom.Client.send_message(c.app, c.id, %{"message_id" => "m1", "value" => "hello"})
+
+    second = claim(c, 2)
+    assert {:ok, _} = W.start(c.worker, second)
+    resumed = %{turn | "attempt_id" => second["attempt_id"], "claim_id" => second["claim_id"]}
+
+    assert {:ok,
+            %{
+              "state" => "completed",
+              "result" => %{"name" => "reply", "value" => %{"value" => "hello"}}
+            }} =
+             W.journal_begin(c.worker, resumed)
+
+    # A malformed set of branches is refused.
+    bad = %{
+      resumed
+      | "key" => "bad",
+        "branches" => [%{"name" => "x", "signal" => "a", "message" => true}]
+    }
+
+    assert {:error, %{status: 422}} = W.journal_begin(c.worker, bad)
+  end
+
   test "an operator wakes a remote worker's sleep now over HTTP", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)

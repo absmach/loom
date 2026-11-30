@@ -94,11 +94,17 @@ operation_action(_, W, #{step_id := Id, signal_name := Name, value := Value}, Op
     case loom_store:get(loom_services:store(Options), tasks, TaskId) of
         {ok, T = #task{status = waiting_signal}} ->
             Store = loom_services:store(Options),
-            Schema = case loom_journal:waiting_entry(Store, T) of
-                #journal_entry{data = #{signal_schema := S}} -> S;
-                _ -> null
+            %% A wait_any accepts each of its branches' names, with that branch's schema.
+            {Accepted, Schema} = case loom_journal:waiting_entry(Store, T) of
+                #journal_entry{data = #{any := _} = E} ->
+                    case loom_journal:any_branch_for(E, Name) of
+                        none -> {false, null};
+                        B -> {true, maps:get(signal_schema, B, null)}
+                    end;
+                #journal_entry{data = #{signal_schema := S}} -> {yield_signal(T) =:= Name, S};
+                _ -> {yield_signal(T) =:= Name, null}
             end,
-            case {yield_signal(T) =:= Name, loom_clock:now_ms() < yield_deadline(T),
+            case {Accepted, loom_clock:now_ms() < yield_deadline(T),
                     iolist_size(json:encode(Value)) =< Limit, matches(Schema, Value)} of
                 {true, true, true, true} -> {ok, {signal, TaskId, Value}};
                 {_, _, false, _} -> loom_workflow:error_result(output_limit_exceeded);

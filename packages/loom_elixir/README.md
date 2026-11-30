@@ -788,6 +788,23 @@ most once. `publish_event/3` reports the runs it resumed and cancelled in `resum
 and `cancelled`; delivery acts as the run's own context, under its current authority.
 A scope holds at most 1,000 waiting watches per event type.
 
+To wait for whichever comes first, an event, a signal, the next message or a
+timeout, use `Loom.Journal.wait_any/4`:
+
+```elixir
+case Loom.Journal.wait_any(options, "turn", %{
+       "reply" => :message,
+       "approved" => {:signal, "approved"},
+       "paid" => {:event, "payment.completed", [%{path: ["order"], equals: order_id}]}
+     }, 600_000) do
+  {:ok, "paid", %{"payload" => payment}} -> ...
+  {:ok, name, value} -> ...
+  :timeout -> ...
+end
+```
+
+See [waiting for the first of several things](../../docs/execution-primitives.md#waiting-for-the-first-of-several-things).
+
 ## Run output streams
 
 Any embedded operation can append progress, partial results or model tokens to its
