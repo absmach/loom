@@ -513,7 +513,8 @@ defmodule Loom do
         step_id: "search", step_inputs: [%{step_id: "search", input: %{"query" => "fixed"}}]})
 
   The original must be completed, failed, rejected or cancelled
-  (`run_not_finished`), and `step_id` one of its definition's steps
+  (`run_not_finished`), unless `allow_active: true` forks a run that is still
+  active (see `fork/3`), and `step_id` one of its definition's steps
   (`unknown_step`). Same authority as `replay/3`. The new run reports
   `rewound_from` (`%{workflow_id, step_id}`), its reused steps carry
   `reused: true`, and it uses the current worker build. Returns
@@ -521,6 +522,18 @@ defmodule Loom do
   """
   def rewind(instance, context, command),
     do: call(fn -> :loom_control.rewind(instance, context, command) end)
+
+  @doc """
+  Forks a run, active or finished, from `step_id`: `rewind/3` with
+  `allow_active: true`. The new run reuses the steps outside the forked part and
+  runs the rest, for example with other `step_inputs`, while the original goes on
+  unchanged. A step that is running outside the forked part refuses the fork
+  (`step_still_running`); a suspended or cancelling run cannot fork
+  (`run_not_finished`). Recorded calls are copied as they were when the fork was
+  made (`rewound_from.forked_at_unix_ms`).
+  """
+  def fork(instance, context, command),
+    do: rewind(instance, context, Map.put(command, :allow_active, true))
 
   @doc """
   Completes a waitpoint token created by a journaled step

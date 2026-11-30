@@ -364,7 +364,8 @@ rewind_call(Instance, Context, Command, Also) ->
                                     %% A step given a corrected input runs again, with what depends on it.
                                     Corrected = [S || #{step_id := S} <- Inputs],
                                     case loom_rewind:plan(P, maps:get(step_id, Command), maps:get(journal, Command, reuse),
-                                            loom_services:store(Options), Also ++ Corrected) of
+                                            loom_services:store(Options), Also ++ Corrected,
+                                            maps:get(allow_active, Command, false)) of
                                         {ok, Plan} ->
                                             CommandId = maps:get(command_id, Command),
                                             Rewind = (maps:with([priority, tags, session], Original))#{schema_version => 1,

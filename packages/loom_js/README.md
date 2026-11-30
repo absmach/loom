@@ -56,6 +56,7 @@ await loom.signal(workflow_id, { command_id: "approve-42", expected_revision: ru
 | `messageWithStart({ key, workflow, version, host_run_id, input, message_id, value })` | `POST /v1/runs/message-with-start`: message the key's active run, or start it first ([signal-with-start](../../docs/execution-primitives.md#message-with-start)) |
 | `replay(id, { command_id, input? })` | `POST /v1/runs/{id}/replay`: the same definition again as a new run |
 | `rewind(id, { command_id, step_id, journal? })` | `POST /v1/runs/{id}/rewind`: a finished run again from one step, reusing the other steps' results and unchanged recorded calls |
+| `fork(id, { command_id, step_id, step_inputs? })` | `POST /v1/runs/{id}/fork`: the same from a run that is still active, which goes on ([forking](../../docs/execution-primitives.md#forking-a-run-that-is-still-active)) |
 | `sendRequest(id, { requestId, stepId, name, value, timeoutMs })` | `POST /v1/runs/{id}/requests`; resolves with the step's response |
 | `follow(id, { after, waitMs })` | The run's output stream (see below) |
 | `request(method, path, body)` | Any other route in the [HTTP API](../loom_server/API.md) |

@@ -168,6 +168,13 @@ defmodule Loom.Client do
   """
   def rewind(client, id, body), do: request(client, :post, path(id) <> "/rewind", body)
 
+  @doc """
+  Fork a run, active or finished, from one step: a rewind that may start from a
+  run that is still active. Takes rewind's body; a step still running outside the
+  forked part refuses it (`step_still_running`).
+  """
+  def fork(client, id, body), do: request(client, :post, path(id) <> "/fork", body)
+
   @doc "Complete a waitpoint token with a JSON `value`; the token itself is the authority."
   def complete_waitpoint(client, token, value),
     do:

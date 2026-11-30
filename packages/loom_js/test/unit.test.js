@@ -253,6 +253,14 @@ test("the client retries a lost reply with the same body, then gives up", async 
   await assert.rejects(down.getRun("x"), TransportError);
 });
 
+test("fork posts to the run's fork route", async () => {
+  const { impl, calls } = fakeFetch([{ body: { workflow_id: "f", reused_steps: ["a"], rerun_steps: ["b"] } }]);
+  const client = new Client({ url: "http://loom", token: "t", fetch: impl });
+  assert.equal((await client.fork("r/1", { command_id: "f1", step_id: "b" })).workflow_id, "f");
+  assert.equal(calls[0].url, "http://loom/v1/runs/r%2F1/fork");
+  assert.deepEqual(calls[0].body, { command_id: "f1", step_id: "b" });
+});
+
 test("a request's value and response go through the client's codec", async () => {
   const codec = { encode: async (v) => ({ sealed: v }), decode: async (v) => (v && "sealed" in v ? v.sealed : v) };
   const { impl, calls } = fakeFetch([{ body: { response: { sealed: { answer: "HI" } } } }]);

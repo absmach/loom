@@ -162,6 +162,11 @@ def generate():
         body=obj({"command_id": ID, "input": JSON_VALUE, "host_run_id": ID}, ["input", "host_run_id"]))
     add("rewind", "post", run + "/rewind",
         body=obj({"command_id": ID, "step_id": ID, "host_run_id": ID, "journal": enum("reuse", "fresh"),
+                  "step_inputs": array(obj({"step_id": ID, "input": JSON_VALUE}), 1, 32),
+                  "allow_active": BOOL},
+                 ["host_run_id", "journal", "step_inputs", "allow_active"]))
+    add("fork", "post", run + "/fork",
+        body=obj({"command_id": ID, "step_id": ID, "host_run_id": ID, "journal": enum("reuse", "fresh"),
                   "step_inputs": array(obj({"step_id": ID, "input": JSON_VALUE}), 1, 32)},
                  ["host_run_id", "journal", "step_inputs"]))
     add("list", "get", "/v1/runs", LIST)

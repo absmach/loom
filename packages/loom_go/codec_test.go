@@ -132,3 +132,21 @@ func TestSendRequestEncryptsTheValueAndDecryptsTheResponse(t *testing.T) {
 		t.Fatalf("sent %v", sent)
 	}
 }
+
+func TestForkPostsToTheForkRoute(t *testing.T) {
+	var path string
+	var sent map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.EscapedPath()
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"workflow_id":"f"}`))
+	}))
+	defer srv.Close()
+	reply, err := NewClient(srv.URL, "app").Fork(context.Background(), "r/1", "b", "f1",
+		map[string]any{"journal": "fresh"})
+	if err != nil || reply["workflow_id"] != "f" || path != "/v1/runs/r%2F1/fork" ||
+		sent["command_id"] != "f1" || sent["step_id"] != "b" || sent["journal"] != "fresh" {
+		t.Fatalf("fork %v %v %s %v", reply, err, path, sent)
+	}
+}

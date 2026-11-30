@@ -543,6 +543,8 @@ schema(message) -> object(#{schema_version => version, workflow_id => id, messag
 %% Run a finished run again from one step, reusing the others' results.
 schema(rewind) -> object(#{schema_version => version, command_id => id, workflow_id => id,
     step_id => id, host_run_id => {optional, id}, journal => {optional, {enum, [reuse, fresh]}},
+    %% Fork a run that is still active (loom_rewind): the original keeps running.
+    allow_active => {optional, {enum, [true, false]}},
     %% Corrected inputs for steps that run again (each also reruns with its dependents).
     step_inputs => {optional, {list, object(#{step_id => id, input => json}), 1, 32}}});
 schema(signal) -> object(#{schema_version => version, command_id => id,

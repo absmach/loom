@@ -124,7 +124,7 @@ run, err := app.WaitFor(ctx, id) // until it finishes, or ctx ends
 | `GetRun`, `ListRuns(ListOptions)`, `WaitFor(ctx, id, statuses...)` | Read runs; `Run` has `Status()`, `ID()` and `Revision()` |
 | `Events`, `Journal`, `Stream` | A run's events, a journaled step's entries, its output stream |
 | `Signal`, `Cancel`, `Resume` | At the run's current revision, read again if the run moved on meanwhile |
-| `Pause`, `Unpause`, `Rewind`, `Replay` | Control a run |
+| `Pause`, `Unpause`, `Rewind`, `Fork`, `Replay` | Control a run; `Fork` rewinds a run that is still active ([forking](../../docs/execution-primitives.md#forking-a-run-that-is-still-active)) |
 | `Answer` | [Answer a question](../../docs/execution-primitives.md#asking-a-person-from-agent-code) a step asked |
 | `ResolveStep` | [Complete or skip a stuck step](../../docs/execution-primitives.md#completing-or-skipping-a-stuck-step) |
 | `SendMessage`, `MessageWithStart`, `Query`, `SendRequest`, `UpdateMetadata` | Talk to a running run |

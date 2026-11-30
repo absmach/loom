@@ -21,9 +21,17 @@
 %% A run whose ending was compensated (loom_saga) had the work of its
 %% compensated steps and calls undone: those steps and every step after them
 %% run again, and no compensated call is copied.
+%%
+%% With `allow_active` the source may still be running: the new run is a fork
+%% and both go on. Steps outside the rewound part are reused only once they
+%% completed or were skipped; one that is running then refuses the fork
+%% (step_still_running), so its work is never started twice unseen. Steps inside
+%% the rewound part run in both runs, which is what a fork asks for. The fork
+%% copies the calls recorded by the time it was made (`forked_at_unix_ms`), not
+%% those the original records later. A suspended or cancelling run cannot fork.
 -module(loom_rewind).
 -include_lib("loom_store/include/loom_store.hrl").
--export([plan/4, plan/5, seed/2, journal_writes/2]).
+-export([plan/4, plan/5, plan/6, seed/2, journal_writes/2]).
 
 -define(FINISHED, [completed, failed, rejected, cancelled]).
 
@@ -32,15 +40,23 @@ plan(P, StepId, Journal, Store) -> plan(P, StepId, Journal, Store, []).
 
 %% `Also` names more source steps that must run again, with what depends on
 %% them (bad-deploy recovery: every step a bad worker build ran).
-plan(P, StepId, Journal, Store, Also) ->
+plan(P, StepId, Journal, Store, Also) -> plan(P, StepId, Journal, Store, Also, false).
+
+%% `AllowActive`: fork a run that is still active.
+plan(P, StepId, Journal, Store, Also, AllowActive) ->
     W = loom_workflow:metadata(P),
-    case lists:member(P#project.status, ?FINISHED) of
+    Active = AllowActive =:= true andalso P#project.status =:= active,
+    case lists:member(P#project.status, ?FINISHED) orelse Active of
         false -> loom_workflow:error_result(run_not_finished);
         true ->
             Source = maps:get(steps, maps:get(definition, maps:get(submission, W))),
             case lists:any(fun(#{id := Id}) -> Id =:= StepId end, Source) of
                 false -> loom_workflow:error_result(unknown_step);
-                true -> plan(P, W, Source, StepId, Journal, Store, Also)
+                true ->
+                    case plan(P, W, Source, StepId, Journal, Store, Also) of
+                        {ok, Plan} when Active -> {ok, Plan#{forked_at_unix_ms => loom_clock:now_ms()}};
+                        Planned -> Planned
+                    end
             end
     end.
 
@@ -71,8 +87,11 @@ plan(P, W, Source, StepId, Journal, Store, Also) ->
     Repeated = [Id || #{id := Id} <- Outside, not lists:member(Id, Reused)],
     Executions = loom_store:workflow_records(Store, executions, P#project.id),
     Uncertain = [Id || Id <- Repeated, uncertain(Members(Id), Ids, Tasks, Executions)],
-    case Uncertain of
-        [] ->
+    %% An active source's step that is running now (a finished run has none).
+    Running = [Id || Id <- Uncertain, running(Members(Id), Ids, Tasks)],
+    case {Uncertain, Running} of
+        {_, [_ | _]} -> {error, #{code => step_still_running, steps => Running}};
+        {[], []} ->
             Seed = maps:from_list([{E, seed_entry(P, maps:get(E, Tasks))} || Id <- Reused, E <- Members(Id)]),
             Rerun1 = [Id || #{id := Id} <- Source, not lists:member(Id, Reused)],
             %% Where each rerun step's recorded journal is, read when its tasks start.
@@ -84,6 +103,14 @@ plan(P, W, Source, StepId, Journal, Store, Also) ->
                 journal => Journal, journal_from => Copied}};
         _ -> {error, #{code => rewind_repeats_uncertain_effect, steps => Uncertain}}
     end.
+
+running(Expanded, Ids, Tasks) ->
+    lists:any(fun(E) ->
+        case maps:find(E, Tasks) of
+            {ok, #task{id = TaskId, status = S}} -> TaskId =:= maps:get(E, Ids) andalso lists:member(S, [running, ready]);
+            error -> false
+        end
+    end, Expanded).
 
 %% The step and every step that depends on it, directly or not.
 descendants(Source, StepId) -> descendants(Source, [StepId], sets:new([{version, 2}])).
@@ -114,7 +141,8 @@ seed_entry(P, #task{id = TaskId, status = Status, execution_history = History}) 
 journal_writes(P, Store) ->
     W = loom_workflow:metadata(P),
     case {maps:get(rewind_journal, W, #{}), maps:get(rewound_from, W, null)} of
-        {From, #{workflow_id := Original}} when map_size(From) > 0 ->
+        {From, #{workflow_id := Original} = Origin} when map_size(From) > 0 ->
+            AsOf = maps:get(forked_at_unix_ms, Origin, null),
             Ids = maps:get(task_ids, W),
             Compensated = case loom_store:get(Store, projects, Original) of
                 {ok, O} -> maps:is_key(compensation, loom_workflow:metadata(O));
@@ -125,13 +153,18 @@ journal_writes(P, Store) ->
                     rewound_from => Original, reused_count => 0}}}
              || {Expanded, OriginalTask} <- maps:to_list(From),
                 #journal_entry{id = {_, _, Key}, data = D} <- loom_store:journal_entries(Store, Original, OriginalTask),
-                copied(D), not (Compensated andalso maps:is_key(compensate, D))];
+                copied(D), recorded_by(D, AsOf), not (Compensated andalso maps:is_key(compensate, D))];
         _ -> []
     end.
 
 copied(#{kind := Kind, status := Status}) ->
     lists:member(Kind, [call, sleep, wait]) andalso lists:member(Status, [completed, uncertain]);
 copied(_) -> false.
+
+%% A fork copies what the original had recorded when the fork was made.
+recorded_by(_, null) -> true;
+recorded_by(#{finished_at_unix_ms := F}, AsOf) when is_integer(F) -> F =< AsOf;
+recorded_by(#{began_at_unix_ms := B}, AsOf) -> B =< AsOf.
 
 %% Apply a planned seed to freshly built tasks of the new run.
 seed(Tasks, Seed) when map_size(Seed) =:= 0 -> Tasks;

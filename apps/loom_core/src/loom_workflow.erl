@@ -38,10 +38,12 @@ build(Options, Context, Command) ->
         {ok, #{workflow_id := From, step_id := Step, reused := Reused, seed := Seed,
                 journal := Journal, journal_from := JournalFrom} = Plan} ->
             %% Steps rerun with a corrected input are named where the run came from.
-            Origin = case maps:get(corrected, Plan, []) of
+            Origin0 = case maps:get(corrected, Plan, []) of
                 [] -> #{workflow_id => From, step_id => Step};
                 Corrected -> #{workflow_id => From, step_id => Step, corrected_inputs => Corrected}
             end,
+            %% A fork of a run that was still active says when it was made.
+            Origin = maps:merge(Origin0, maps:with([forked_at_unix_ms], Plan)),
             {hash([Digest0, From, Step, atom_to_binary(Journal)]), #{rewound_from => Origin,
                 rewind_reused => Reused, rewind_seed => Seed, rewind_journal => JournalFrom}};
         error -> {Digest0, #{}}

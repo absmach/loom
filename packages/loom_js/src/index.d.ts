@@ -164,6 +164,16 @@ export class Client {
     journal?: "reuse" | "fresh";
     /** Corrected inputs; each corrected step also runs again, with what depends on it. */
     step_inputs?: Array<{ step_id: string; input: Json }>;
+    /** Also fork a run that is still active. */
+    allow_active?: boolean;
+  }): Promise<{ workflow_id: string; reused_steps: string[]; rerun_steps: string[] }>;
+  /** Fork a run, active or finished, from a step (POST /v1/runs/{id}/fork). */
+  fork(runId: string, body: {
+    command_id: string;
+    step_id: string;
+    host_run_id?: string;
+    journal?: "reuse" | "fresh";
+    step_inputs?: Array<{ step_id: string; input: Json }>;
   }): Promise<{ workflow_id: string; reused_steps: string[]; rerun_steps: string[] }>;
   sendRequest(runId: string, request: { requestId: string; stepId: string; name: string; value: Json; timeoutMs?: number }): Promise<Json>;
   follow(runId: string, options?: FollowOptions): AsyncGenerator<StreamEntry, void>;

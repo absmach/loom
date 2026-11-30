@@ -190,9 +190,20 @@ export class Client {
    * step_inputs? }. That step and every step after it run again; the others keep their
    * results, and with journal "reuse" (the default) unchanged recorded calls are reused.
    * step_inputs ([{ step_id, input }]) corrects steps' inputs; each also runs again.
+   * allow_active: true also forks a run that is still active (see fork).
    */
   rewind(runId, body) {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/rewind`, body);
+  }
+
+  /**
+   * Fork a run, active or finished, from one step into a new run that reuses the
+   * steps before it and runs from there (for example with other step_inputs); the
+   * original goes on unchanged. A step still running outside the forked part
+   * refuses it (step_still_running). Takes rewind's body.
+   */
+  fork(runId, body) {
+    return this.post(`/v1/runs/${encodeURIComponent(runId)}/fork`, body);
   }
 
   /** Development server only (`mix loom.serve`): the virtual clock. */

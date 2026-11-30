@@ -187,7 +187,21 @@ defmodule Loom.Dashboard.RunControlsTest do
 
     assert html =~ "Paused" and html =~ "looping" and html =~ "ana"
     assert html =~ "Started detached by" and html =~ "wf-parent"
-    assert html =~ "with corrected input for search"
+    assert html =~ "with corrected input for search" and html =~ "Rewound from"
+
+    forked =
+      render_component(&Components.run_origin/1,
+        run: %{
+          pause: :null,
+          started_by: :null,
+          rewound_from: %{workflow_id: "wf-live", step_id: "draft", forked_at_unix_ms: 1}
+        },
+        base: "/loom",
+        params: %{}
+      )
+
+    assert forked =~ "Forked from" and forked =~ "wf-live"
+    refute forked =~ "Rewound from"
 
     quiet =
       render_component(&Components.run_origin/1,

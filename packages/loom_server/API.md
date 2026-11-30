@@ -112,10 +112,17 @@ steps that run again reuse their recorded calls whose input is unchanged. The re
 lists `reused_steps` and `rerun_steps`; the new run reports `rewound_from` and marks
 reused steps `reused: true`. See
 [Rewind](../../docs/execution-primitives.md#rewind-from-a-step). Errors:
-`run_not_finished` (409) for an active or suspended run, `unknown_step` (422),
+`run_not_finished` (409) for an active or suspended run (unless `allow_active: true`),
+`step_still_running` (409, with `steps`) when a forked active run has a running step
+outside the part that runs again, `unknown_step` (422),
 `step_input_not_supported` (422) for a step without an input, and
 `idempotency_conflict` (409) when the `command_id` was used with another step or
 other corrections.
+
+`allow_active: true` also forks a run that is still active; `POST /v1/runs/:run/fork`
+(`Loom.Client.fork/3`, `Loom.fork/3`) is the same with it set. The new run's
+`rewound_from` then has `forked_at_unix_ms`, and its journaled steps copy the calls
+recorded by then. See [Forking a run](../../docs/execution-primitives.md#forking-a-run-that-is-still-active).
 
 ### Waitpoint tokens
 

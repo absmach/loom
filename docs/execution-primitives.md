@@ -227,6 +227,37 @@ Replay runs the whole definition again, optionally with a new input; rewind keep
 the run input (correcting step inputs if asked) and reuses everything before the
 chosen step.
 
+### Forking a run that is still active
+
+A fork is a rewind of a run that has not finished: an agent tries another path
+from a checkpoint while the original keeps going, for example a second answer from
+the same research with a different prompt:
+
+```js
+const { workflow_id } = await client.fork(runId, { command_id: "try-2", step_id: "draft",
+  step_inputs: [{ step_id: "draft", input: { style: "short" } }] });
+```
+
+`POST /v1/runs/:run/fork` takes rewind's body (`Loom.fork/3`, `Loom.Client.fork/3`,
+Python `client.fork`, Go `Fork`; or rewind with `allow_active: true`). Everything
+above applies, plus:
+
+- **Only finished work is reused.** A step outside the forked part is reused once it
+  completed or was skipped. One that is running when you fork refuses the fork
+  (`step_still_running`, 409, naming the steps), so its work is never started a
+  second time unseen; fork again once it finishes, or fork from that step to run it
+  in both runs.
+- **Both runs go on.** Steps in the forked part run in the original and in the fork,
+  each with its own attempts, effects and limits. Each new `command_id` makes another
+  fork of the same run.
+- **The journal is copied as of the fork.** A journaled step that runs again in the
+  fork reuses the calls the original had recorded when the fork was made
+  (`rewound_from.forked_at_unix_ms`), not those it records later, so an agent forked
+  mid-session keeps its earlier model calls without paying for them again. A wait
+  that was still open is waited for again in the fork.
+- A suspended or cancelling run cannot be forked (`run_not_finished`); reconcile it
+  first.
+
 ## Synchronous requests
 
 A request asks a running step something and returns its answer in the same call

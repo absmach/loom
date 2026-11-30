@@ -52,6 +52,35 @@ defmodule LoomRewindTest do
     end
   end
 
+  # A journaled agent mid-session: a billable plan call, then it waits for "go".
+  defmodule Session do
+    @behaviour Loom.Operation
+    def execute(envelope, %{owner: owner} = options) do
+      {:ok, plan} =
+        Loom.Journal.step(options, "plan", :billable, %{"v" => 1}, fn ->
+          send(owner, {:call, "plan"})
+          {:ok, %{"plan" => 1}}
+        end)
+
+      {:ok, _} = Loom.Journal.wait(options, "go", "go", 60_000)
+      Loom.Operation.result(envelope, :completed, plan)
+    end
+  end
+
+  # Runs until the test sends :go to the process it reports.
+  defmodule Block do
+    @behaviour Loom.Operation
+    def execute(envelope, %{owner: owner}) do
+      send(owner, {:blocked, self()})
+
+      receive do
+        :go -> Loom.Operation.result(envelope, :completed, %{"step" => "slow"})
+      after
+        10_000 -> Loom.Operation.result(envelope, :failed, %{"reason" => "never released"})
+      end
+    end
+  end
+
   defmodule Unsure do
     @behaviour Loom.Operation
     def execute(envelope, %{owner: owner}) do
@@ -82,6 +111,13 @@ defmodule LoomRewindTest do
            {"work", "1"} => %{module: Work, options: %{owner: self()}, effect: :read_only},
            {"agent", "1"} => %{
              module: Agent,
+             options: %{owner: self()},
+             effect: :billable,
+             journaled: true
+           },
+           {"block", "1"} => %{module: Block, options: %{owner: self()}, effect: :read_only},
+           {"session", "1"} => %{
+             module: Session,
              options: %{owner: self()},
              effect: :billable,
              journaled: true
@@ -129,6 +165,12 @@ defmodule LoomRewindTest do
         {:unsure, id, deps}, w ->
           Loom.Workflow.operation(w, id, "unsure", "1", dependencies: deps)
 
+        {:session, id, deps}, w ->
+          Loom.Workflow.operation(w, id, "session", "1", dependencies: deps)
+
+        {:block, id, deps}, w ->
+          Loom.Workflow.operation(w, id, "block", "1", dependencies: deps)
+
         {id, deps}, w ->
           Loom.Workflow.operation(w, id, "work", "1", dependencies: deps, input: %{"name" => id})
       end
@@ -163,6 +205,16 @@ defmodule LoomRewindTest do
   end
 
   defp step(snapshot, id), do: Enum.find(snapshot.steps, &(&1.id == id))
+
+  defp await_step(i, run, id, status, tries \\ 400) do
+    {:ok, snapshot} = Loom.get(i, @context, run)
+
+    cond do
+      step(snapshot, id).status == status -> snapshot
+      tries == 0 -> flunk("#{id} never reached #{status}")
+      true -> Process.sleep(25) && await_step(i, run, id, status, tries - 1)
+    end
+  end
 
   test "a failed run rewound from the failed step reuses the steps before and beside it", %{
     i: i
@@ -339,6 +391,126 @@ defmodule LoomRewindTest do
 
     {:ok, _} = Loom.Testing.await_status(i, @context, original, :suspended, timeout: 10_000)
     assert {:error, %{code: :run_not_finished}} = rewind(i, original, "uw1", "x")
+    # Nor forked while it is suspended.
+    assert {:error, %{code: :run_not_finished}} =
+             rewind(i, original, "uw2", "x", %{allow_active: true})
+  end
+
+  test "an active run forks from a step while the original goes on", %{i: i} do
+    d = definition([{"a", []}, {:gate, "g", ["a"]}, {"c", ["g"]}])
+
+    {:ok, %{workflow_id: original}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "fork", "fork", %{}))
+
+    {:ok, _} =
+      Loom.Testing.await_status(i, @context, original, :waiting_for_approval, timeout: 10_000)
+
+    assert ran() == ["a"]
+    before = System.os_time(:millisecond)
+
+    # Two forks of the same run: one reuses "a", the other gives "a" another input.
+    {:ok, reply} =
+      Loom.fork(i, @context, %{
+        schema_version: 1,
+        command_id: "f1",
+        workflow_id: original,
+        step_id: "g"
+      })
+
+    assert reply.reused_steps == ["a"] and reply.rerun_steps == ["g", "c"]
+
+    {:ok, other} =
+      Loom.fork(i, @context, %{
+        schema_version: 1,
+        command_id: "f2",
+        workflow_id: original,
+        step_id: "a",
+        step_inputs: [%{step_id: "a", input: %{"name" => "a2"}}]
+      })
+
+    assert other.reused_steps == [] and other.rerun_steps == ["a", "g", "c"]
+
+    {:ok, fork} =
+      Loom.Testing.await_status(i, @context, reply.workflow_id, :waiting_for_approval,
+        timeout: 10_000
+      )
+
+    assert step(fork, "a").reused and step(fork, "g").status == :waiting_gate
+    assert %{workflow_id: ^original, step_id: "g", forked_at_unix_ms: at} = fork.rewound_from
+    assert at >= before
+
+    {:ok, _} =
+      Loom.Testing.await_status(i, @context, other.workflow_id, :waiting_for_approval,
+        timeout: 10_000
+      )
+
+    assert ran() == ["a2"]
+
+    # The original is where it was.
+    {:ok, still} = Loom.get(i, @context, original)
+    assert {still.status, still.rewound_from} == {:waiting_for_approval, :null}
+  end
+
+  test "a journaled step forked mid-session reuses its recorded calls", %{i: i} do
+    d = definition([{:session, "agent", []}])
+
+    {:ok, %{workflow_id: original}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "session", "session", %{}))
+
+    await_step(i, original, "agent", :waiting_signal)
+    assert calls() == ["plan"]
+
+    {:ok, reply} =
+      Loom.fork(i, @context, %{
+        schema_version: 1,
+        command_id: "s1",
+        workflow_id: original,
+        step_id: "agent"
+      })
+
+    await_step(i, reply.workflow_id, "agent", :waiting_signal)
+
+    # The fork waits on its own, and its plan call was copied, not made again.
+    assert calls() == []
+    {:ok, %{entries: entries}} = Loom.journal(i, @context, reply.workflow_id, "agent")
+    plan = Enum.find(entries, &(&1.key == "plan"))
+    assert plan.rewound_from == original and plan.status == :completed
+  end
+
+  test "a step running outside the forked part refuses the fork", %{i: i} do
+    d = definition([{:block, "slow", []}, {"x", []}])
+
+    {:ok, %{workflow_id: original}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "busy", "busy", %{}))
+
+    assert_receive {:blocked, slow}, 5_000
+    await_step(i, original, "x", :completed)
+
+    assert {:error, %{code: :step_still_running, steps: ["slow"]}} =
+             Loom.fork(i, @context, %{
+               schema_version: 1,
+               command_id: "b1",
+               workflow_id: original,
+               step_id: "x"
+             })
+
+    # Forking from the running step itself runs it in both runs.
+    {:ok, reply} =
+      Loom.fork(i, @context, %{
+        schema_version: 1,
+        command_id: "b2",
+        workflow_id: original,
+        step_id: "slow"
+      })
+
+    assert reply.reused_steps == ["x"]
+    assert_receive {:blocked, forked}, 5_000
+    send(slow, :go)
+    send(forked, :go)
+    {:ok, _} = Loom.Testing.await_status(i, @context, original, :completed, timeout: 10_000)
+
+    {:ok, _} =
+      Loom.Testing.await_status(i, @context, reply.workflow_id, :completed, timeout: 10_000)
   end
 
   test "rewinding from a loop runs all its iterations again", %{i: i} do

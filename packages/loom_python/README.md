@@ -150,7 +150,7 @@ done = loom.wait_for(run, timeout=300)
 | `get_run(id)`, `list_runs(where=None, **filters)`, `wait_for(id, statuses, timeout)` | Read runs; `wait_for` returns once the run finishes (or reaches `statuses`) |
 | `events(id, after_sequence, limit, types)`, `journal(id, step_id)`, `follow(id)` | A run's events, a journaled step's entries, its output stream |
 | `signal(id, step_id, signal_name, value, command_id)`, `cancel(id, command_id, reason)`, `resume(id, command_id)` | Without `expected_revision` they act on the run's current revision, read again if the run moved on meanwhile |
-| `replay(id, command_id, input=...)`, `rewind(id, step_id, command_id, step_inputs=...)` | Run it again, whole or from a step |
+| `replay(id, command_id, input=...)`, `rewind(id, step_id, command_id, step_inputs=...)`, `fork(...)` | Run it again, whole or from a step; `fork` also from a run that is still active ([forking](../../docs/execution-primitives.md#forking-a-run-that-is-still-active)) |
 | `answer(id, step_id, answer, command_id, key=None)` | [Answer a question](../../docs/execution-primitives.md#asking-a-person-from-agent-code) a step asked |
 | `resolve_step(id, step_id, outcome, reason, command_id, output=None)` | [Complete or skip a stuck step](../../docs/execution-primitives.md#completing-or-skipping-a-stuck-step) |
 | `send_message`, `message_with_start`, `query`, `send_request`, `update_metadata` | Talk to a running run |

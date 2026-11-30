@@ -625,6 +625,25 @@ defmodule Loom.Server.Router do
     result(conn, reply)
   end
 
+  # A fork is a rewind that may start from a run that is still active.
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "runs", id, "fork"]} = conn,
+         config,
+         p,
+         body
+       ) do
+    if is_map_key(body, "allow_active") do
+      result(conn, {:error, %{code: :invalid_request}})
+    else
+      dispatch(
+        %{conn | path_info: ["v1", "runs", id, "rewind"]},
+        config,
+        p,
+        Map.put(body, "allow_active", true)
+      )
+    end
+  end
+
   defp dispatch(
          %{method: "POST", path_info: ["v1", "runs", id, "rewind"]} = conn,
          config,
@@ -632,15 +651,18 @@ defmodule Loom.Server.Router do
          body
        ) do
     reply =
-      case {keys(body, ~w(command_id step_id), ~w(host_run_id journal step_inputs)),
-            body["journal"], step_inputs(body["step_inputs"])} do
-        {:ok, journal, _} when journal not in [nil, "reuse", "fresh"] ->
+      case {keys(body, ~w(command_id step_id), ~w(host_run_id journal step_inputs allow_active)),
+            body["journal"], step_inputs(body["step_inputs"]), body["allow_active"]} do
+        {:ok, journal, _, _} when journal not in [nil, "reuse", "fresh"] ->
           {:error, %{code: :invalid_request}}
 
-        {:ok, _, :error} ->
+        {:ok, _, :error, _} ->
           {:error, %{code: :invalid_request}}
 
-        {:ok, _, {:ok, inputs}} ->
+        {:ok, _, _, active} when active not in [nil, true, false] ->
+          {:error, %{code: :invalid_request}}
+
+        {:ok, _, {:ok, inputs}, active} ->
           command =
             %{
               schema_version: 1,
@@ -662,10 +684,11 @@ defmodule Loom.Server.Router do
               end
             )
             |> then(&if(inputs, do: Map.put(&1, :step_inputs, inputs), else: &1))
+            |> then(&if(active, do: Map.put(&1, :allow_active, true), else: &1))
 
           Loom.rewind(config.instance, p.context, command)
 
-        {{:error, code}, _, _} ->
+        {{:error, code}, _, _, _} ->
           {:error, %{code: code}}
       end
 
@@ -1523,6 +1546,7 @@ defmodule Loom.Server.Router do
                :query_unavailable,
                :run_not_finished,
                :rewind_repeats_uncertain_effect,
+               :step_still_running,
                :query_limit_reached,
                :definition_version_conflict,
                :command_conflict,

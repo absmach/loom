@@ -161,6 +161,38 @@ defmodule Loom.Server.FlowHttpTest do
                "step_id" => "draft",
                "journal" => "maybe"
              })
+
+    assert {:error, %{status: 422}} =
+             Loom.Client.rewind(c.app, id, %{
+               "command_id" => "rw5",
+               "step_id" => "draft",
+               "allow_active" => "yes"
+             })
+
+    # Opting in forks it: the new run says where and when it came from.
+    assert {:ok, %{"workflow_id" => fork, "rerun_steps" => ["draft"]}} =
+             Loom.Client.rewind(c.app, id, %{
+               "command_id" => "rw6",
+               "step_id" => "draft",
+               "allow_active" => true
+             })
+
+    {:ok,
+     %{"rewound_from" => %{"workflow_id" => ^id, "step_id" => "draft", "forked_at_unix_ms" => at}}} =
+      Loom.Client.get(c.app, fork)
+
+    assert is_integer(at)
+
+    # The same over the fork route, which takes no allow_active of its own.
+    assert {:ok, %{"workflow_id" => _}} =
+             Loom.Client.fork(c.app, id, %{"command_id" => "rw7", "step_id" => "draft"})
+
+    assert {:error, %{status: 422}} =
+             Loom.Client.fork(c.app, id, %{
+               "command_id" => "rw8",
+               "step_id" => "draft",
+               "allow_active" => false
+             })
   end
 
   test "runs are searched by input and metadata over HTTP", c do

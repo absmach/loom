@@ -936,6 +936,13 @@ class BulkClientTest(unittest.TestCase):
             "command_id": "rw", "step_id": "b", "journal": "reuse",
             "step_inputs": [{"step_id": "b", "input": {"q": 1}}]}))
         calls.pop()
+        c.rewind("r", "b", "rw2", allow_active=True)
+        self.assertEqual(calls.pop()[2], {"command_id": "rw2", "step_id": "b", "journal": "reuse",
+                                          "allow_active": True})
+        c.fork("r/1", "b", "f1", step_inputs={"b": {"q": 2}})
+        self.assertEqual(calls.pop(), ("POST", "/v1/runs/r%2F1/fork", {
+            "command_id": "f1", "step_id": "b", "journal": "reuse",
+            "step_inputs": [{"step_id": "b", "input": {"q": 2}}]}))
         self.assertEqual(calls, [
             ("POST", "/v1/bulk/preview", {"operation": "cancel", "selection": {"tag": "x"}, "limit": 5}),
             ("POST", "/v1/bulk/select", {"command_id": "stop", "operation": "rewind",

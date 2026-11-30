@@ -320,13 +320,25 @@ func (c *Client) Unpause(ctx context.Context, id, commandID, reason string) (map
 }
 
 // Rewind runs a finished run again from stepID as a new run; options may set
-// "journal" ("reuse" or "fresh"), "host_run_id" and "step_inputs".
+// "journal" ("reuse" or "fresh"), "host_run_id", "step_inputs" and
+// "allow_active" (also fork a run that is still active; see Fork).
 func (c *Client) Rewind(ctx context.Context, id, stepID, commandID string, options map[string]any) (map[string]any, error) {
 	body := map[string]any{"command_id": commandID, "step_id": stepID}
 	for k, v := range options {
 		body[k] = v
 	}
 	return c.command(ctx, "/v1/runs/"+escape(id)+"/rewind", body)
+}
+
+// Fork starts a new run from stepID of a run that may still be active: the steps
+// before it are reused and the original goes on unchanged. Options are Rewind's;
+// a step still running outside the forked part refuses it (step_still_running).
+func (c *Client) Fork(ctx context.Context, id, stepID, commandID string, options map[string]any) (map[string]any, error) {
+	body := map[string]any{"command_id": commandID, "step_id": stepID}
+	for k, v := range options {
+		body[k] = v
+	}
+	return c.command(ctx, "/v1/runs/"+escape(id)+"/fork", body)
 }
 
 // Replay runs a recorded run's definition again as a new run; a nil input keeps the original.

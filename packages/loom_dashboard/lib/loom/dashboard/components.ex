@@ -2805,7 +2805,7 @@ defmodule Loom.Dashboard.Components do
         (step {@started_by.step_id}, {@started_by.key}); it outlives that run.
       </p>
       <p :if={@rewound_from} id="run-rewound-from">
-        Rewound from
+        {if Map.has_key?(@rewound_from, :forked_at_unix_ms), do: "Forked from", else: "Rewound from"}
         <.link navigate={Live.run_path(@base, @rewound_from.workflow_id, %{})}>{@rewound_from.workflow_id}</.link>
         at step {@rewound_from.step_id}<span :if={Map.get(@rewound_from, :corrected_inputs, []) != []}>, with corrected input for {Enum.join(@rewound_from.corrected_inputs, ", ")}</span>.
       </p>
