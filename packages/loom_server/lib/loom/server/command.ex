@@ -156,6 +156,8 @@ defmodule Loom.Server.Command do
               ]}}}}
         ],
     clear_step_cache: [:namespace],
+    put_memory: [{:value, :json}, {:expected_revision, :optional}],
+    delete_memory: [{:expected_revision, :optional}],
     set_rate_limit:
       @revision ++
         [

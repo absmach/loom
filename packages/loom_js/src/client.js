@@ -168,6 +168,32 @@ export class Client {
   }
 
   /**
+   * Read one key of the caller's scope's durable memory: { store, key, value,
+   * revision, updated_at_unix_ms, updated_by } (revision 0: absent).
+   */
+  async getMemory(store, key) {
+    const reply = await this.get(`/v1/memory/${encodeURIComponent(store)}/${encodeURIComponent(key)}`);
+    return { ...reply, value: await this.codec.decode(reply.value) };
+  }
+
+  /**
+   * Write one key of the caller's scope's durable memory. With `expectedRevision`
+   * (0: the key must not exist) a mismatch rejects with stale_revision.
+   * Resolves { written, revision }.
+   */
+  async putMemory(store, key, value, { expectedRevision } = {}) {
+    const body = { value: await this.codec.encode(value ?? null) };
+    if (expectedRevision !== undefined && expectedRevision !== null) body.expected_revision = expectedRevision;
+    return this.post(`/v1/memory/${encodeURIComponent(store)}/${encodeURIComponent(key)}`, body);
+  }
+
+  /** Delete one key of the caller's scope's durable memory. Resolves { deleted }. */
+  deleteMemory(store, key, { expectedRevision } = {}) {
+    const body = expectedRevision !== undefined && expectedRevision !== null ? { expected_revision: expectedRevision } : {};
+    return this.post(`/v1/memory/${encodeURIComponent(store)}/${encodeURIComponent(key)}/delete`, body);
+  }
+
+  /**
    * The instance's shared rate limiters and their busiest buckets: { limiters:
    * [{ name, limit, period_ms, partition, max_keys, active_keys, buckets: [{ key,
    * available, full_in_ms }] }] }.

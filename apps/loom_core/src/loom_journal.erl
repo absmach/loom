@@ -101,6 +101,27 @@ begin_record(Options, Envelope, #{key := Key, kind := rate_limit_settle, acquire
                 end
             end)
     end;
+%% Keyed durable state (loom_memory): read, write or delete one key of a store
+%% in the run's scope, applied in the commit that records the entry. A later
+%% attempt gets the recorded value or result back; a failed `expected_revision`
+%% is a result (`written`/`deleted` false with the current revision).
+begin_record(Options, Envelope, #{key := Key, kind := Kind} = Request)
+        when Kind =:= memory_get; Kind =:= memory_put; Kind =:= memory_delete ->
+    case {valid_key(Key), memory_input(Kind, Request)} of
+        {true, {ok, Input}} ->
+            case digest(Input) of
+                {ok, Digest} ->
+                    Store = loom_services:store(Options),
+                    loom_store:transaction(Store, fun() ->
+                        case current(Store, Options, Envelope) of
+                            {ok, E} -> memory_current(Store, Envelope, E, Key, Kind, Digest, Request);
+                            Error -> Error
+                        end
+                    end);
+                Error -> Error
+            end;
+        _ -> err(invalid_request)
+    end;
 begin_record(Options, Envelope, #{key := Key} = Request) ->
     case maps:get(kind, Request, call) =:= call andalso fault(Options, Envelope, Key, before_call) of
         true -> loom_fault:crash(Options, loom_services:store(Options), Envelope);
@@ -164,6 +185,11 @@ replay_spec(#{kind := rate_limit, limiter := Name} = R) ->
         <<"units">> => maps:get(units, R, 1)});
 replay_spec(#{kind := rate_limit_settle, acquired_key := Of, units := Used}) ->
     spec(rate_limit_settle, read_only, #{<<"acquired_key">> => Of, <<"units">> => Used});
+replay_spec(#{kind := Kind} = R) when Kind =:= memory_get; Kind =:= memory_put; Kind =:= memory_delete ->
+    case memory_input(Kind, R) of
+        {ok, Input} -> spec(Kind, memory_effect(Kind), Input);
+        error -> err(invalid_request)
+    end;
 replay_spec(#{key := Key} = R) ->
     case {valid_key(Key), normalize(R)} of
         {true, {ok, Kind, Effect, Input, _}} -> spec(Kind, Effect, Input);
@@ -666,6 +692,78 @@ settle_current(Options, Store, Envelope, E, Key, Digest, Of, Used) ->
         {ok, _} -> err(journal_divergence)
     end.
 
+memory_input(Kind, R) ->
+    Name = maps:get(store, R, undefined), MemoryKey = maps:get(memory_key, R, undefined),
+    Expected = maps:get(expected_revision, R, null),
+    case valid_key(Name) andalso valid_key(MemoryKey)
+            andalso (Expected =:= null orelse is_integer(Expected) andalso Expected >= 0 andalso Expected =< 9007199254740991) of
+        false -> error;
+        true when Kind =:= memory_get -> {ok, #{<<"store">> => Name, <<"key">> => MemoryKey}};
+        true when Kind =:= memory_put ->
+            {ok, #{<<"store">> => Name, <<"key">> => MemoryKey, <<"value">> => maps:get(value, R, null),
+                <<"expected_revision">> => Expected}};
+        true -> {ok, #{<<"store">> => Name, <<"key">> => MemoryKey, <<"expected_revision">> => Expected}}
+    end.
+
+memory_effect(memory_get) -> read_only;
+memory_effect(_) -> idempotent_mutation.
+
+%% A run rewound from another reads memory afresh (it may have changed since);
+%% a write it would repeat unchanged is reused, not applied again.
+memory_current(Store, Envelope, E, Key, Kind, Digest, Request) ->
+    Id = id(Envelope, Key), Attempt = E#execution.id, Effect = memory_effect(Kind),
+    Found = case loom_store:get(Store, journal_entries, Id) of
+        {ok, #journal_entry{data = #{rewound := true, kind := memory_get}}} -> {error, not_found};
+        Other -> rewound(Other, Kind, Effect, Digest)
+    end,
+    case Found of
+        {error, not_found} ->
+            case length(entries(Store, Envelope)) < ?MAX_ENTRIES of
+                false -> err(journal_limit_reached);
+                true ->
+                    Now = loom_clock:now_ms(),
+                    Base = #{version => 1, key => Key, kind => Kind, effect => Effect, input_digest => Digest,
+                        attempt_id => Attempt, generation => E#execution.attempt, began_at_unix_ms => Now,
+                        finished_at_unix_ms => null, result => null, receipt_ref => null, reused_count => 0,
+                        store => maps:get(store, Request), memory_key => maps:get(memory_key, Request)},
+                    case memory_apply(Store, Envelope, Kind, Request) of
+                        {ok, Result} -> completed_entry(Store, Id, Base, Result);
+                        {error, Code} -> err(Code)
+                    end
+            end;
+        {ok, #journal_entry{data = #{kind := Kind, input_digest := Digest} = D}} ->
+            resolve(Store, Id, D, Attempt, E#execution.attempt, #{});
+        {ok, _} -> err(journal_divergence)
+    end.
+
+memory_apply(Store, Envelope, Kind, #{store := Name, memory_key := MemoryKey} = R) ->
+    Scope = maps:get(scope, Envelope), Expected = maps:get(expected_revision, R, null),
+    {ok, P} = loom_store:get(Store, projects, maps:get(workflow_id, Envelope)),
+    By = #{workflow_id => P#project.id, step_id => maps:get(id, loom_workflow:step(P, maps:get(task_id, Envelope)))},
+    case Kind of
+        memory_get ->
+            case loom_memory:read(Store, Scope, Name, MemoryKey) of
+                none -> {ok, #{<<"value">> => null, <<"revision">> => 0}};
+                #{value := V, revision := Rev} ->
+                    Used = lists:sum([value_size(maps:get(result, D)) || #journal_entry{data = D} <- entries(Store, Envelope)]),
+                    case Used + value_size(V) =< ?MAX_STEP_BYTES of
+                        true -> {ok, #{<<"value">> => V, <<"revision">> => Rev}};
+                        false -> {error, journal_limit_reached}
+                    end
+            end;
+        memory_put ->
+            case loom_memory:write(Store, Scope, Name, MemoryKey, maps:get(value, R, null), Expected, By) of
+                {ok, Rev} -> {ok, #{<<"written">> => true, <<"revision">> => Rev}};
+                {conflict, Rev} -> {ok, #{<<"written">> => false, <<"revision">> => Rev}};
+                {error, _} = Error -> Error
+            end;
+        memory_delete ->
+            case loom_memory:remove(Store, Scope, Name, MemoryKey, Expected, By) of
+                {ok, Deleted} -> {ok, #{<<"deleted">> => Deleted, <<"revision">> => 0}};
+                {conflict, Rev} -> {ok, #{<<"deleted">> => false, <<"revision">> => Rev}}
+            end
+    end.
+
 wait_entry(Store, Envelope, Id, Base, Pause, Now) ->
     Deadline = min(Now + maps:get(duration_ms, Pause, maps:get(timeout_ms, Pause, 0)), workflow_deadline(Store, Envelope)),
     put(Store, Id, maps:merge(Base#{status => waiting, deadline_unix_ms => Deadline,
@@ -1093,6 +1191,7 @@ projection(#journal_entry{data = D}) ->
     maps:with([key, kind, effect, status, attempt_id, generation, began_at_unix_ms,
         finished_at_unix_ms, result, receipt_ref, reused_count, deadline_unix_ms, signal_name, wait_outcome,
         response, responded_at_unix_ms, rewound_from, limiter, limit_key, units, granted, settled_units, cached_from,
+        store, memory_key,
         circuit_breaker, compensate, tries, last_error, retry_at_unix_ms, retry_of], D).
 
 %% The attempt must be the step's live running attempt under an active run.

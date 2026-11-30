@@ -597,6 +597,24 @@ test("rateLimit waits in the worker for a short retry, yields for a long one and
   assert.deepEqual(settle.calls[0][1], { ...IDENTITY, key: "tokens:settle", kind: "rate_limit_settle", acquired_key: "tokens", units: 1 });
 });
 
+test("updateMemory reads again when another writer got there first", async () => {
+  const client = new FakeClient([
+    { state: "completed", result: { value: { visits: 1 }, revision: 4 } },
+    { state: "completed", result: { written: false, revision: 7 } },
+    { state: "completed", result: { value: { visits: 5 }, revision: 7 } },
+    { state: "completed", result: { written: true, revision: 8 } },
+  ]);
+  const ctx = new Context(client, IDENTITY, {});
+  const seen = [];
+  const done = await ctx.updateMemory("visit", "profiles", "u1", (v) => { seen.push(v); return { visits: (v?.visits ?? 0) + 1 }; });
+  assert.deepEqual(done, { value: { visits: 6 }, revision: 8 });
+  assert.deepEqual(seen, [{ visits: 1 }, { visits: 5 }]);
+  assert.deepEqual(client.calls.map((c) => c[1].key), ["visit:get:0", "visit:put:0", "visit:get:1", "visit:put:1"]);
+  assert.deepEqual(client.calls[1][1], { ...IDENTITY, key: "visit:put:0", kind: "memory_put", store: "profiles",
+    memory_key: "u1", value: { visits: 2 }, expected_revision: 4 });
+  assert.deepEqual(client.calls[0][1], { ...IDENTITY, key: "visit:get:0", kind: "memory_get", store: "profiles", memory_key: "u1" });
+});
+
 test("a step guarded by a circuit breaker waits for a short retry and yields for a long one", async () => {
   const client = new FakeClient([
     { state: "retry", retry_after_ms: 5 },

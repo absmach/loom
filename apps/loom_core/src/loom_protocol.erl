@@ -410,6 +410,12 @@ schema(set_worker_build) -> object(#{schema_version => version, command_id => id
     %% Gradual rollout: a share of new pinned runs takes `build` (null ends it).
     ramp => {optional, ramp}});
 schema(worker_build_query) -> object(#{schema_version => version});
+%% Keyed durable state (loom_memory): one key of a named store.
+schema(memory_query) -> object(#{schema_version => version, store => id, key => id});
+schema(put_memory) -> object(#{schema_version => version, store => id, key => id, value => json,
+    expected_revision => {optional, revision}});
+schema(delete_memory) -> object(#{schema_version => version, store => id, key => id,
+    expected_revision => {optional, revision}});
 %% Add, change or remove one shared rate limiter (loom_rate_limit).
 schema(set_rate_limit) -> object(#{schema_version => version, command_id => id,
     expected_revision => revision, limiter => id, reason => {text, 4096},

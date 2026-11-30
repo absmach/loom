@@ -1389,6 +1389,19 @@ Only `:read_only` and `:billable` work is cached, per scope. A cached step has
 no attempt and shows `cached_from`; `Loom.clear_step_cache/3` empties a
 namespace. See [cross-run cache](../../docs/execution-primitives.md#cross-run-cache).
 
+## Durable memory
+
+```elixir
+{:ok, %{"value" => profile}} = Loom.Journal.get_memory(options, "profile", "profiles", user_id)
+{:ok, _} = Loom.Journal.update_memory(options, "learned", "profiles", user_id, &Map.put(&1 || %{}, "tone", "brief"))
+```
+
+Keyed JSON state per scope that outlives runs, read and written once per journal
+entry; `put_memory/6` with `expected_revision:` is a compare-and-set whose
+mismatch is a result (`"written" => false`). Hosts use `Loom.get_memory/4`,
+`Loom.put_memory/6` and `Loom.delete_memory/5` (`:read_memory`, `:write_memory`).
+See [durable memory](../../docs/execution-primitives.md#durable-memory).
+
 ## Runtime outstanding-operation admission
 
 ```elixir

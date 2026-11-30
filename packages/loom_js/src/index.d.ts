@@ -140,6 +140,11 @@ export class Client {
   /** Ask the running step's code (ctx.onQuery) for live state; nothing is recorded. */
   query(runId: string, name: string, args?: Json, options?: { timeoutMs?: number }): Promise<Json>;
   rateLimits(): Promise<{ limiters: RateLimiter[] }>;
+  /** One key of the caller's scope's durable memory (revision 0: absent). */
+  getMemory<T = Json>(store: string, key: string): Promise<{ store: string; key: string; value: T | null; revision: number; updated_at_unix_ms: number | null; updated_by: Json }>;
+  /** Write one key; expectedRevision (0: must not exist) rejects with stale_revision on a mismatch. */
+  putMemory(store: string, key: string, value: Json, options?: { expectedRevision?: number }): Promise<{ written: true; revision: number }>;
+  deleteMemory(store: string, key: string, options?: { expectedRevision?: number }): Promise<{ deleted: boolean }>;
   circuitBreakers(): Promise<{ circuit_breakers: CircuitBreaker[] }>;
   /** A run read token for a browser; call it on your backend. */
   createReadToken(runId: string, options?: { ttlSeconds?: number }): Promise<{ token: string; workflow_id: string; expires_at_unix_ms: number }>;
@@ -287,6 +292,13 @@ export class Context {
   ): Promise<{ units: number; remaining: number }>;
   /** Refund or charge the difference between acquired and actually used units, once. */
   settleRateLimit(acquiredKey: string, usedUnits: number, options?: { key?: string }): Promise<{ delta: number }>;
+  /** Read one key of a durable memory store in the run's scope, recorded so replays see the same value (revision 0: absent). */
+  getMemory<T = Json>(key: string, store: string, memoryKey: string): Promise<{ value: T | null; revision: number }>;
+  /** Write one key of a durable memory store once; a failed expectedRevision (0: must not exist) resolves written: false. */
+  putMemory(key: string, store: string, memoryKey: string, value: Json, options?: { expectedRevision?: number }): Promise<{ written: boolean; revision: number }>;
+  deleteMemory(key: string, store: string, memoryKey: string, options?: { expectedRevision?: number }): Promise<{ deleted: boolean; revision: number }>;
+  /** Read-modify-write with optimistic retries (entries key:get:n / key:put:n); fn must be deterministic. */
+  updateMemory<T = Json>(key: string, store: string, memoryKey: string, fn: (value: T | null) => T | Promise<T>, options?: { maxTries?: number }): Promise<{ value: T; revision: number }>;
   log(level: "debug" | "info" | "warn" | "error", message: string, fields?: Record<string, Json>): Promise<number>;
   updateMetadata(updates: MetadataUpdate[]): Promise<Record<string, Json>>;
   setMetadata(key: string, value: Json): Promise<Record<string, Json>>;

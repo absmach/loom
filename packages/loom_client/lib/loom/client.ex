@@ -65,6 +65,40 @@ defmodule Loom.Client do
   def clear_step_cache(client, namespace),
     do: request(client, :post, "/v1/step-cache/clear", %{"namespace" => namespace})
 
+  @doc "Read one key of the caller's scope's durable memory (see `Loom.get_memory/4`)."
+  def get_memory(client, store, key),
+    do: request(client, :get, "/v1/memory/" <> segment(store) <> "/" <> segment(key))
+
+  @doc """
+  Write one key of the caller's scope's durable memory (see `Loom.put_memory/6`);
+  `expected_revision:` makes it conditional (0: the key must not exist).
+  """
+  def put_memory(client, store, key, value, opts \\ []),
+    do:
+      request(
+        client,
+        :post,
+        "/v1/memory/" <> segment(store) <> "/" <> segment(key),
+        memory_body(opts) |> Map.put("value", value)
+      )
+
+  @doc "Delete one key of the caller's scope's durable memory (see `Loom.delete_memory/5`)."
+  def delete_memory(client, store, key, opts \\ []),
+    do:
+      request(
+        client,
+        :post,
+        "/v1/memory/" <> segment(store) <> "/" <> segment(key) <> "/delete",
+        memory_body(opts)
+      )
+
+  defp memory_body(opts) do
+    case Keyword.fetch(opts, :expected_revision) do
+      {:ok, revision} -> %{"expected_revision" => revision}
+      :error -> %{}
+    end
+  end
+
   @doc "Add, change or remove one shared rate limiter (see `Loom.set_rate_limit/3`)."
   def set_rate_limit(client, command), do: request(client, :post, "/v1/rate-limits", command)
 

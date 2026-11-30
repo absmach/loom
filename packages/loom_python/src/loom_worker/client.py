@@ -446,6 +446,27 @@ class Client:
         return self.post(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/messages",
                          {"message_id": message_id, "value": value})
 
+    def get_memory(self, store: str, key: str) -> dict:
+        """One key of the caller's scope's durable memory: ``{"store", "key", "value",
+        "revision", "updated_at_unix_ms", "updated_by"}`` (revision 0: absent)."""
+        reply = self.get(f"/v1/memory/{urllib.parse.quote(store, safe='')}/{urllib.parse.quote(key, safe='')}")
+        if self.codec is not None:
+            reply = {**reply, "value": self.codec.decode(reply.get("value"))}
+        return reply
+
+    def put_memory(self, store: str, key: str, value: Any, expected_revision: Optional[int] = None) -> dict:
+        """Write one key of the caller's scope's durable memory: ``{"written", "revision"}``.
+        With ``expected_revision`` (0: the key must not exist) a mismatch raises stale_revision."""
+        body: Dict[str, Any] = {"value": self.codec.encode(value) if self.codec is not None else value}
+        if expected_revision is not None:
+            body["expected_revision"] = expected_revision
+        return self.post(f"/v1/memory/{urllib.parse.quote(store, safe='')}/{urllib.parse.quote(key, safe='')}", body)
+
+    def delete_memory(self, store: str, key: str, expected_revision: Optional[int] = None) -> dict:
+        """Delete one key of the caller's scope's durable memory: ``{"deleted"}``."""
+        body: Dict[str, Any] = {} if expected_revision is None else {"expected_revision": expected_revision}
+        return self.post(f"/v1/memory/{urllib.parse.quote(store, safe='')}/{urllib.parse.quote(key, safe='')}/delete", body)
+
     def rate_limits(self) -> dict:
         """The instance's shared rate limiters and their busiest buckets: ``{"limiters":
         [{"name", "limit", "period_ms", "partition", "max_keys", "active_keys",

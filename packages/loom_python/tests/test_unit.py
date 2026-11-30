@@ -334,6 +334,25 @@ class ContextTest(unittest.TestCase):
         self.assertEqual((result, ran), ({"answer": 42}, []))
         self.assertEqual(client.calls[0][1]["cache"], {"ttl_ms": 60_000})
 
+    def test_update_memory_reads_again_after_a_competing_write(self):
+        client = FakeClient([{"state": "completed", "result": {"value": {"visits": 1}, "revision": 4}},
+                             {"state": "completed", "result": {"written": False, "revision": 7}},
+                             {"state": "completed", "result": {"value": {"visits": 5}, "revision": 7}},
+                             {"state": "completed", "result": {"written": True, "revision": 8}}])
+        ctx = Context(client, IDENTITY, {})
+        seen = []
+
+        def bump(value):
+            seen.append(value)
+            return {"visits": (value or {}).get("visits", 0) + 1}
+
+        self.assertEqual(ctx.update_memory("visit", "profiles", "u1", bump),
+                         {"value": {"visits": 6}, "revision": 8})
+        self.assertEqual(seen, [{"visits": 1}, {"visits": 5}])
+        self.assertEqual([c[1]["key"] for c in client.calls], ["visit:get:0", "visit:put:0", "visit:get:1", "visit:put:1"])
+        self.assertEqual(client.calls[1][1], {**IDENTITY, "key": "visit:put:0", "kind": "memory_put", "store": "profiles",
+                                              "memory_key": "u1", "value": {"visits": 2}, "expected_revision": 4})
+
     def test_rate_limit_retries_in_the_worker_then_yields_and_settles(self):
         client = FakeClient([{"state": "retry", "retry_after_ms": 5},
                              {"state": "completed", "result": {"units": 3, "remaining": 7}},

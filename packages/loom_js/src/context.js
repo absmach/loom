@@ -455,6 +455,52 @@ export class Context {
     return reply.result;
   }
 
+  /**
+   * Read `memoryKey` of the durable memory `store` (keyed JSON state in the run's
+   * scope that outlives runs), recorded under `key`: later attempts get the same
+   * answer. Resolves { value, revision } (revision 0: absent, value null).
+   */
+  async getMemory(key, store, memoryKey) {
+    const reply = await this.#begin({ key, kind: "memory_get", store, memory_key: memoryKey });
+    return reply.result;
+  }
+
+  /**
+   * Write `value` to `memoryKey` of the durable memory `store`, once: a later
+   * attempt gets the recorded result instead of writing again. With
+   * `expectedRevision` (0: the key must not exist) a mismatch is not an error but
+   * { written: false, revision: current }; otherwise { written: true, revision }.
+   */
+  async putMemory(key, store, memoryKey, value, { expectedRevision } = {}) {
+    const fields = { key, kind: "memory_put", store, memory_key: memoryKey, value: await this.codec.encode(value ?? null) };
+    if (expectedRevision !== undefined && expectedRevision !== null) fields.expected_revision = expectedRevision;
+    return (await this.#begin(fields)).result;
+  }
+
+  /** Delete `memoryKey` of the durable memory `store`, once. Resolves { deleted, revision }. */
+  async deleteMemory(key, store, memoryKey, { expectedRevision } = {}) {
+    const fields = { key, kind: "memory_delete", store, memory_key: memoryKey };
+    if (expectedRevision !== undefined && expectedRevision !== null) fields.expected_revision = expectedRevision;
+    return (await this.#begin(fields)).result;
+  }
+
+  /**
+   * Read-modify-write `memoryKey` of the durable memory `store`: `fn` gets the
+   * current value (null when absent) and returns the new one, written only if
+   * nothing else wrote the key in between; otherwise it reads again and calls `fn`
+   * again, up to `maxTries` (10). Entries are recorded under `${key}:get:<n>` and
+   * `${key}:put:<n>`, so `fn` must be deterministic. Resolves { value, revision }.
+   */
+  async updateMemory(key, store, memoryKey, fn, { maxTries = 10 } = {}) {
+    for (let n = 0; n < maxTries; n++) {
+      const { value, revision } = await this.getMemory(`${key}:get:${n}`, store, memoryKey);
+      const next = await fn(value);
+      const put = await this.putMemory(`${key}:put:${n}`, store, memoryKey, next, { expectedRevision: revision });
+      if (put.written) return { value: next ?? null, revision: put.revision };
+    }
+    throw new Error(`memory_update_conflict: ${store}/${memoryKey} kept changing`);
+  }
+
   /** Pause the step for `durationMs` without holding this worker. */
   async sleep(key, durationMs) {
     await this.#pause({ key, kind: "sleep", duration_ms: durationMs });

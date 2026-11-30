@@ -1110,6 +1110,61 @@ defmodule Loom.Server.Router do
     end
   end
 
+  # Keyed durable state (agent memory): one key of a named store in the caller's scope.
+  defp dispatch(%{method: "GET", path_info: ["v1", "memory", store, key]} = conn, config, p, _) do
+    query(conn, :none, fn _ ->
+      with :ok <- Access.check(p, :get_memory),
+           do: Loom.get_memory(config.instance, p.context, store, key)
+    end)
+  end
+
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "memory", store, key]} = conn,
+         config,
+         p,
+         body
+       ) do
+    case Access.check(p, :put_memory) do
+      :ok ->
+        command(conn, body, :put_memory, %{}, fn command ->
+          Loom.put_memory(
+            config.instance,
+            p.context,
+            store,
+            key,
+            command.value,
+            Map.take(command, [:expected_revision]) |> Keyword.new()
+          )
+        end)
+
+      error ->
+        result(conn, error)
+    end
+  end
+
+  defp dispatch(
+         %{method: "POST", path_info: ["v1", "memory", store, key, "delete"]} = conn,
+         config,
+         p,
+         body
+       ) do
+    case Access.check(p, :delete_memory) do
+      :ok ->
+        command(conn, body, :delete_memory, %{}, fn command ->
+          Loom.delete_memory(
+            config.instance,
+            p.context,
+            store,
+            key,
+            Map.take(command, [:expected_revision]) |> Keyword.new()
+          )
+        end)
+
+      error ->
+        result(conn, error)
+    end
+  end
+
   defp dispatch(%{method: "POST", path_info: ["v1", "rate-limits"]} = conn, config, p, body) do
     case Access.check(p, :set_rate_limit) do
       :ok ->
@@ -1552,6 +1607,7 @@ defmodule Loom.Server.Router do
                :definition_version_conflict,
                :command_conflict,
                :stale_revision,
+               :memory_store_full,
                :cursor_expired,
                :cursor_ahead,
                :stale_cursor

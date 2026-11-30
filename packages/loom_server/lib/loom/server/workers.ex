@@ -79,6 +79,10 @@ defmodule Loom.Server.Workers do
     "limit_key" => :limit_key,
     "units" => :units,
     "acquired_key" => :acquired_key,
+    "store" => :store,
+    "memory_key" => :memory_key,
+    "expected_revision" => :expected_revision,
+    "value" => :value,
     "cache" => :cache,
     "circuit_breaker" => :circuit_breaker,
     "compensate" => :compensate,
@@ -178,7 +182,7 @@ defmodule Loom.Server.Workers do
     if Enum.all?(Map.keys(body), &Map.has_key?(@fields, &1)), do: decode(body), else: :error
   end
 
-  @json_fields [:input, :result, :data, :push, :filter, :updates, :question, :answer_schema, :signal_schema]
+  @json_fields [:input, :value, :result, :data, :push, :filter, :updates, :question, :answer_schema, :signal_schema]
 
   defp decode(body) do
     native = Map.new(body, fn {k, v} -> {Map.fetch!(@fields, k), v} end)
@@ -245,6 +249,9 @@ defmodule Loom.Server.Workers do
                 "receive" => :receive,
                 "rate_limit" => :rate_limit,
                 "rate_limit_settle" => :rate_limit_settle,
+                "memory_get" => :memory_get,
+                "memory_put" => :memory_put,
+                "memory_delete" => :memory_delete,
                 "patch" => :patch,
                 "ask" => :ask
               },

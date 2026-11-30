@@ -288,6 +288,84 @@ defmodule Loom.Server.RemoteJournalTest do
         "receipt_ref" => "loom:yield:" <> key
       })
 
+  test "a remote worker reads and writes durable memory once; hosts use it over HTTP", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+    entry = fn fields -> Map.merge(first, fields) end
+
+    assert {:ok, %{"written" => true, "revision" => r}} =
+             Loom.Client.put_memory(c.app, "profiles", "u/1", %{"visits" => 1},
+               expected_revision: 0
+             )
+
+    assert {:error, %{status: 409, response: %{"error" => %{"code" => "stale_revision"}}}} =
+             Loom.Client.put_memory(c.app, "profiles", "u/1", %{"visits" => 9},
+               expected_revision: 0
+             )
+
+    get =
+      entry.(%{
+        "key" => "read",
+        "kind" => "memory_get",
+        "store" => "profiles",
+        "memory_key" => "u/1"
+      })
+
+    assert {:ok,
+            %{
+              "state" => "completed",
+              "result" => %{"value" => %{"visits" => 1}, "revision" => ^r}
+            }} =
+             W.journal_begin(c.worker, get)
+
+    put =
+      entry.(%{
+        "key" => "write",
+        "kind" => "memory_put",
+        "store" => "profiles",
+        "memory_key" => "u/1",
+        "value" => %{"visits" => 2},
+        "expected_revision" => r
+      })
+
+    assert {:ok, %{"state" => "completed", "result" => %{"written" => true, "revision" => r2}}} =
+             W.journal_begin(c.worker, put)
+
+    # Asked again (a lost reply), the recorded results come back: nothing is written twice.
+    assert {:ok, %{"result" => %{"written" => true, "revision" => ^r2}}} =
+             W.journal_begin(c.worker, put)
+
+    assert {:ok, %{"result" => %{"value" => %{"visits" => 1}}}} = W.journal_begin(c.worker, get)
+
+    stale =
+      entry.(%{
+        "key" => "again",
+        "kind" => "memory_put",
+        "store" => "profiles",
+        "memory_key" => "u/1",
+        "value" => 3,
+        "expected_revision" => r
+      })
+
+    assert {:ok, %{"result" => %{"written" => false, "revision" => ^r2}}} =
+             W.journal_begin(c.worker, stale)
+
+    assert {:ok,
+            %{
+              "value" => %{"visits" => 2},
+              "revision" => ^r2,
+              "updated_by" => %{"step_id" => "draft"}
+            }} =
+             Loom.Client.get_memory(c.app, "profiles", "u/1")
+
+    assert {:ok, %{"deleted" => true}} = Loom.Client.delete_memory(c.app, "profiles", "u/1")
+
+    assert {:ok, %{"value" => nil, "revision" => 0}} =
+             Loom.Client.get_memory(c.app, "profiles", "u/1")
+
+    assert {:error, %{status: 403}} = Loom.Client.get_memory(c.worker, "profiles", "u/1")
+  end
+
   test "a remote worker takes rate-limit units, is told to retry and settles usage", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)
@@ -1116,9 +1194,14 @@ defmodule Loom.Server.RemoteJournalTest do
     assert {:error, %{status: 504, response: %{"error" => %{"code" => "request_timeout"}}}} =
              Loom.Client.send_request(c.app, c.id, later)
 
-    assert {:ok, _} = W.complete(
+    assert {:ok, _} =
+             W.complete(
                c.worker,
-               Map.merge(second, %{"outcome" => "completed", "output" => %{}, "receipt_ref" => "done"})
+               Map.merge(second, %{
+                 "outcome" => "completed",
+                 "output" => %{},
+                 "receipt_ref" => "done"
+               })
              )
 
     assert {:error, %{status: 409, response: %{"error" => %{"code" => "request_not_accepted"}}}} =

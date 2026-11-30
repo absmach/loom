@@ -744,6 +744,55 @@ context, namespace)` (`POST /v1/step-cache/clear`, `:manage_step_cache`) empties
 namespace of the caller's scope, for example after changing a prompt template:
 `"call:agent.research@1"` or `"step:llm.summarize@1"`.
 
+## Durable memory
+
+Agents need state that outlives a run: what a user prefers, what an agent learned
+about a customer, a counter, a claim on a resource. Durable memory keeps JSON
+values per scope in named stores, addressed by key, and lets journaled code read
+and write them with the same guarantees as its other calls:
+
+```js
+const { value: profile } = await ctx.getMemory("profile", "profiles", userId);
+// ... plan with what the agent remembers ...
+await ctx.updateMemory("learned", "profiles", userId, (p) => ({ ...p, tone: "brief" }));
+```
+
+`get_memory`, `put_memory`, `delete_memory` and `update_memory` in Python,
+`GetMemory`, `PutMemory`, `DeleteMemory` and `UpdateMemory` in Go and
+`Loom.Journal.get_memory/4` and friends in Elixir. The first argument is the
+journal key, as for every journaled call.
+
+- **Read once, write once.** Each call is a journal entry applied in the commit
+  that records it. A later attempt of the step (after a crash, a retry or a
+  pause) gets the recorded value or write result back: a read does not change
+  under replay, and a write is not applied twice.
+- **Revisions.** Every write takes the store's next revision, never reused even
+  after a delete, so `expectedRevision` is a safe compare-and-set: 0 means the key
+  must not exist, N that its revision is still N. In journaled code a mismatch is
+  a result, not an error (`{ written: false, revision: current }`), so code can act
+  on it deterministically. A read of an absent key answers `revision: 0` and
+  `value: null`.
+- **`updateMemory`** reads, calls your function and writes with the read
+  revision, reading again when another run or the host wrote in between (up to
+  `maxTries`, 10). Its entries are `<key>:get:<n>` and `<key>:put:<n>`, so the
+  function must be deterministic. Use `putMemory` with `expectedRevision: 0` to
+  claim something exactly once across runs.
+- **Rewind and fork.** A rewound or forked run reads memory afresh (it may have
+  changed since); a write it repeats unchanged is reused rather than applied again.
+- **From outside a run.** `GET /v1/memory/:store/:key`, `POST /v1/memory/:store/:key`
+  (`value`, optional `expected_revision`; a mismatch is `stale_revision`) and
+  `POST /v1/memory/:store/:key/delete`, with `read_memory` / `write_memory`
+  authority; `getMemory`/`putMemory`/`deleteMemory` on every client and
+  `Loom.get_memory/4`, `Loom.put_memory/6`, `Loom.delete_memory/5`. A read shows
+  `updated_by`: the run and step, or the actor, that wrote last.
+
+Values are JSON of at most 64 KiB and go through the payload codec, so they are
+encrypted, or offloaded, like run inputs. A store holds at most 100,000 keys per
+scope; keys are addressed directly (there is no listing). Each scope sees only its
+own memory. To keep runs of one key from racing at all, give their definition
+[flow control](concepts.md#capacity-budgets-and-measurements) keyed on the same
+value with `max_running: 1`.
+
 ## Sagas: undo completed work
 
 A step that changes the world can declare how to undo it. If the run then ends

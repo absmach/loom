@@ -840,6 +840,51 @@ defmodule Loom do
   def clear_step_cache(instance, context, namespace),
     do: call(fn -> :loom_step_cache.clear(instance, context, %{namespace: namespace}) end)
 
+  @doc """
+  Read one key of the caller's scope's durable memory (`:read_memory`): keyed
+  JSON state that outlives runs, which journaled code reads and writes with
+  `Loom.Journal.get_memory/4` and friends. Returns `%{store, key, value, revision,
+  updated_at_unix_ms, updated_by}`; an absent key has `revision: 0` and `value: nil`.
+  """
+  @spec get_memory(instance(), context(), binary(), binary()) :: result()
+  def get_memory(instance, context, store, key),
+    do:
+      call(fn ->
+        :loom_memory.get(instance, context, %{schema_version: 1, store: store, key: key})
+      end)
+
+  @doc """
+  Write one key of the caller's scope's durable memory (`:write_memory`).
+  `expected_revision:` makes it conditional (0: the key must not exist); a
+  mismatch is `stale_revision`. Returns `%{written: true, revision}`. Values are
+  JSON of at most 64 KiB.
+  """
+  @spec put_memory(instance(), context(), binary(), binary(), term(), keyword()) :: result()
+  def put_memory(instance, context, store, key, value, opts \\ []),
+    do:
+      call(fn ->
+        :loom_memory.put(
+          instance,
+          context,
+          memory_command(store, key, opts)
+          |> Map.put(:value, if(is_nil(value), do: :null, else: value))
+        )
+      end)
+
+  @doc "Delete one key of the caller's scope's durable memory (`:write_memory`). Returns `%{deleted}`."
+  @spec delete_memory(instance(), context(), binary(), binary(), keyword()) :: result()
+  def delete_memory(instance, context, store, key, opts \\ []),
+    do: call(fn -> :loom_memory.delete(instance, context, memory_command(store, key, opts)) end)
+
+  defp memory_command(store, key, opts) do
+    command = %{schema_version: 1, store: store, key: key}
+
+    case Keyword.fetch(opts, :expected_revision) do
+      {:ok, revision} -> Map.put(command, :expected_revision, revision)
+      :error -> command
+    end
+  end
+
   @doc "The creating actor's receipt for one `set_rate_limit/3` command (`:observe_rate_limits`)."
   @spec rate_limit_result(instance(), context(), binary()) :: result()
   def rate_limit_result(instance, context, command_id),

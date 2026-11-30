@@ -512,6 +512,31 @@ func TestRateLimitGrantsYieldsAndSettles(t *testing.T) {
 	}
 }
 
+func TestUpdateMemoryReadsAgainAfterACompetingWrite(t *testing.T) {
+	f, client := setup(t)
+	f.pauses["visit:get:0"] = map[string]any{"state": "completed", "result": map[string]any{"value": map[string]any{"visits": 1}, "revision": 4}}
+	f.pauses["visit:put:0"] = map[string]any{"state": "completed", "result": map[string]any{"written": false, "revision": 7}}
+	f.pauses["visit:get:1"] = map[string]any{"state": "completed", "result": map[string]any{"value": map[string]any{"visits": 5}, "revision": 7}}
+	f.pauses["visit:put:1"] = map[string]any{"state": "completed", "result": map[string]any{"written": true, "revision": 8}}
+	c := attempt(t, client, "a1")
+	seen := []int{}
+	m, err := c.UpdateMemory("visit", "profiles", "u1", func(raw json.RawMessage) (any, error) {
+		var v struct{ Visits int }
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return nil, err
+		}
+		seen = append(seen, v.Visits)
+		return map[string]any{"visits": v.Visits + 1}, nil
+	}, 0)
+	if err != nil || m.Revision != 8 || string(m.Value) != `{"visits":6}` || len(seen) != 2 || seen[1] != 5 {
+		t.Fatalf("got %+v %s, %v, seen %v", m, m.Value, err, seen)
+	}
+	body := f.bodies["journal_begin"]
+	if body["kind"] != "memory_put" || body["store"] != "profiles" || body["memory_key"] != "u1" || body["expected_revision"] != float64(7) {
+		t.Fatalf("sent %v", body)
+	}
+}
+
 func TestStepGuardedByACircuitBreaker(t *testing.T) {
 	f, client := setup(t)
 	f.pauses["held"] = map[string]any{"state": "yield"}

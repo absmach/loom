@@ -429,6 +429,56 @@ class Context:
                              "acquired_key": acquired_key, "units": used_units})
         return reply.get("result")
 
+    def get_memory(self, key: str, store: str, memory_key: str) -> Dict[str, Any]:
+        """Read ``memory_key`` of the durable memory ``store`` in the run's scope.
+
+        Keyed JSON state that outlives runs. Recorded under ``key``, so later attempts
+        get the same answer. Returns ``{"value", "revision"}`` (revision 0: absent).
+        """
+        return self._begin({"key": key, "kind": "memory_get", "store": store,
+                            "memory_key": memory_key}).get("result")
+
+    def put_memory(self, key: str, store: str, memory_key: str, value: Any,
+                   expected_revision: Optional[int] = None) -> Dict[str, Any]:
+        """Write ``value`` to ``memory_key`` of the durable memory ``store``, once.
+
+        A later attempt gets the recorded result instead of writing again. With
+        ``expected_revision`` (0: the key must not exist) a mismatch is not an error but
+        ``{"written": False, "revision": current}``; otherwise ``{"written": True, "revision"}``.
+        """
+        fields: Dict[str, Any] = {"key": key, "kind": "memory_put", "store": store,
+                                  "memory_key": memory_key, "value": self.codec.encode(value)}
+        if expected_revision is not None:
+            fields["expected_revision"] = expected_revision
+        return self._begin(fields).get("result")
+
+    def delete_memory(self, key: str, store: str, memory_key: str,
+                      expected_revision: Optional[int] = None) -> Dict[str, Any]:
+        """Delete ``memory_key`` of the durable memory ``store``, once: ``{"deleted", "revision"}``."""
+        fields: Dict[str, Any] = {"key": key, "kind": "memory_delete", "store": store,
+                                  "memory_key": memory_key}
+        if expected_revision is not None:
+            fields["expected_revision"] = expected_revision
+        return self._begin(fields).get("result")
+
+    def update_memory(self, key: str, store: str, memory_key: str, fn: Callable[[Any], Any],
+                      max_tries: int = 10) -> Dict[str, Any]:
+        """Read-modify-write ``memory_key`` of the durable memory ``store``.
+
+        ``fn`` gets the current value (None when absent) and returns the new one, written
+        only if nothing else wrote the key in between; otherwise it reads again and calls
+        ``fn`` again, up to ``max_tries``. Entries are recorded under ``"<key>:get:<n>"``
+        and ``"<key>:put:<n>"``, so ``fn`` must be deterministic. Returns ``{"value", "revision"}``.
+        """
+        for n in range(max_tries):
+            current = self.get_memory(f"{key}:get:{n}", store, memory_key)
+            new = fn(current["value"])
+            put = self.put_memory(f"{key}:put:{n}", store, memory_key, new,
+                                  expected_revision=current["revision"])
+            if put["written"]:
+                return {"value": new, "revision": put["revision"]}
+        raise LoomError(409, f"memory_update_conflict: {store}/{memory_key} kept changing")
+
     def sleep(self, key: str, duration_ms: int) -> None:
         """Pause the step for ``duration_ms`` without holding this worker."""
         self._pause({"key": key, "kind": "sleep", "duration_ms": duration_ms})

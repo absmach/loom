@@ -522,6 +522,86 @@ defmodule Loom.Journal do
   end
 
   @doc """
+  Read `key` of the durable memory `store` in the run's scope, recorded under the
+  journal key `entry`: later attempts get the same answer. Returns
+  `{:ok, %{"value" => v, "revision" => r}}` (`revision` 0: absent). See
+  `Loom.get_memory/4` for reading it from outside a run.
+  """
+  def get_memory(options, entry, store, key),
+    do: memory(options, %{key: entry, kind: :memory_get, store: store, memory_key: key})
+
+  @doc """
+  Write `value` (JSON, at most 64 KiB) to `key` of the durable memory `store`,
+  once: a later attempt gets the recorded result instead of writing again. With
+  `expected_revision:` (0: the key must not exist) a mismatch is not an error but
+  `{:ok, %{"written" => false, "revision" => current}}`; otherwise
+  `{:ok, %{"written" => true, "revision" => new}}`.
+  """
+  def put_memory(options, entry, store, key, value, opts \\ []),
+    do:
+      memory(
+        options,
+        %{key: entry, kind: :memory_put, store: store, memory_key: key, value: value || :null}
+        |> expected(opts)
+      )
+
+  @doc "Delete `key` of the durable memory `store`, once. Returns `{:ok, %{\"deleted\" => bool, \"revision\" => r}}`."
+  def delete_memory(options, entry, store, key, opts \\ []),
+    do:
+      memory(
+        options,
+        %{key: entry, kind: :memory_delete, store: store, memory_key: key} |> expected(opts)
+      )
+
+  @doc """
+  Read-modify-write `key` of the durable memory `store`: `fun` gets the current
+  value (`nil` when absent) and returns the new one, which is written only if
+  nothing else wrote the key in between; otherwise it reads again and calls `fun`
+  again, up to `max_tries:` (10). Entries are recorded under `entry` plus
+  `:get:<n>` and `:put:<n>`, so `fun` must be deterministic.
+  Returns `{:ok, %{"value" => new, "revision" => r}}` or
+  `{:error, %{code: :memory_update_conflict}}`.
+  """
+  def update_memory(options, entry, store, key, fun, opts \\ []) when is_function(fun, 1),
+    do: update_memory(options, entry, store, key, fun, Keyword.get(opts, :max_tries, 10), 0)
+
+  defp update_memory(_, _, _, _, _, max, n) when n >= max,
+    do: {:error, %{schema_version: 1, code: :memory_update_conflict}}
+
+  defp update_memory(options, entry, store, key, fun, max, n) do
+    with {:ok, %{"value" => value, "revision" => revision}} <-
+           get_memory(options, "#{entry}:get:#{n}", store, key),
+         new = fun.(if(value == :null, do: nil, else: value)),
+         {:ok, %{"written" => written, "revision" => r}} <-
+           put_memory(options, "#{entry}:put:#{n}", store, key, new, expected_revision: revision) do
+      if written,
+        do: {:ok, %{"value" => new, "revision" => r}},
+        else: update_memory(options, entry, store, key, fun, max, n + 1)
+    end
+  end
+
+  defp expected(request, opts) do
+    case Keyword.fetch(opts, :expected_revision) do
+      {:ok, revision} -> Map.put(request, :expected_revision, revision)
+      :error -> request
+    end
+  end
+
+  defp memory(options, request) do
+    case Map.get(options, :loom_journal) do
+      journal when is_function(journal, 1) ->
+        case journal.(Map.put(request, :action, :begin_entry)) do
+          {:ok, %{state: :completed, result: result}} -> {:ok, result}
+          {:ok, other} -> {:error, %{schema_version: 1, code: :unexpected_reply, reply: other}}
+          error -> error
+        end
+
+      _ ->
+        {:error, %{schema_version: 1, code: :journal_not_enabled}}
+    end
+  end
+
+  @doc """
   Correct the rate-limit acquisition recorded under `acquired_key` by the units
   actually used (for example a model call's total tokens after estimating them
   first): the difference is refunded to its bucket or charged, once. Recorded under

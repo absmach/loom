@@ -717,6 +717,106 @@ func (c *Context) SettleRateLimit(acquiredKey string, usedUnits int) (int64, err
 	return out.Delta, err
 }
 
+// Memory is one key of a durable memory store as journaled code sees it.
+// Revision 0 means the key is absent (Value is then null).
+type Memory struct {
+	Value    json.RawMessage `json:"value"`
+	Revision int64           `json:"revision"`
+}
+
+// MemoryWrite is the result of PutMemory or DeleteMemory: Written (or Deleted)
+// is false when ExpectedRevision did not match, and Revision is then the key's
+// current revision.
+type MemoryWrite struct {
+	Written  bool  `json:"written"`
+	Deleted  bool  `json:"deleted"`
+	Revision int64 `json:"revision"`
+}
+
+// MemoryOptions makes a write conditional: ExpectedRevision 0 means the key
+// must not exist, N that its current revision is N.
+type MemoryOptions struct {
+	ExpectedRevision *int64
+}
+
+// GetMemory reads memoryKey of the durable memory store (keyed JSON state in
+// the run's scope that outlives runs), recorded under key: later attempts get
+// the same answer.
+func (c *Context) GetMemory(key, store, memoryKey string) (Memory, error) {
+	r, err := c.begin(map[string]any{"key": key, "kind": "memory_get", "store": store, "memory_key": memoryKey})
+	if err != nil {
+		return Memory{}, err
+	}
+	return decode[Memory](r.Result)
+}
+
+// PutMemory writes value to memoryKey of the durable memory store, once: a
+// later attempt gets the recorded result instead of writing again. A failed
+// ExpectedRevision is not an error but Written false.
+func (c *Context) PutMemory(key, store, memoryKey string, value any, opts *MemoryOptions) (MemoryWrite, error) {
+	encoded, err := c.encode(value)
+	if err != nil {
+		return MemoryWrite{}, err
+	}
+	fields := map[string]any{"key": key, "kind": "memory_put", "store": store, "memory_key": memoryKey, "value": encoded}
+	if opts != nil && opts.ExpectedRevision != nil {
+		fields["expected_revision"] = *opts.ExpectedRevision
+	}
+	r, err := c.begin(fields)
+	if err != nil {
+		return MemoryWrite{}, err
+	}
+	return decode[MemoryWrite](r.Result)
+}
+
+// DeleteMemory deletes memoryKey of the durable memory store, once.
+func (c *Context) DeleteMemory(key, store, memoryKey string, opts *MemoryOptions) (MemoryWrite, error) {
+	fields := map[string]any{"key": key, "kind": "memory_delete", "store": store, "memory_key": memoryKey}
+	if opts != nil && opts.ExpectedRevision != nil {
+		fields["expected_revision"] = *opts.ExpectedRevision
+	}
+	r, err := c.begin(fields)
+	if err != nil {
+		return MemoryWrite{}, err
+	}
+	return decode[MemoryWrite](r.Result)
+}
+
+// ErrMemoryUpdateConflict is returned by UpdateMemory when the key kept
+// changing for every try.
+var ErrMemoryUpdateConflict = errors.New("loom: memory_update_conflict")
+
+// UpdateMemory reads, modifies and writes memoryKey of the durable memory store:
+// fn gets the current value (null when absent) and returns the new one, written
+// only if nothing else wrote the key in between; otherwise it reads again and
+// calls fn again, up to maxTries (10 when 0). Entries are recorded under
+// key+":get:<n>" and key+":put:<n>", so fn must be deterministic.
+func (c *Context) UpdateMemory(key, store, memoryKey string, fn func(json.RawMessage) (any, error), maxTries int) (Memory, error) {
+	if maxTries <= 0 {
+		maxTries = 10
+	}
+	for n := 0; n < maxTries; n++ {
+		current, err := c.GetMemory(fmt.Sprintf("%s:get:%d", key, n), store, memoryKey)
+		if err != nil {
+			return Memory{}, err
+		}
+		next, err := fn(current.Value)
+		if err != nil {
+			return Memory{}, err
+		}
+		rev := current.Revision
+		put, err := c.PutMemory(fmt.Sprintf("%s:put:%d", key, n), store, memoryKey, next, &MemoryOptions{ExpectedRevision: &rev})
+		if err != nil {
+			return Memory{}, err
+		}
+		if put.Written {
+			raw, err := json.Marshal(next)
+			return Memory{Value: raw, Revision: put.Revision}, err
+		}
+	}
+	return Memory{}, ErrMemoryUpdateConflict
+}
+
 // Sleep pauses the step for d without holding this worker.
 func (c *Context) Sleep(key string, d time.Duration) error {
 	_, err := c.pause(map[string]any{"key": key, "kind": "sleep", "duration_ms": max(1, d.Milliseconds())})

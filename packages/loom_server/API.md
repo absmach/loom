@@ -788,6 +788,20 @@ commit stores the result. `POST /v1/step-cache/clear` with `namespace` empties o
 cache namespace of the caller's scope (`manage_step_cache`) and returns `cleared`.
 See [cross-run cache](../../docs/execution-primitives.md#cross-run-cache).
 
+`journal_begin` kinds `memory_get`, `memory_put` and `memory_delete` read, write or
+delete one key of a durable memory store in the run's scope: `store`, `memory_key`,
+and for a put `value` (JSON, at most 64 KiB), with an optional `expected_revision`
+(0: the key must not exist). The reply is `completed` with `result` `{value,
+revision}` (revision 0: absent), `{written, revision}` or `{deleted, revision}`;
+a failed `expected_revision` gives `written`/`deleted` false and the current
+revision. Asked again, the recorded result comes back and nothing is written twice.
+Hosts use `GET /v1/memory/{store}/{key}` (`read_memory`), and
+`POST /v1/memory/{store}/{key}` with `value` and optional `expected_revision`, and
+`POST /v1/memory/{store}/{key}/delete` (`write_memory`); a mismatch there is 409
+`stale_revision`, a full store 409 `memory_store_full`, and an oversized value 422
+`memory_value_too_large`. See
+[durable memory](../../docs/execution-primitives.md#durable-memory).
+
 ### Push attempt tokens
 
 A server with [push endpoints](README.md#push-endpoints) sends each invocation an

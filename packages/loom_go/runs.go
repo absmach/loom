@@ -363,6 +363,48 @@ func (c *Client) SendMessage(ctx context.Context, id, messageID string, value an
 	return c.command(ctx, "/v1/runs/"+escape(id)+"/messages", map[string]any{"message_id": messageID, "value": v})
 }
 
+// StoredMemory is one key of the caller's scope's durable memory. Revision 0
+// means the key is absent.
+type StoredMemory struct {
+	Store           string          `json:"store"`
+	Key             string          `json:"key"`
+	Value           json.RawMessage `json:"value"`
+	Revision        int64           `json:"revision"`
+	UpdatedAtUnixMs *int64          `json:"updated_at_unix_ms"`
+	UpdatedBy       map[string]any  `json:"updated_by"`
+}
+
+// GetMemory reads one key of the caller's scope's durable memory.
+func (c *Client) GetMemory(ctx context.Context, store, key string) (StoredMemory, error) {
+	var m StoredMemory
+	err := c.read(ctx, "/v1/memory/"+escape(store)+"/"+escape(key), &m)
+	return m, err
+}
+
+// PutMemory writes one key of the caller's scope's durable memory. With
+// ExpectedRevision (0: the key must not exist) a mismatch is a stale_revision
+// error.
+func (c *Client) PutMemory(ctx context.Context, store, key string, value any, opts *MemoryOptions) (map[string]any, error) {
+	v, err := c.encode(value)
+	if err != nil {
+		return nil, err
+	}
+	body := map[string]any{"value": v}
+	if opts != nil && opts.ExpectedRevision != nil {
+		body["expected_revision"] = *opts.ExpectedRevision
+	}
+	return c.command(ctx, "/v1/memory/"+escape(store)+"/"+escape(key), body)
+}
+
+// DeleteMemory deletes one key of the caller's scope's durable memory.
+func (c *Client) DeleteMemory(ctx context.Context, store, key string, opts *MemoryOptions) (map[string]any, error) {
+	body := map[string]any{}
+	if opts != nil && opts.ExpectedRevision != nil {
+		body["expected_revision"] = *opts.ExpectedRevision
+	}
+	return c.command(ctx, "/v1/memory/"+escape(store)+"/"+escape(key)+"/delete", body)
+}
+
 // MessageWithStart messages the active run of key, or starts one with s first.
 func (c *Client) MessageWithStart(ctx context.Context, key, messageID string, value any, s Submission) (map[string]any, error) {
 	body, err := c.submission(s)
