@@ -162,6 +162,64 @@ test("streamText streams live, then replays the recorded stream", { skip: !DIR }
   assert.equal(model.doStreamCalls.length, 1);
 });
 
+async function approvedResearch(ctx, model, counter) {
+  const { text } = await ai.generateText({
+    model: journaledModel(ctx, model),
+    tools: journaledTools(ctx, { search: searchTool(counter) }, { effects: { search: "read_only" }, approval: { search: true } }),
+    stopWhen: ai.stepCountIs(4),
+    prompt: "What is loom?",
+  });
+  return text;
+}
+
+test("a tool needing approval pauses the tool loop until a person answers", { skip: !DIR }, async () => {
+  const journal = new Journal();
+  const model = agentModel();
+  const counter = { searches: 0 };
+  // The question pauses the step; the SDK may catch it, but the next call refuses.
+  await assert.rejects(approvedResearch(new FakeContext(journal), model, counter), { name: "Yield" });
+  assert.deepEqual([model.doGenerateCalls.length, counter.searches], [1, 0]);
+  assert.deepEqual([...journal.entries.keys()], ["model/0"]);
+
+  journal.answers = { "tool/search/call-1/approval": { approved: true, input: { q: "durable" } } };
+  assert.equal(await approvedResearch(new FakeContext(journal), model, counter), 'found {"hits":["durable-doc"]}');
+  assert.deepEqual([model.doGenerateCalls.length, counter.searches], [2, 1]);
+});
+
+test("a tool approval is asked on Loom and answered through the API", { skip: !(DIR && LOOM_URL), timeout: 60_000 }, async () => {
+  const app = new Client({ url: LOOM_URL, token: "app" });
+  const model = agentModel();
+  const counter = { searches: 0 };
+  const handler = async (ctx) => {
+    if (ctx.workflowInput.mode !== "approval") return { skipped: true };
+    return { text: await approvedResearch(ctx, model, counter) };
+  };
+  const worker = new Worker(new Client({ url: LOOM_URL, token: "worker" }), { "agent.research": { 1: handler } },
+    { name: `ai-approval-${Date.now()}`, logger: { info() {}, warn() {}, error() {} } });
+  const id = `js-ai-approval-${Date.now()}`;
+  const { workflow_id: runId } = await app.submit({ command_id: id, workflow: "research", version: "1", host_run_id: id, input: { mode: "approval" } });
+
+  let run;
+  for (let i = 0; i < 100 && !run?.questions?.length; i++) {
+    await worker.runOnce();
+    run = await app.getRun(runId);
+    if (!run.questions?.length) await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.deepEqual(run.questions[0].question, { tool: "search", input: { q: "loom" }, tool_call_id: "call-1" });
+  assert.equal(counter.searches, 0);
+  await app.answer(runId, { command_id: `${id}-yes`, step_id: run.steps[0].id, answer: { approved: true } });
+
+  for (let i = 0; i < 100; i++) {
+    await worker.runOnce();
+    run = await app.getRun(runId);
+    if (run.status === "completed") break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(run.status, "completed");
+  assert.deepEqual(run.steps[0].output, { text: 'found {"hits":["loom-doc"]}' });
+  assert.deepEqual([model.doGenerateCalls.length, counter.searches], [2, 1]);
+});
+
 test("a lost attempt after paid calls resumes on Loom without repeating them", { skip: !(DIR && LOOM_URL), timeout: 60_000 }, async () => {
   const app = new Client({ url: LOOM_URL, token: "app" });
   const model = agentModel();

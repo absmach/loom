@@ -61,7 +61,7 @@ from pydantic import BaseModel, TypeAdapter
 from .context import Context, EffectUncertain
 
 __all__ = ["JournaledModel", "JournaledModelProvider", "JournaledMCPServer", "RateLimit", "estimate_tokens",
-           "journaled_tools", "total_tokens"]
+           "journaled_tools", "rejected_tool_result", "total_tokens", "TOOL_APPROVAL_SCHEMA"]
 
 _OUTPUT = TypeAdapter(List[ResponseOutputItem])
 _COUNTERS: "weakref.WeakKeyDictionary[Context, Dict[str, int]]" = weakref.WeakKeyDictionary()
@@ -309,10 +309,29 @@ def uncertain_tool_result(error: EffectUncertain) -> str:
                        "idempotency_key": error.idempotency_key})
 
 
+TOOL_APPROVAL_SCHEMA = {
+    "type": "object",
+    "required": ["approved"],
+    "properties": {"approved": {"type": "boolean"}, "input": {"type": "object"}, "reason": {"type": "string"}},
+}
+
+
+def rejected_tool_result(answer: Dict[str, Any]) -> str:
+    """What a tool call a person declined (or did not answer in time) returns to the
+    model by default, so the agent can go on without it."""
+    result = {"loom_outcome": "rejected", "message": "A person declined this tool call. It was not run."}
+    if isinstance(answer.get("reason"), str):
+        result["reason"] = answer["reason"]
+    return json.dumps(result)
+
+
 def journaled_tools(ctx: Context, tools: List[Any], *, effect: str = "uncertain_mutation",
                     effects: Optional[Dict[str, str]] = None,
                     reconcile: Optional[Dict[str, Callable[[str, Optional[str]], Optional[Dict[str, Any]]]]] = None,
                     on_uncertain: Callable[[EffectUncertain, str, str], Any] = lambda e, name, args: uncertain_tool_result(e),
+                    approval: Optional[Dict[str, Union[bool, Callable[[Any], bool]]]] = None,
+                    approval_timeout_ms: int = 604_800_000,
+                    on_rejected: Callable[[Dict[str, Any], str, str], Any] = lambda answer, name, args: rejected_tool_result(answer),
                     ) -> List[Any]:
     """Journal each function tool's call under ``tool/<name>/<call_id>``.
 
@@ -325,8 +344,19 @@ def journaled_tools(ctx: Context, tools: List[Any], *, effect: str = "uncertain_
     happened); raise from it to fail the step instead. Hosted tools (web search, code interpreter) run
     inside the model call and are recorded with its response; other tools are
     returned unchanged. A result that is not JSON is recorded as its text.
+
+    ``approval`` asks a person before a tool runs: ``{"refund": True}`` or
+    ``{"send_email": lambda args: not args["to"].endswith("@example.com")}`` (decide
+    from the parsed arguments alone). The step asks (``ctx.ask``, key
+    ``tool/<name>/<call_id>/approval``) with ``{"tool", "input", "tool_call_id"}`` and
+    pauses without holding the worker; the answer (``{"approved", "input"?, "reason"?}``)
+    is recorded, so the tool runs once with the approved (or edited) arguments, or
+    never. No answer within ``approval_timeout_ms`` counts as declined. A declined call
+    returns ``on_rejected(answer, name, arguments)`` to the model (default
+    ``rejected_tool_result``); raise from it to fail the step instead. The SDK's own
+    ``needs_approval`` is turned off for these tools: Loom asks instead.
     """
-    effects, reconcile = effects or {}, reconcile or {}
+    effects, reconcile, approval = effects or {}, reconcile or {}, approval or {}
     wrapped = []
     for tool in tools:
         if not isinstance(tool, FunctionTool):
@@ -335,23 +365,44 @@ def journaled_tools(ctx: Context, tools: List[Any], *, effect: str = "uncertain_
         original, name = tool.on_invoke_tool, tool.name
         check = reconcile.get(name)
 
-        def invoke(tool_ctx, arguments, _original=original, _name=name, _check=check):
-            async def run():
-                return _output(await _original(tool_ctx, arguments))
+        rule = approval.get(name)
 
-            settle = (lambda k: _check(arguments, k)) if _check else None
-
+        def invoke(tool_ctx, arguments, _original=original, _name=name, _check=check, _rule=rule):
             async def journaled_call():
+                args = arguments
+                if _rule:
+                    try:
+                        parsed = json.loads(arguments) if arguments else {}
+                    except ValueError:
+                        parsed = arguments
+                    if _rule is True or _rule(parsed):
+                        answered, answer = await asyncio.to_thread(
+                            ctx.ask, f"tool/{_name}/{tool_ctx.tool_call_id}/approval",
+                            {"tool": _name, "input": parsed, "tool_call_id": tool_ctx.tool_call_id},
+                            TOOL_APPROVAL_SCHEMA, approval_timeout_ms)
+                        if not answered:
+                            return on_rejected({"approved": False, "reason": "no answer in time"}, _name, arguments)
+                        if not answer.get("approved"):
+                            return on_rejected(answer, _name, arguments)
+                        if answer.get("input") is not None:
+                            args = json.dumps(answer["input"])
+
+                async def run():
+                    return _output(await _original(tool_ctx, args))
+
+                settle = (lambda k: _check(args, k)) if _check else None
                 try:
                     return await ctx.step_async(f"tool/{_name}/{tool_ctx.tool_call_id}", effects.get(_name, effect),
-                                                run, input={"tool": _name, "arguments": arguments}, reconcile=settle)
+                                                run, input={"tool": _name, "arguments": args}, reconcile=settle)
                 except EffectUncertain as error:
-                    return on_uncertain(error, _name, arguments)
+                    return on_uncertain(error, _name, args)
 
             return journaled_call()
 
         journaled = copy.copy(tool)
         journaled.on_invoke_tool = invoke
+        if rule and hasattr(journaled, "needs_approval"):
+            journaled.needs_approval = False
         wrapped.append(journaled)
     return wrapped
 

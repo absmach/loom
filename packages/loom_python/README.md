@@ -269,6 +269,11 @@ def support(ctx):
   journals function tools under `tool/<name>/<call_id>`; the call ID comes from the
   recorded model response. `reconcile[name](arguments_json, idempotency_key)` settles
   a call a lost attempt left open. Hosted tools run inside the model call.
+- `approval={"issue_refund": True, "send_email": lambda args: ...}` on `journaled_tools`
+  asks a person before those tools run; the step pauses on the question and the
+  tool runs once with the approved (or edited) arguments, or the model gets
+  `{"loom_outcome": "rejected", ...}` (`on_rejected` replaces it). The SDK's own
+  `needs_approval` is turned off for them ([approving tool calls](../../docs/execution-primitives.md#approving-tool-calls)).
 - `JournaledMCPServer(ctx, server, effect=..., effects={})` journals MCP tool calls
   under `mcp/<server>/<call_id>`. MCP annotations are hints, so mark read-only tools
   in `effects` yourself.

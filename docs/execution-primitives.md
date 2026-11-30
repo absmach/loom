@@ -1365,6 +1365,35 @@ Elixir do the same.
   codec: people read them and Loom checks them. Put secrets in the step's input
   instead.
 
+### Approving tool calls
+
+An agent's tools can need a person's approval before they run: a refund, an email
+to a customer, a deletion. The AI adapters ask for it with `ask`, per tool:
+
+```js
+tools: journaledTools(ctx, { issueRefund, sendEmail, search }, {
+  effects: { search: "read_only" },
+  approval: { issueRefund: true, sendEmail: (input) => !input.to.endsWith("@acme.com") },
+}),
+```
+
+`journaled_tools(ctx, tools, approval={...})` does the same for the OpenAI Agents
+SDK. When the model calls such a tool, the step asks under
+`tool/<name>/<call_id>/approval` with `{ tool, input, tool_call_id }` and pauses
+without holding a worker. The person answers `{ approved, input?, reason? }` (the
+answer schema is checked): approved, the tool runs once with the model's input or
+the corrected `input`; declined, or unanswered within `approvalTimeoutMs`
+(`approval_timeout_ms`, default 7 days), it never runs and the model gets
+`{ loom_outcome: "rejected", message, reason }` so it can go on without it
+(`onRejected` / `on_rejected` replaces that result, or throws to fail the step). The
+answer is recorded, so a later attempt neither asks again nor runs a declined
+tool. A rule that is a function decides from the tool's input alone.
+
+The frameworks' own approval (`needsApproval` / `toolApproval` in the AI SDK,
+`needs_approval` in the Agents SDK) stops the tool loop and returns to your app,
+which must keep the state and resume it. Loom's keeps the run where it is, durable
+across restarts; the adapter turns the framework's flag off for the tools it approves.
+
 ## Bulk actions on a search
 
 `Loom.bulk_select/3` (`POST /v1/bulk/select`, `bulk_select` in the clients) acts on

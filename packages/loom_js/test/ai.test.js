@@ -3,7 +3,7 @@
 // error inside the step leaves the entry open.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateTokens, journaledModel, journalMiddleware, journaledTools, totalTokens, uncertainToolResult } from "../src/ai.js";
+import { estimateTokens, journaledModel, journalMiddleware, journaledTools, totalTokens, uncertainToolResult, rejectedToolResult, TOOL_APPROVAL_SCHEMA } from "../src/ai.js";
 import { EffectUncertain } from "../src/context.js";
 import { FakeContext, Journal } from "./fake_context.js";
 
@@ -176,6 +176,50 @@ test("a tool call that may have taken effect tells the model instead of failing"
     onUncertain: (error) => { throw error; },
   });
   await assert.rejects(strict.email.execute({}, { toolCallId: "c1" }), EffectUncertain);
+});
+
+test("a tool needing approval asks first, then runs once with the approved input", async () => {
+  const journal = new Journal();
+  const refunds = [];
+  const tools = {
+    refund: { needsApproval: true, execute: async (input) => { refunds.push(input); return { refunded: input.amount }; } },
+    email: { execute: async (input) => ({ sent: input.to }) },
+  };
+  const options = { approval: { refund: true, email: (input) => !input.to.endsWith("@us.com") } };
+
+  // First attempt: the question pauses the step; the tool does not run.
+  const first = new FakeContext(journal);
+  const wrapped = journaledTools(first, tools, options);
+  assert.equal("needsApproval" in wrapped.refund, false);
+  await assert.rejects(wrapped.refund.execute({ amount: 120 }, { toolCallId: "c1" }), { name: "Yield" });
+  assert.deepEqual(first.asked[0], { key: "tool/refund/c1/approval", question: { tool: "refund", input: { amount: 120 }, tool_call_id: "c1" },
+    answerSchema: TOOL_APPROVAL_SCHEMA, timeoutMs: 604_800_000 });
+  assert.deepEqual(refunds, []);
+
+  // A person approves with a smaller amount: the tool runs once with it.
+  journal.answers = { "tool/refund/c1/approval": { approved: true, input: { amount: 100 } } };
+  const second = journaledTools(new FakeContext(journal), tools, options);
+  assert.deepEqual(await second.refund.execute({ amount: 120 }, { toolCallId: "c1" }), { refunded: 100 });
+  const third = journaledTools(new FakeContext(journal), tools, options);
+  assert.deepEqual(await third.refund.execute({ amount: 120 }, { toolCallId: "c1" }), { refunded: 100 });
+  assert.deepEqual(refunds, [{ amount: 100 }]);
+
+  // The rule decides from the input: an internal address needs no question.
+  assert.deepEqual(await third.email.execute({ to: "a@us.com" }, { toolCallId: "c2" }), { sent: "a@us.com" });
+});
+
+test("a declined or unanswered tool call tells the model and never runs", async () => {
+  const journal = new Journal();
+  journal.answers = { "tool/refund/c1/approval": { approved: false, reason: "too large" }, "tool/refund/c2/approval": "timeout" };
+  const tools = journaledTools(new FakeContext(journal), { refund: { execute: async () => assert.fail("refunded") } },
+    { approval: { refund: true } });
+  assert.deepEqual(await tools.refund.execute({ amount: 1 }, { toolCallId: "c1" }), rejectedToolResult({ reason: "too large" }));
+  assert.deepEqual(await tools.refund.execute({ amount: 1 }, { toolCallId: "c2" }),
+    { loom_outcome: "rejected", message: "A person declined this tool call. It was not run.", reason: "no answer in time" });
+
+  const strict = journaledTools(new FakeContext(journal), { refund: { execute: async () => 1 } },
+    { approval: { refund: true }, onRejected: (answer) => { throw new Error(`declined: ${answer.reason}`); } });
+  await assert.rejects(strict.refund.execute({}, { toolCallId: "c1" }), /declined: too large/);
 });
 
 test("model calls take rate-limit units first and settle by total tokens, once", async () => {

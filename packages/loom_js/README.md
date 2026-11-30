@@ -323,6 +323,13 @@ async function research(ctx) {
   settles a call a lost attempt left open. An entry's recorded value is limited to 64 KiB,
   and a step to 256 entries and 1 MiB.
 
+- **Approval.** `approval: { refund: true, sendEmail: (input) => !input.to.endsWith("@us.com") }`
+  asks a person before those tools run. The step pauses on the question (no worker
+  held) and the tool runs once with the approved, or edited, input, or never: a
+  declined or unanswered call returns `{ loom_outcome: "rejected", message, reason }`
+  to the model (`onRejected` replaces it). Unlike the AI SDK's own approval, the tool
+  loop does not stop and return to your app ([approving tool calls](../../docs/execution-primitives.md#approving-tool-calls)).
+
 - **MCP tools.** Tools from an [MCP client](https://ai-sdk.dev/docs/ai-sdk-core/mcp-tools)
   (`@ai-sdk/mcp`) are ordinary tools with `execute`, so
   `journaledTools(ctx, await mcpClient.tools(), { effects })` journals each MCP tool

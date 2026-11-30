@@ -29,9 +29,10 @@ if agents is not None:
         ResponseOutputText,
     )
 
-    from loom_worker.context import Context
-    from loom_worker.openai_agents import (JournaledMCPServer, JournaledModelProvider, RateLimit,
-                                           estimate_tokens, journaled_tools, total_tokens)
+    from loom_worker.context import Context, Yield
+    from loom_worker.openai_agents import (TOOL_APPROVAL_SCHEMA, JournaledMCPServer, JournaledModelProvider,
+                                           RateLimit, estimate_tokens, journaled_tools, rejected_tool_result,
+                                           total_tokens)
 
 IDENTITY = {"workflow_id": "w", "attempt_id": "a", "claim_id": "c"}
 
@@ -46,9 +47,23 @@ class Journal:
     def __init__(self):
         self.entries = {}
         self.taken = []
+        self.answers = {}
+        self.asked = []
 
     def post(self, path, body):
         key = body["key"]
+        # A question is answered from `answers` once; until then the step pauses.
+        if body.get("kind") == "ask":
+            if key not in self.entries:
+                self.asked.append((key, body["question"], body.get("answer_schema")))
+                if key not in self.answers:
+                    return {"state": "yield"}
+                answer = self.answers[key]
+                self.entries[key] = {"input": None, "outcome": "completed",
+                                     "result": None if answer == "timeout" else answer,
+                                     "wait_outcome": "timed_out" if answer == "timeout" else "signalled"}
+            entry = self.entries[key]
+            return {"state": "completed", "result": entry["result"], "wait_outcome": entry["wait_outcome"]}
         # Rate-limit grants and settlements are entries recorded once.
         if body.get("kind") in ("rate_limit", "rate_limit_settle"):
             if key not in self.entries:
@@ -176,6 +191,49 @@ class OpenAIAgentsTest(unittest.TestCase):
         result = Runner.run_sync(self.agent(second), "1+2?", run_config=self.config(second, Scripted([])))
         self.assertEqual((result.final_output, self.added), ("3", 1))
         self.assertEqual(result.context_wrapper.usage.total_tokens, 14)
+
+    def approving(self, ctx):
+        @function_tool(needs_approval=True)
+        def add(a: int, b: int) -> int:
+            """Add two numbers."""
+            self.added += 1
+            return a + b
+
+        tools = journaled_tools(ctx, [add], effects={"add": "read_only"}, approval={"add": True})
+        self.assertFalse(tools[0].needs_approval)
+        return Agent(name="calc", instructions="Add.", model="fake", tools=tools)
+
+    def test_a_tool_needing_approval_runs_once_with_the_approved_arguments(self):
+        first = Context(self.journal, IDENTITY, {})
+        model = Scripted([call("add", {"a": 1, "b": 2}, "call_1"), say("5")])
+        with self.assertRaises(Yield):
+            Runner.run_sync(self.approving(first), "1+2?", run_config=self.config(first, model))
+        self.assertEqual(self.added, 0)
+        self.assertEqual(self.journal.asked, [("tool/add/call_1/approval",
+                                               {"tool": "add", "input": {"a": 1, "b": 2}, "tool_call_id": "call_1"},
+                                               TOOL_APPROVAL_SCHEMA)])
+
+        # A person approves, correcting the arguments: the tool runs once with them.
+        self.journal.answers["tool/add/call_1/approval"] = {"approved": True, "input": {"a": 2, "b": 3}}
+        second = Context(self.journal, IDENTITY, {})
+        result = Runner.run_sync(self.approving(second), "1+2?", run_config=self.config(second, model))
+        self.assertEqual((result.final_output, self.added), ("5", 1))
+        self.assertEqual(self.journal.entries["tool/add/call_1"]["result"], 5)
+        third = Context(self.journal, IDENTITY, {})
+        Runner.run_sync(self.approving(third), "1+2?", run_config=self.config(third, Scripted([])))
+        self.assertEqual(self.added, 1)
+
+    def test_a_declined_or_unanswered_tool_call_tells_the_model_and_never_runs(self):
+        self.journal.answers = {"tool/add/call_1/approval": {"approved": False, "reason": "not now"},
+                                "tool/add/call_2/approval": "timeout"}
+        ctx = Context(self.journal, IDENTITY, {})
+        model = Scripted([call("add", {"a": 1, "b": 2}, "call_1"), call("add", {"a": 1, "b": 2}, "call_2"),
+                          say("Declined.")])
+        result = Runner.run_sync(self.approving(ctx), "1+2?", run_config=self.config(ctx, model))
+        self.assertEqual((result.final_output, self.added), ("Declined.", 0))
+        self.assertEqual(json.loads(rejected_tool_result({"reason": "not now"})),
+                         {"loom_outcome": "rejected", "message": "A person declined this tool call. It was not run.",
+                          "reason": "not now"})
 
     def test_model_calls_take_rate_limits_and_settle_tokens_once(self):
         limits = [RateLimit("rpm"), RateLimit("tpm", units=500, limit_key="acct", settle="tokens")]

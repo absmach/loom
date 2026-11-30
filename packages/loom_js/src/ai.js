@@ -151,6 +151,25 @@ export function journalMiddleware(ctx, { effect = "billable", prefix = "model", 
   };
 }
 
+/** The answer a person gives to a tool approval question (Loom checks it). */
+export const TOOL_APPROVAL_SCHEMA = {
+  type: "object",
+  required: ["approved"],
+  properties: { approved: { type: "boolean" }, input: { type: "object" }, reason: { type: "string" } },
+};
+
+/**
+ * What a tool call a person declined (or did not answer in time) returns to the
+ * model by default, so the agent can go on without it.
+ */
+export function rejectedToolResult(answer) {
+  return {
+    loom_outcome: "rejected",
+    message: "A person declined this tool call. It was not run.",
+    ...(typeof answer?.reason === "string" ? { reason: answer.reason } : {}),
+  };
+}
+
 /**
  * Journal each tool's execute under `tool/${name}/${toolCallId}`. The call ID comes
  * from the journaled model response, so it is the same on every attempt. Tools
@@ -165,30 +184,54 @@ export function journalMiddleware(ctx, { effect = "billable", prefix = "model", 
  *   onUncertain (error, name, input) => tool result, for a call no check could settle
  *              (default uncertainToolResult: the model is told it may have happened).
  *              Throw from it to fail the step instead.
+ *   approval   Per-tool approval by a person before the call runs: { refund: true } or
+ *              { sendEmail: (input) => !input.to.endsWith("@example.com") } (decide from
+ *              the input alone). The step asks (ctx.ask, key tool/<name>/<callId>/approval)
+ *              with { tool, input, tool_call_id } and pauses without holding the worker;
+ *              the answer ({ approved, input?, reason? }) is recorded, so the tool runs
+ *              once with the approved (or edited) input, or never.
+ *   approvalTimeoutMs  How long to wait for an answer (default 7 days); none counts as declined.
+ *   onRejected (answer, name, input) => tool result for a declined call
+ *              (default rejectedToolResult). Throw from it to fail the step instead.
  */
-export function journaledTools(ctx, tools, { effect = "uncertain_mutation", effects = {}, reconcile = {}, onUncertain = uncertainToolResult } = {}) {
+export function journaledTools(ctx, tools, {
+  effect = "uncertain_mutation", effects = {}, reconcile = {}, onUncertain = uncertainToolResult,
+  approval = {}, approvalTimeoutMs = 604_800_000, onRejected = rejectedToolResult,
+} = {}) {
   return Object.fromEntries(Object.entries(tools).map(([name, tool]) => {
     if (typeof tool?.execute !== "function") return [name, tool];
     const execute = tool.execute;
+    const rule = approval[name];
+    // Loom asks instead: the AI SDK's own approval would stop the tool loop.
+    const shaped = rule ? Object.fromEntries(Object.entries(tool).filter(([k]) => k !== "needsApproval")) : tool;
+    const run = (input, options) => ctx.step(`tool/${name}/${options.toolCallId}`, effects[name] ?? effect, async ({ idempotencyKey } = {}) => {
+      let value = await execute(input, {
+        ...options, abortSignal: signal(options.abortSignal, ctx.signal), loomIdempotencyKey: idempotencyKey,
+      });
+      if (value != null && typeof value[Symbol.asyncIterator] === "function" && typeof value.then !== "function") {
+        let last = null;
+        for await (const item of value) last = item;
+        value = last;
+      }
+      return encode(value);
+    }, {
+      input: encode(input ?? null),
+      ...(reconcile[name] ? { reconcile: async (call) => encode(await reconcile[name](input, call)) } : {}),
+    }).then(decode, (error) => {
+      if (error instanceof EffectUncertain) return onUncertain(error, name, input);
+      throw error;
+    });
     return [name, {
-      ...tool,
-      execute: (input, options = {}) => ctx.step(`tool/${name}/${options.toolCallId}`, effects[name] ?? effect, async ({ idempotencyKey } = {}) => {
-        let value = await execute(input, {
-          ...options, abortSignal: signal(options.abortSignal, ctx.signal), loomIdempotencyKey: idempotencyKey,
-        });
-        if (value != null && typeof value[Symbol.asyncIterator] === "function" && typeof value.then !== "function") {
-          let last = null;
-          for await (const item of value) last = item;
-          value = last;
-        }
-        return encode(value);
-      }, {
-        input: encode(input ?? null),
-        ...(reconcile[name] ? { reconcile: async (call) => encode(await reconcile[name](input, call)) } : {}),
-      }).then(decode, (error) => {
-        if (error instanceof EffectUncertain) return onUncertain(error, name, input);
-        throw error;
-      }),
+      ...shaped,
+      execute: async (input, options = {}) => {
+        if (!rule || (rule !== true && !(await rule(input)))) return run(input, options);
+        const { answered, answer } = await ctx.ask(`tool/${name}/${options.toolCallId}/approval`,
+          { tool: name, input: input ?? null, tool_call_id: options.toolCallId },
+          { answerSchema: TOOL_APPROVAL_SCHEMA, timeoutMs: approvalTimeoutMs });
+        if (!answered) return onRejected({ approved: false, reason: "no answer in time" }, name, input);
+        if (!answer.approved) return onRejected(answer, name, input);
+        return run(answer.input ?? input, options);
+      },
     }];
   }));
 }

@@ -5,6 +5,12 @@ export class Journal {
   entries = new Map();
 }
 
+function paused(key) {
+  const error = new Error(`step paused at ${key}`);
+  error.name = "Yield";
+  return error;
+}
+
 export class FakeContext {
   constructor(journal) {
     this.journal = journal;
@@ -30,7 +36,24 @@ export class FakeContext {
     this.journal.entries.set(key, { state: "completed", result });
     return result;
   }
+  // A question is answered from `answers` (by key) once; until then the step
+  // pauses, as Loom's ask does, with a Yield-like error.
+  async ask(key, question, { answerSchema, timeoutMs } = {}) {
+    const entry = this.journal.entries.get(key);
+    if (entry) return entry.result;
+    this.asked = [...(this.asked ?? []), { key, question, answerSchema, timeoutMs }];
+    const answers = this.journal.answers ?? {};
+    if (!(key in answers)) {
+      // Like Loom's context, remember the pause: later journal calls refuse.
+      this.yielded = key;
+      throw paused(key);
+    }
+    const result = answers[key] === "timeout" ? { answered: false, answer: null } : { answered: true, answer: answers[key] };
+    this.journal.entries.set(key, { state: "completed", result });
+    return result;
+  }
   async step(key, effect, fn, { input, cache } = {}) {
+    if (this.yielded) throw paused(this.yielded);
     this.calls.push({ key, effect, input, ...(cache ? { cache } : {}) });
     const entry = this.journal.entries.get(key);
     if (entry?.state === "completed") {

@@ -67,8 +67,27 @@ export function journaledTools<T extends Record<string, any>>(
     effects?: Partial<Record<keyof T, Effect>>;
     reconcile?: Partial<Record<keyof T, (input: any, call: { idempotencyKey: string | null }) => unknown>>;
     onUncertain?: (error: EffectUncertain, name: keyof T, input: any) => unknown;
+    /** Ask a person before these tools run: true, or a test on the call's input. */
+    approval?: Partial<Record<keyof T, true | ((input: any) => boolean | Promise<boolean>)>>;
+    /** How long to wait for an answer (default 7 days); no answer counts as declined. */
+    approvalTimeoutMs?: number;
+    onRejected?: (answer: ToolApproval, name: keyof T, input: any) => unknown;
   },
 ): T;
+
+/** A person's answer to a tool approval question. */
+export interface ToolApproval {
+  approved: boolean;
+  /** Run the tool with this input instead of the model's. */
+  input?: Record<string, unknown>;
+  reason?: string;
+}
+
+/** The answer schema Loom checks tool approvals against. */
+export const TOOL_APPROVAL_SCHEMA: Record<string, unknown>;
+
+/** The default tool result for a call a person declined or did not answer in time. */
+export function rejectedToolResult(answer: ToolApproval): { loom_outcome: "rejected"; message: string; reason?: string };
 
 /** The default tool result for a call that may or may not have taken effect. */
 export function uncertainToolResult(error: EffectUncertain): {
