@@ -6,7 +6,9 @@ defmodule Loom.Dashboard.RunControlsTest do
   alias Loom.Dashboard.{Actions, Components, SearchBulk}
 
   defmodule Host do
-    def actions(_, _), do: [:cancel, :pause, :unpause, :rewind, :resolve_step, :answer]
+    def actions(_, _),
+      do: [:cancel, :pause, :unpause, :rewind, :resolve_step, :reschedule_timer, :answer]
+
     def authorize_action(_, _, _), do: :ok
   end
 
@@ -27,6 +29,51 @@ defmodule Loom.Dashboard.RunControlsTest do
     # Only what the host offers.
     assert Actions.available(CancelOnly, %{}, %{status: :running}, step) == [:cancel]
     assert Actions.available(CancelOnly, %{}, %{status: :paused}, step) == [:cancel]
+  end
+
+  test "a sleeping or waiting step's timer can be moved, to now by default" do
+    Code.ensure_loaded!(Host)
+    sleeping = %{id: "nap", status: :sleeping}
+    assert :reschedule_timer in Actions.available(Host, %{}, %{status: :running}, sleeping)
+    assert :reschedule_timer in Actions.available(Host, %{}, %{status: :paused}, sleeping)
+
+    refute :reschedule_timer in Actions.available(Host, %{}, %{status: :running}, %{
+             id: "x",
+             status: :waiting_children
+           })
+
+    access = %{instance: :i, context: %{}}
+
+    {:ok, pending} =
+      Actions.begin(:reschedule_timer, %{workflow_id: "w1", name: "f"}, sleeping, access)
+
+    assert {:ok, %{delay_ms: 0, reason: "skip it", step_id: "nap"}} =
+             Actions.prepare(Host, access, pending, %{
+               "delay_seconds" => "",
+               "reason" => "skip it"
+             })
+
+    assert {:ok, %{delay_ms: 90_000}} =
+             Actions.prepare(Host, access, pending, %{
+               "delay_seconds" => "90",
+               "reason" => "later"
+             })
+
+    assert {:error, %{code: :invalid_delay}} =
+             Actions.prepare(Host, access, pending, %{"delay_seconds" => "-1", "reason" => "x"})
+
+    assert {:error, %{code: :reason_required}} =
+             Actions.prepare(Host, access, pending, %{"delay_seconds" => "0", "reason" => " "})
+
+    html =
+      render_component(&Components.operator_actions/1,
+        run: %{workflow_id: "w1", revision: 1},
+        selected: sleeping,
+        actions: [],
+        pending: pending
+      )
+
+    assert html =~ "Move timer" and html =~ ~s(name="action[delay_seconds]")
   end
 
   test "a waiting step can be completed with an output or skipped" do

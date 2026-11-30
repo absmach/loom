@@ -1254,7 +1254,7 @@ Loom.resolve_step(i, context, %{command_id: "unstick-1", workflow_id: run,
 
 A sleep set too long, a review that needs another day, a backoff you want to skip
 while testing a fix: `Loom.reschedule_timer/3` (`POST /v1/runs/:id/reschedule`,
-`reschedule_timer` in the clients) moves the timer of a step that is sleeping or
+`reschedule_timer` in the clients, **Move timer** on the dashboard) moves the timer of a step that is sleeping or
 waiting, without completing it:
 
 ```elixir

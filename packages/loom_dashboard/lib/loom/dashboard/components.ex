@@ -2952,6 +2952,27 @@ defmodule Loom.Dashboard.Components do
               readonly={not is_nil(@pending.prepared)}
             >{if @pending.prepared, do: @pending.prepared.reason, else: ""}</textarea>
           </fieldset>
+          <fieldset :if={@pending.action == :reschedule_timer} class="loom-reschedule-timer">
+            <label for="reschedule-delay">Fire in seconds (0: now)</label>
+            <input
+              id="reschedule-delay"
+              name="action[delay_seconds]"
+              type="number"
+              min="0"
+              max="31536000"
+              value={if @pending.prepared, do: div(@pending.prepared.delay_ms, 1000), else: "0"}
+              readonly={not is_nil(@pending.prepared)}
+            />
+            <label for="reschedule-reason">Reason</label>
+            <textarea
+              id="reschedule-reason"
+              name="action[reason]"
+              required
+              maxlength="4096"
+              rows="2"
+              readonly={not is_nil(@pending.prepared)}
+            >{if @pending.prepared, do: @pending.prepared.reason, else: ""}</textarea>
+          </fieldset>
           <fieldset :if={@pending.action == :answer} class="loom-answer">
             <p>The step asks:</p>
             <.json_code value={@pending.question.question} />
@@ -3065,6 +3086,10 @@ defmodule Loom.Dashboard.Components do
     do:
       "Complete this waiting step with an output you give, or skip it, so the steps after it proceed. Use it when what the step waits for will not come; the run records who did it and why."
 
+  defp action_explanation(:reschedule_timer),
+    do:
+      "Move this step's timer: a sleep wakes, a wait times out, at the time you set (now by default) instead of its own. Capped at the run's deadline; the run records who moved it and why."
+
   defp action_explanation(:answer),
     do:
       "Answer the question this step asked; it goes on with your answer. Loom checks the answer against the question's schema first."
@@ -3091,11 +3116,13 @@ defmodule Loom.Dashboard.Components do
   defp action_label(:unpause), do: "Unpause run"
   defp action_label(:rewind), do: "Rewind from this step"
   defp action_label(:resolve_step), do: "Complete or skip step"
+  defp action_label(:reschedule_timer), do: "Move timer"
   defp action_label(:answer), do: "Answer question"
   defp action_word(:pause), do: "pause"
   defp action_word(:unpause), do: "unpause"
   defp action_word(:rewind), do: "rewind"
   defp action_word(:resolve_step), do: "resolution"
+  defp action_word(:reschedule_timer), do: "timer change"
   defp action_word(:answer), do: "answer"
 
   defp action_word(:schedule_retry), do: "retry schedule"

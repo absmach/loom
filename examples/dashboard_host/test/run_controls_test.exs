@@ -127,6 +127,42 @@ defmodule DashboardHost.RunControlsTest do
     assert hd(done.steps).output == %{"by" => "phone"}
   end
 
+  test "a long sleep is woken now from the run page" do
+    d =
+      Loom.Workflow.new("Controls wake #{System.unique_integer([:positive])}",
+        definition_version: "1",
+        policy_version: "1",
+        limits: %{
+          max_steps: 4,
+          max_attempts: 2,
+          max_duration_ms: 600_000,
+          max_output_bytes: 4096,
+          max_cost_microunits: 0
+        }
+      )
+      |> Loom.Workflow.sleep("nap", 500_000)
+
+    {:ok, %{workflow_id: id}} =
+      Loom.submit(
+        DashboardHost.Loom,
+        DashboardHost.Demo.context(),
+        Loom.Workflow.submission(d, "wake-#{System.unique_integer([:positive])}", "wake", %{})
+      )
+
+    Enum.find_value(1..200, fn _ ->
+      hd(get(id).steps).status == :sleeping || (Process.sleep(25) && nil)
+    end)
+
+    {:ok, view, _} = live(build_conn(), "/loom/runs/#{id}?step=nap")
+    html = act(view, :reschedule_timer, %{delay_seconds: "0", reason: "skip the nap"})
+    assert html =~ "Timer moved"
+
+    {:ok, done} =
+      Loom.Testing.await_status(DashboardHost.Loom, DashboardHost.Demo.context(), id, :completed)
+
+    assert %{"woke_at_unix_ms" => _} = hd(done.steps).output
+  end
+
   test "a question an agent asked is answered from the run page" do
     d =
       Loom.Workflow.new("Controls ask #{System.unique_integer([:positive])}",

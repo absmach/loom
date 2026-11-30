@@ -586,6 +586,7 @@ defmodule Loom.Dashboard.Live do
           :unpause,
           :rewind,
           :resolve_step,
+          :reschedule_timer,
           :answer,
           :reconcile,
           :cancel_effect,
@@ -659,6 +660,7 @@ defmodule Loom.Dashboard.Live do
              case params do
                %{"action" => %{"input" => input}} when pending.action == :rewind -> input
                %{"action" => %{} = form} when pending.action == :resolve_step -> form
+               %{"action" => %{} = form} when pending.action == :reschedule_timer -> form
                %{"action" => %{"answer" => answer}} when pending.action == :answer -> answer
                %{"action" => %{"reason" => reason}} -> reason
                _ -> nil
@@ -682,6 +684,9 @@ defmodule Loom.Dashboard.Live do
 
               :resolve_step ->
                 "Step resolved. Its dependents proceed; the run records who resolved it and why."
+
+              :reschedule_timer ->
+                "Timer moved. The step wakes or times out at the new time; the run records who moved it and why."
 
               :answer ->
                 "Answer sent. The step goes on with it; the run records who answered."

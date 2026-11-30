@@ -32,6 +32,12 @@ defmodule Loom.Dashboard.Actions do
         do: [:resolve_step],
         else: []
 
+    # A sleeping or waiting step's timer can be moved (to now by default).
+    resolvable =
+      if is_map(selected) and selected.status in [:waiting_signal, :sleeping],
+        do: [:reschedule_timer | resolvable],
+        else: resolvable
+
     # A step waiting on a question it asked (ctx.ask) can be answered.
     resolvable = if question(run, selected), do: [:answer | resolvable], else: resolvable
 
@@ -79,6 +85,7 @@ defmodule Loom.Dashboard.Actions do
               :unpause,
               :rewind,
               :resolve_step,
+              :reschedule_timer,
               :answer,
               :reconcile,
               :cancel_effect,
@@ -158,6 +165,17 @@ defmodule Loom.Dashboard.Actions do
              reason: ""
            }}
 
+        :reschedule_timer ->
+          {:ok,
+           %{
+             schema_version: 1,
+             command_id: id,
+             workflow_id: run.workflow_id,
+             step_id: selected.id,
+             delay_ms: 0,
+             reason: ""
+           }}
+
         :answer ->
           case question(run, selected) do
             %{key: key} ->
@@ -210,6 +228,7 @@ defmodule Loom.Dashboard.Actions do
                :unpause,
                :rewind,
                :resolve_step,
+               :reschedule_timer,
                :answer,
                :reconcile,
                :cancel_effect,
@@ -268,6 +287,21 @@ defmodule Loom.Dashboard.Actions do
 
   defp reason(%{action: :resolve_step}, _), do: {:error, %{code: :reason_required}}
 
+  # Moving a timer: seconds from now (empty or 0: now) and a reason.
+  defp reason(%{action: :reschedule_timer, command: command}, %{} = form) do
+    text = String.trim(Map.get(form, "reason", ""))
+
+    with true <- (String.valid?(text) and byte_size(text) in 1..4096) or :reason,
+         {:ok, seconds} <- seconds(Map.get(form, "delay_seconds", "")) do
+      {:ok, %{command | delay_ms: seconds * 1000, reason: text}}
+    else
+      :reason -> {:error, %{code: :reason_required}}
+      _ -> {:error, %{code: :invalid_delay}}
+    end
+  end
+
+  defp reason(%{action: :reschedule_timer}, _), do: {:error, %{code: :reason_required}}
+
   # An answer is JSON; Loom checks it against the question's answer schema.
   defp reason(%{action: :answer, command: command}, raw) when is_binary(raw) do
     case String.trim(raw) do
@@ -316,6 +350,21 @@ defmodule Loom.Dashboard.Actions do
 
   defp missing_reason(:cancel), do: :invalid_reason
   defp missing_reason(_), do: :reason_required
+
+  defp seconds(raw) when is_binary(raw) do
+    case String.trim(raw) do
+      "" ->
+        {:ok, 0}
+
+      text ->
+        case Integer.parse(text) do
+          {n, ""} when n in 0..31_536_000 -> {:ok, n}
+          _ -> :error
+        end
+    end
+  end
+
+  defp seconds(_), do: :error
 
   defp output("skipped", _), do: {:ok, :null}
   defp output(_, ""), do: {:ok, :null}
@@ -383,6 +432,9 @@ defmodule Loom.Dashboard.Actions do
 
   def dispatch(access, :resolve_step, command),
     do: Loom.resolve_step(access.instance, access.context, command)
+
+  def dispatch(access, :reschedule_timer, command),
+    do: Loom.reschedule_timer(access.instance, access.context, command)
 
   def dispatch(access, :answer, command),
     do: Loom.answer(access.instance, access.context, command)
@@ -487,6 +539,11 @@ defmodule Loom.Dashboard.Actions do
       "Choose completed or skipped; a completed step's output must be valid JSON (or empty for null)."
 
   def error(:run_not_paused), do: "This run is no longer paused."
+
+  def error(:invalid_delay), do: "Enter whole seconds from now, 0 to fire the timer now."
+
+  def error(:step_not_waiting),
+    do: "This step is no longer sleeping or waiting, so it has no timer to move."
 
   def error(:invalid_answer),
     do: "The answer must be valid JSON, such as \"yes\", 42 or {\"approved\": true}."

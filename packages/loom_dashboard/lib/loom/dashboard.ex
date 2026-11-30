@@ -19,6 +19,7 @@ defmodule Loom.Dashboard do
               | :unpause
               | :rewind
               | :resolve_step
+              | :reschedule_timer
               | :answer
               | :reconcile
               | :cancel_effect
