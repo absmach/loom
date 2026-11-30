@@ -1527,6 +1527,7 @@ defmodule Loom.Server.Router do
                :definition_paused,
                :circuit_open,
                :bad_build_is_current,
+               :bad_build_is_ramping,
                :run_paused,
                :run_not_paused,
                :reserved_signal,

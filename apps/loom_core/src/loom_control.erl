@@ -146,12 +146,13 @@ start_with(Options, Context, Command, Start) ->
     %% Pin the current accounting mode, while keeping the data builder pure for
     %% offline legacy import. Coordinators still read the durable limit at admission.
     %% A child arrives with its parent's worker build; others take the current one.
-    Build = case maps:find(worker_build, Options) of
-        {ok, B} -> B;
-        error -> loom_worker_build:current(Options, maps:get(scope, Context))
+    %% A ramp (loom_worker_build) sends a share of the others to its build.
+    {Build, Ramp} = case maps:find(worker_build, Options) of
+        {ok, B} -> {B, null};
+        error -> loom_worker_build:assign(Options, maps:get(scope, Context), maps:get(command_id, Command))
     end,
     BuildOptions = loom_trace:attach(Options#{budget_microunits => loom_budget_control:limit(Options),
-        worker_build => Build}, maps:get(tracing, Options, false)),
+        worker_build => Build, worker_build_ramp => Ramp}, maps:get(tracing, Options, false)),
     Project = loom_workflow:build(BuildOptions, Context, Command),
     Store = loom_services:store(Options),
     case unexpired(Options, Context, Command, Project, Store) of

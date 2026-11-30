@@ -406,7 +406,9 @@ schema(set_definition_pause) -> object(#{schema_version => version, command_id =
 schema(definition_pause_query) -> object(#{schema_version => version, name => id});
 %% The worker build new runs of the caller's scope are pinned to (null: none).
 schema(set_worker_build) -> object(#{schema_version => version, command_id => id,
-    expected_revision => revision, current => build_id, reason => {text, 4096}});
+    expected_revision => revision, current => build_id, reason => {text, 4096},
+    %% Gradual rollout: a share of new pinned runs takes `build` (null ends it).
+    ramp => {optional, ramp}});
 schema(worker_build_query) -> object(#{schema_version => version});
 %% Add, change or remove one shared rate limiter (loom_rate_limit).
 schema(set_rate_limit) -> object(#{schema_version => version, command_id => id,
@@ -693,6 +695,11 @@ check(digest, Value, Path) ->
 check({text, Max}, Value, Path) ->
     require(is_binary(Value) andalso byte_size(Value) =< Max, Path, invalid_text),
     require(unicode:characters_to_binary(Value, utf8, utf8) =:= Value, Path, invalid_utf8);
+check(ramp, null, _) -> ok;
+check(ramp, Value, Path) ->
+    check(object(#{build => id, percent => {integer, 1, 99},
+        rollback => {optional, object(#{min_runs => {integer, 1, 10000}, max_failure_percent => {integer, 1, 100}})}}),
+        Value, Path);
 check(build_id, null, _) -> ok;
 check(build_id, Value, Path) -> check(id, Value, Path);
 check(budget_limit, null, _) -> ok;

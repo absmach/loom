@@ -13,6 +13,13 @@ defmodule Loom.Server.WorkerBuildHttpTest do
     def execute(e, _), do: Loom.Operation.result(e, :completed, %{})
   end
 
+  # Hands each notification to the test.
+  defmodule Recorder do
+    @behaviour Loom.Notifier
+    def notify(package, _),
+      do: send(:persistent_term.get(:worker_build_test), {:notified, package})
+  end
+
   @scope %{application: "app", tenant: "tenant", resource: "runs"}
   @limits %{
     max_steps: 4,
@@ -23,6 +30,7 @@ defmodule Loom.Server.WorkerBuildHttpTest do
   }
 
   setup do
+    :persistent_term.put(:worker_build_test, self())
     entry = %{module: Local, options: %{}, effect: :idempotent_mutation, dispatch: :remote}
 
     start_supervised!(
@@ -32,6 +40,12 @@ defmodule Loom.Server.WorkerBuildHttpTest do
        storage: Loom.ServerTestStorage.storage(),
        remote: %{max_outstanding: 16, recovery: :explicit},
        authorization: %{module: Policy, options: %{}},
+       notification: %{
+         types: [:build_rolled_back],
+         adapter: Recorder,
+         adapter_options: %{},
+         poll_ms: 50
+       },
        operations: %{{"fixture.a", "1"} => entry, {"fixture.b", "1"} => entry}}
     )
 
@@ -245,6 +259,119 @@ defmodule Loom.Server.WorkerBuildHttpTest do
     assert {:ok, %{"results" => [%{"workflow_id" => ^good, "status" => "accepted"}]}} =
              Loom.Client.recover_build(c.ops, both)
   end
+
+  test "a ramp sends its share of new runs to the candidate build until it is promoted", c do
+    {:ok, _} = Loom.Client.set_worker_build(c.ops, set_command("to-v1", 0, "v1"))
+    ramp = %{"build" => "v2", "percent" => 50}
+
+    assert code(
+             Loom.Client.set_worker_build(
+               c.ops,
+               ramp_command("same", 1, "v1", %{ramp | "build" => "v1"})
+             )
+           ) ==
+             {422, "ramp_is_current"}
+
+    assert code(
+             Loom.Client.set_worker_build(
+               c.ops,
+               ramp_command("zero", 1, "v1", %{ramp | "percent" => 0})
+             )
+           ) ==
+             {422, "invalid_input"}
+
+    assert {:ok, %{"revision" => 2, "ramp" => %{"build" => "v2", "percent" => 50}}} =
+             Loom.Client.set_worker_build(c.ops, ramp_command("ramp", 1, "v1", ramp))
+
+    builds = for n <- 1..40, do: summary(c.app, submit(c.app, "pinned", "r-#{n}"))["worker_build"]
+    on_v2 = Enum.count(builds, &(&1 == "v2"))
+    assert Enum.all?(builds, &(&1 in ["v1", "v2"])) and on_v2 in 8..32
+
+    # A resubmission is the same run, on the same build.
+    again = submit(c.app, "pinned", "r-1")
+    assert summary(c.app, again)["worker_build"] == hd(builds)
+
+    assert {:ok,
+            %{"current" => "v1", "ramp" => %{"build" => "v2", "completed" => 0, "failed" => 0}}} =
+             Loom.Client.worker_build(c.ops)
+
+    # Making the ramp's build current promotes it and ends the ramp.
+    {:ok, promoted} = Loom.Client.set_worker_build(c.ops, set_command("promote", 2, "v2"))
+    assert %{"current" => "v2", "ramp" => nil} = promoted
+    assert summary(c.app, submit(c.app, "pinned", "after"))["worker_build"] == "v2"
+  end
+
+  test "a ramp whose runs fail rolls itself back", c do
+    {:ok, _} = Loom.Client.set_worker_build(c.ops, set_command("to-v1", 0, "v1"))
+
+    rule = %{
+      "build" => "v2",
+      "percent" => 99,
+      "rollback" => %{"min_runs" => 2, "max_failure_percent" => 50}
+    }
+
+    {:ok, _} = Loom.Client.set_worker_build(c.ops, ramp_command("ramp", 1, "v1", rule))
+
+    ramped =
+      for n <- 1..6,
+          run = submit(c.app, "pinned", "f-#{n}"),
+          summary(c.app, run)["worker_build"] == "v2",
+          do: run
+
+    assert length(ramped) >= 3
+    [first, second, third | _] = ramped
+
+    # A rewind could land on a ramping build again.
+    recover = %{"command_id" => "recover-v2", "bad_build" => "v2", "reason" => "v2 fails"}
+    assert code(Loom.Client.recover_build(c.ops, recover)) == {409, "bad_build_is_ramping"}
+
+    # One success and one failure: 50% of two runs fails, which rolls back.
+    work(c.worker, eventually(fn -> attempt_for(c.worker, third, @v2, "fixture.a") end), @v2)
+    work(c.worker, eventually(fn -> attempt_for(c.worker, third, @v2, "fixture.b") end), @v2)
+    assert eventually(fn -> summary(c.app, third)["status"] == "completed" end)
+
+    assert {:ok, %{"ramp" => %{"completed" => 1, "failed" => 0}}} =
+             Loom.Client.worker_build(c.ops)
+
+    fail(c.worker, eventually(fn -> attempt_for(c.worker, first, @v2, "fixture.a") end), @v2)
+    assert eventually(fn -> summary(c.app, first)["status"] == "failed" end)
+
+    assert {:ok,
+            %{
+              "current" => "v1",
+              "ramp" => nil,
+              "revision" => 3,
+              "actor_id" => "loom",
+              "reason" => "rolled back: 1 of 2 ramped runs failed",
+              "rolled_back" => %{"build" => "v2", "completed" => 1, "failed" => 1}
+            }} = Loom.Client.worker_build(c.ops)
+
+    # Operators hear about it, for the run that tipped it.
+    assert_receive {:notified,
+                    %{
+                      type: :build_rolled_back,
+                      workflow_id: ^first,
+                      worker_build: %{build: "v2", percent: 99, completed: 1, failed: 1}
+                    }},
+                   5_000
+
+    # New runs take the current build again; ramped runs keep their pin.
+    assert summary(c.app, submit(c.app, "pinned", "after"))["worker_build"] == "v1"
+    assert summary(c.app, second)["worker_build"] == "v2"
+
+    assert code(Loom.Client.set_worker_build(c.ops, set_command("late", 2, "v1"))) ==
+             {409, "stale_revision"}
+
+    # It finished after the rollback: nothing counts it any more.
+    fail(c.worker, eventually(fn -> attempt_for(c.worker, second, @v2, "fixture.a") end), @v2)
+    assert eventually(fn -> summary(c.app, second)["status"] == "failed" end)
+    assert {:ok, %{"revision" => 3, "ramp" => nil}} = Loom.Client.worker_build(c.ops)
+    assert {:ok, %{"status" => "complete"}} = Loom.Client.recover_build(c.ops, recover)
+    refute_receive {:notified, _}, 200
+  end
+
+  defp ramp_command(id, revision, current, ramp),
+    do: Map.put(set_command(id, revision, current), "ramp", ramp)
 
   defp set_command(id, revision, current),
     do: %{

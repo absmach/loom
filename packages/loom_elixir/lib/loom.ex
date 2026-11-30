@@ -361,8 +361,9 @@ defmodule Loom do
 
   @doc """
   Read the caller's scope worker build setting with `:observe_worker_build`
-  authority: the `current` build new runs are pinned to (nil when unset) and its
-  `revision`. See `set_worker_build/3`.
+  authority: the `current` build new runs are pinned to (nil when unset), its
+  `revision`, a running `ramp` with its counts (`completed`, `failed`), and the
+  last automatic rollback (`rolled_back`). See `set_worker_build/3`.
   """
   @spec worker_build(instance(), context()) :: result()
   def worker_build(instance, context),
@@ -379,6 +380,16 @@ defmodule Loom do
   moves a running or paused run. Runs with no pin, and definitions with
   `versioning: :auto_upgrade`, follow the current build attempt by attempt. List
   runs with `worker_build:` to see what an old build still has to finish.
+
+  An optional `ramp: %{build: id, percent: 1..99, rollback: %{min_runs:,
+  max_failure_percent:}}` rolls a build out gradually: that percent of new pinned
+  runs pins to `build` (chosen by the submission's command ID, so a retry lands
+  on the same build). With `rollback`, once `min_runs` ramped runs that one of
+  its workers ran have finished and at least `max_failure_percent` of them
+  failed, Loom ends the ramp itself, bumps the revision and records
+  `rolled_back` (and a `:build_rolled_back` notification when configured).
+  `ramp: nil` ends it; a command without `ramp` keeps it, and making its build
+  `current` promotes it (`ramp_is_current` if a ramp names the current build).
   """
   @spec set_worker_build(instance(), context(), map()) :: result()
   def set_worker_build(instance, context, command),
@@ -712,7 +723,8 @@ defmodule Loom do
   (`run_not_finished`, `status_not_selected`, `no_attempt_on_build`).
 
   Refused with `bad_build_is_current` while `bad_build` is still the scope's
-  current build: set the good one first (`set_worker_build/3`). Returns the
+  current build, and `bad_build_is_ramping` while a ramp still sends runs to it:
+  set the good one first (`set_worker_build/3`). Returns the
   batch view of `bulk_result/3` (operation `:recover_build`); an accepted row's
   receipt names the new run. A batch that ran out of time is continued by
   calling again with the same command. Requires `:recover_build`, and the

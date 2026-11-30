@@ -198,6 +198,55 @@ defmodule LoomAlertsTest do
     refute_receive {:http, "/pagerduty", _, _}, 100
   end
 
+  test "a build rollback is an incident of its own" do
+    base = "http://127.0.0.1:#{Receiver.start(self())}"
+
+    %{adapter_options: options} =
+      Loom.Alerts.notification(
+        types: [:build_rolled_back],
+        channels: %{
+          "team" => %{kind: :slack, webhook_url: base <> "/slack"},
+          "oncall" => %{kind: :pagerduty, routing_key: "pd-key", url: base <> "/pagerduty"}
+        }
+      )
+
+    package = %{
+      notification_id: "ntf-rollback",
+      type: :build_rolled_back,
+      instance_id: "i",
+      scope: @context.scope,
+      workflow_id: "wf-tipped",
+      host_run_id: "h",
+      name: "orders",
+      definition_version: "1",
+      workflow_status: :failed,
+      workflow_revision: 3,
+      step_id: nil,
+      tags: [],
+      actor_id: "user",
+      at_unix_ms: 1,
+      attempt: 1,
+      worker_build: %{
+        build: "v2",
+        percent: 10,
+        completed: 7,
+        failed: 3,
+        started_at_unix_ms: 1,
+        rolled_back_at_unix_ms: 99
+      }
+    }
+
+    assert :ok = Loom.Alerts.notify(package, options)
+    assert_receive {:http, "/slack", _, slack}, 5_000
+
+    assert :json.decode(slack)["text"] =~
+             "Worker build v2 rolled back: 3 of 10 ramped runs failed"
+
+    assert_receive {:http, "/pagerduty", _, pd}, 5_000
+
+    assert %{"event_action" => "trigger", "dedup_key" => "loom:build:v2:99"} = :json.decode(pd)
+  end
+
   test "routes select channels by type, name and tags", %{i: i} do
     run = submit(i, "alerts-ok", "ok", ["customer:acme"])
     {:ok, _} = Loom.Testing.await_status(i, @context, run, :waiting_for_approval, timeout: 5_000)

@@ -140,7 +140,21 @@ defmodule Loom.Server.Command do
           {:max_hold_ms, :optional},
           {:release_per_second, :optional}
         ],
-    set_worker_build: @revision ++ [{:current, :json}, :reason],
+    set_worker_build:
+      @revision ++
+        [
+          {:current, :json},
+          :reason,
+          {:ramp,
+           {:optional,
+            {:nullable,
+             {:object,
+              [
+                :build,
+                :percent,
+                {:rollback, {:optional, {:object, [:min_runs, :max_failure_percent]}}}
+              ]}}}}
+        ],
     clear_step_cache: [:namespace],
     set_rate_limit:
       @revision ++
@@ -247,6 +261,8 @@ defmodule Loom.Server.Command do
   defp field(value, :json), do: input(value)
   defp field(value, {:optional, type}), do: field(value, type)
   defp field(value, {:object, fields}), do: object(value, fields)
+  defp field(nil, {:nullable, _}), do: {:ok, :null}
+  defp field(value, {:nullable, type}), do: field(value, type)
 
   defp field(value, {:versioned, fields}) do
     with {:ok, result} <- object(value, fields), do: {:ok, Map.put(result, :schema_version, 1)}

@@ -957,6 +957,11 @@ notification:
   suspended runs (severity error), approvals and budget blocks (warning), and
   resolves it when a completion, cancellation or rejection of that run is routed
   to the same channel.
+- **Build rollbacks:** `:build_rolled_back` reports a worker build ramp that
+  rolled itself back ("Worker build v43 rolled back: 6 of 20 ramped runs failed"),
+  naming the run that tipped it. PagerDuty opens it as an incident of its own,
+  keyed by the build and the rollback, not by that run. See
+  [gradual rollout](../../docs/worker-versioning.md#rolling-out-a-build-gradually).
 - **Webhooks** are signed as [Standard Webhooks](https://www.standardwebhooks.com)
   (`webhook-id` is the notification ID), so receivers verify them with any
   Standard Webhooks library and deduplicate on the ID.

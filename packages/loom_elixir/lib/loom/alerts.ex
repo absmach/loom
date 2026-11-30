@@ -53,7 +53,7 @@ defmodule Loom.Alerts do
   @behaviour Loom.Notifier
   require Logger
 
-  @types ~w(run_failed run_suspended run_completed run_cancelled run_rejected approval_needed budget_blocked run_stalled circuit_opened)a
+  @types ~w(run_failed run_suspended run_completed run_cancelled run_rejected approval_needed budget_blocked run_stalled circuit_opened build_rolled_back)a
   @pagerduty "https://events.pagerduty.com/v2/enqueue"
 
   @doc """
@@ -244,6 +244,7 @@ defmodule Loom.Alerts do
       :budget_blocked -> "Budget blocked: #{run}"
       :run_stalled -> "Run stalled, #{stall_text(p)}: #{run}"
       :circuit_opened -> "Circuit breaker #{circuit_name(p)} opened after failures of #{run}"
+      :build_rolled_back -> "Worker build #{rolled_back(p)}, last failure: #{run}"
     end
   end
 
@@ -261,6 +262,19 @@ defmodule Loom.Alerts do
 
   defp circuit_name(%{circuit_breaker: %{name: name}}), do: name
   defp circuit_name(_), do: "(unknown)"
+
+  defp rolled_back(%{worker_build: %{build: build, failed: failed, completed: completed}}),
+    do: "#{build} rolled back: #{failed} of #{failed + completed} ramped runs failed"
+
+  defp rolled_back(_), do: "(unknown) rolled back"
+
+  # A rollback is an incident of its own, not part of the run that tipped it.
+  defp dedup_key(%{type: :build_rolled_back, worker_build: %{build: build}} = p),
+    do:
+      "loom:build:" <>
+        build <> ":" <> Integer.to_string(p.worker_build[:rolled_back_at_unix_ms] || 0)
+
+  defp dedup_key(p), do: "loom:" <> p.workflow_id
 
   defp duration(ms) when ms >= 86_400_000,
     do: "#{div(ms, 86_400_000)}d #{div(rem(ms, 86_400_000), 3_600_000)}h"
@@ -312,7 +326,7 @@ defmodule Loom.Alerts do
     severity = if p.type in [:run_failed, :run_suspended], do: "error", else: "warning"
 
     body =
-      %{routing_key: c.routing_key, event_action: action, dedup_key: "loom:" <> p.workflow_id}
+      %{routing_key: c.routing_key, event_action: action, dedup_key: dedup_key(p)}
       |> then(fn b ->
         if action == "trigger" do
           Map.merge(b, %{

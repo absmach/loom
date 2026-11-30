@@ -68,6 +68,53 @@ start them again with [run replay](execution-primitives.md), which pins the new 
 to the current build. A definition whose steps tolerate code changes can use
 `versioning: auto_upgrade` instead.
 
+## Rolling out a build gradually
+
+Instead of moving every new run to a new build at once, ramp it: a share of new
+runs pins to the candidate while the rest stay on the current build, and Loom
+rolls the candidate back by itself if too many of its runs fail.
+
+```sh
+curl -X POST $LOOM/v1/admin/worker-build -H "authorization: Bearer $OPS" \
+  -d '{"command_id":"ramp-v43","expected_revision":8,"current":"v42","reason":"canary v43",
+       "ramp":{"build":"v43","percent":10,"rollback":{"min_runs":20,"max_failure_percent":25}}}'
+```
+
+```elixir
+Loom.set_worker_build(instance, ctx, %{schema_version: 1, command_id: "ramp-v43",
+  expected_revision: 8, current: "v42", reason: "canary v43",
+  ramp: %{build: "v43", percent: 10, rollback: %{min_runs: 20, max_failure_percent: 25}}})
+```
+
+- **Which runs.** `percent` (1–99) of new pinned runs pin to the ramp's build. The
+  choice hashes the scope and the submission's `command_id`, so a retried
+  submission lands on the same build. Children take their parent's build, and
+  `auto_upgrade` runs keep following the current build. Start workers of both
+  builds.
+- **Watching it.** `GET /v1/admin/worker-build` shows the `ramp` with its
+  `completed` and `failed` counts. A ramped run counts once it finishes completed
+  or failed, and only if a worker of the ramp's build ran one of its attempts: a
+  run refused at admission, cancelled, suspended or never claimed says nothing
+  about the build. List `GET /v1/runs?worker_build=v43` for the runs themselves.
+- **Raising it.** Send the same `ramp` with a higher `percent`; the counts carry
+  on. A new `build` starts a new ramp with fresh counts.
+- **Promoting it.** Make its build `current` (`"current":"v43"`, without `ramp`):
+  the ramp ends and every new run takes the new build. `"ramp": null` ends a ramp
+  without promoting it. A command without `ramp` keeps the running one.
+- **Automatic rollback.** With `rollback`, once at least `min_runs` ramped runs
+  have been counted and at least `max_failure_percent` of them failed, Loom ends
+  the ramp in the same commit as the run that tipped it. New runs go back to the
+  current build, the setting's revision moves on (an operator holding the old
+  revision gets `stale_revision`), `actor_id` is `loom`, and `rolled_back` keeps
+  the build, percent and counts. A `build_rolled_back`
+  [notification](../packages/loom_elixir/README.md#built-in-alert-channels), when
+  configured, names that run and carries the counts; built-in alert channels page
+  it as an incident of its own.
+- **After a rollback.** Runs already on the ramp's build keep their pin. Cancel
+  them, or let them finish and [recover](#recovering-from-a-bad-build) them;
+  recovery is refused with `bad_build_is_ramping` while a ramp still sends runs to
+  the bad build.
+
 ## Recovering from a bad build
 
 A build that shipped a bug leaves behind runs that failed, or completed with

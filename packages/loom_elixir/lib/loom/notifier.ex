@@ -6,8 +6,13 @@ defmodule Loom.Notifier do
   `Loom.Alerts` adapter. Otherwise configure an instance with
   `notification: %{types: [...], adapter: MyApp.Notifier, adapter_options: %{}}`.
   Types are `:run_failed`, `:run_suspended`, `:run_completed`, `:run_cancelled`,
-  `:run_rejected`, `:approval_needed`, `:budget_blocked`, `:run_stalled` and
-  `:circuit_opened`.
+  `:run_rejected`, `:approval_needed`, `:budget_blocked`, `:run_stalled`,
+  `:circuit_opened` and `:build_rolled_back`.
+
+  `:build_rolled_back` is recorded when a worker build ramp rolls itself back
+  (`Loom.set_worker_build/3`), for the run whose failure tipped it, with
+  `worker_build: %{build:, percent:, completed:, failed:, started_at_unix_ms:,
+  rolled_back_at_unix_ms:}` in the package.
 
   `:circuit_opened` is recorded when a circuit breaker opens, for the run whose
   failure opened it, with `circuit_breaker: %{name:, failures:, trips:,

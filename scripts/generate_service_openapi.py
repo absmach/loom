@@ -231,7 +231,16 @@ def generate():
         ("budget", "budget", "budget_microunits", {**integer(), "type": ["integer", "null"]}, "accounting"),
         ("worker_build", "worker-build", "current", {**ID, "type": ["string", "null"]}, "operator")]:
         add(name, "get", "/v1/admin/" + path, role=role)
-        add("set_" + name, "post", "/v1/admin/" + path, body=obj({**REV, key: value, "reason": string(4096)}), role=role)
+        extra, optional = {}, []
+        if name == "worker_build":
+            # Gradual rollout: a share of new pinned runs takes the ramp's build.
+            extra = {"ramp": {"anyOf": [obj({"build": ID, "percent": integer(1, 99),
+                                              "rollback": obj({"min_runs": integer(1, 10000),
+                                                               "max_failure_percent": integer(1, 100)})},
+                                             ["rollback"]), {"type": "null"}]}}
+            optional = ["ramp"]
+        add("set_" + name, "post", "/v1/admin/" + path,
+            body=obj({**REV, key: value, "reason": string(4096), **extra}, optional), role=role)
         add(name + "_result", "get", "/v1/admin/" + path + "/commands/{command}", role=role)
     # Bad-deploy recovery: rewind runs a bad build ran onto the current build (a bulk command).
     add("recover_build", "post", "/v1/admin/worker-build/recover",

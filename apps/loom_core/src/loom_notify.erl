@@ -10,7 +10,7 @@
 -export([types/0, derive/6, nudge/2, package/1, record/5]).
 
 types() -> [run_failed, run_suspended, run_completed, run_cancelled, run_rejected,
-    approval_needed, budget_blocked, run_stalled, circuit_opened].
+    approval_needed, budget_blocked, run_stalled, circuit_opened, build_rolled_back].
 
 %% Prior is the stored project before this save (or `none` on submission);
 %% Updated is the project being committed with its new statuses.

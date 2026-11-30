@@ -12,9 +12,21 @@
 %% Continue-as-new, replay, schedules and triggers submit new runs, so they take
 %% the current build. An old build has drained when listing runs with its
 %% `worker_build` returns no active ones.
+%%
+%% Gradual rollout: a `ramp` names a candidate build and the percent of new
+%% pinned runs that pin to it instead of the current build. The choice hashes the
+%% scope and the submission's command ID, so a retried submission lands on the
+%% same build. Each ramped run records its ramp (`worker_build_ramp`); when one
+%% finishes completed or failed, the ramp counts it in the same commit. With a
+%% `rollback` rule, a ramp whose finished runs reach `min_runs` with at least
+%% `max_failure_percent` of them failed ends itself: new runs take the current
+%% build again and the setting records `rolled_back`. Runs already on the ramp
+%% build keep their pin (recover them with recover_build). Making the ramp build
+%% current promotes it and ends the ramp. Runs with `versioning: auto_upgrade`,
+%% and children (which take their parent's pin), are not ramped or counted.
 -module(loom_worker_build).
 -include_lib("loom_store/include/loom_store.hrl").
--export([set/3, get/3, result/3, current/2, pin/2, required/2]).
+-export([set/3, get/3, result/3, current/2, ramping/2, assign/3, on_finish/4, pin/2, required/2]).
 
 -define(MAX, 9007199254740991).
 
@@ -60,13 +72,101 @@ result(Instance, Context, Query) ->
 %% The scope's current build, or null.
 current(Options, Scope) -> maps:get(current, setting(loom_services:store(Options), Scope)).
 
+%% The build the scope is ramping, or null.
+ramping(Options, Scope) ->
+    case maps:get(ramp, setting(loom_services:store(Options), Scope)) of
+        #{build := Build} -> Build;
+        _ -> null
+    end.
+
+%% The build a new top-level run takes, and the ramp that chose it (or null):
+%% `Seed` is its submission's command ID.
+assign(Options, Scope, Seed) ->
+    S = setting(loom_services:store(Options), Scope),
+    case maps:get(ramp, S) of
+        #{build := Build, percent := Percent, id := Ramp} ->
+            case bucket(Scope, Seed) < Percent of
+                true -> {Build, Ramp};
+                false -> {maps:get(current, S), null}
+            end;
+        _ -> {maps:get(current, S), null}
+    end.
+
+%% 0..99, stable for a scope and command ID.
+bucket(#{application := A, tenant := T, resource := R}, Seed) ->
+    <<N:32, _/binary>> = crypto:hash(sha256, iolist_to_binary([A, 0, T, 0, R, 0, Seed])),
+    N rem 100.
+
 %% Workflow metadata pinning a run being built (pure): submission resolves the
-%% build into `Options` (the parent's for a child, else the current one).
+%% build into `Options` (the parent's for a child, else the current one or the
+%% ramp's, with the ramp that chose it).
 pin(Options, Definition) ->
     case {maps:get(versioning, Definition, pinned), maps:get(worker_build, Options, null)} of
-        {pinned, Build} when is_binary(Build) -> #{worker_build => Build};
+        {pinned, Build} when is_binary(Build) ->
+            case maps:get(worker_build_ramp, Options, null) of
+                null -> #{worker_build => Build};
+                Ramp -> #{worker_build => Build, worker_build_ramp => Ramp}
+            end;
         _ -> #{}
     end.
+
+%% Inside the commit of run `Updated` (previously `Prior`, or none): a ramped
+%% run that just finished completed or failed is counted by its ramp, which may
+%% roll itself back. Only a run that a worker of the ramp's build ran an attempt
+%% of counts: one refused at admission, cancelled or never claimed says nothing
+%% about the build. Returns the writes for that commit and the notifications
+%% among them: a rollback records `build_rolled_back` for the run that caused it,
+%% when the host asked for that type.
+on_finish(Store, Prior, #project{status = Status} = Updated, Options) when Status =:= completed; Status =:= failed ->
+    W = loom_workflow:metadata(Updated),
+    Was = case Prior of #project{status = S} -> S; none -> none end,
+    case {maps:get(worker_build_ramp, W, null), loom_workflow:terminal(Was)} of
+        {null, _} -> {[], []};
+        {_, true} -> {[], []};
+        {Ramp, false} ->
+            Scope = maps:get(scope, maps:get(context, W)),
+            case setting(Store, Scope) of
+                #{ramp := #{id := Ramp, build := Build} = R} = Setting ->
+                    case ran_on(Store, Updated#project.id, Build) of
+                        true -> counted(Setting, R, Status, Scope, Updated, Options);
+                        false -> {[], []}
+                    end;
+                _ -> {[], []}
+            end
+    end;
+on_finish(_, _, _, _) -> {[], []}.
+
+ran_on(Store, Run, Build) ->
+    lists:any(fun(#execution{result = #{remote_worker := #{worker_build := B}}}) -> B =:= Build; (_) -> false end,
+        loom_store:workflow_records(Store, executions, Run)).
+
+counted(Setting, R, Status, Scope, Updated, Options) ->
+    Counted = R#{completed => maps:get(completed, R) + count(Status, completed),
+        failed => maps:get(failed, R) + count(Status, failed)},
+    Next = judge(Setting, Counted),
+    Write = {capacity_controls, #capacity_control{id = {worker_build, Scope}, data = Next}},
+    case {maps:get(ramp, Next), lists:member(build_rolled_back, maps:get(notification_types, Options, []))} of
+        {null, true} ->
+            N0 = loom_notify:record(Updated, build_rolled_back, undefined, {rollback, maps:get(id, R)}, Options),
+            N = N0#notification{content = (N0#notification.content)#{worker_build =>
+                maps:with([build, percent, completed, failed, started_at_unix_ms, rolled_back_at_unix_ms],
+                    maps:get(rolled_back, Next))}},
+            {[Write, {notifications, N}], [N]};
+        _ -> {[Write], []}
+    end.
+
+count(Status, Status) -> 1;
+count(_, _) -> 0.
+
+judge(Setting, #{rollback := #{min_runs := Min, max_failure_percent := Max}, completed := C, failed := F} = R)
+        when C + F >= Min, F * 100 >= Max * (C + F) ->
+    Now = loom_clock:now_ms(),
+    Setting#{ramp => null, revision => maps:get(revision, Setting) + 1, changed_at_unix_ms => Now,
+        actor_id => <<"loom">>,
+        reason => iolist_to_binary(io_lib:format("rolled back: ~b of ~b ramped runs failed", [F, C + F])),
+        rolled_back => (maps:with([build, percent, completed, failed, started_at_unix_ms], R))#{
+            rolled_back_at_unix_ms => Now}};
+judge(Setting, R) -> Setting#{ramp => R}.
 
 %% The build a worker needs to claim this queued remote attempt (`none`: any).
 %% `Current` is the scope's current build, read once per discovery or claim.
@@ -99,32 +199,67 @@ change(Options, Context, Command) ->
 commit(Store, Options, Context, Command, Key, Digest) ->
     Scope = maps:get(scope, Context),
     #{revision := Revision, current := Previous} = Current = setting(Store, Scope),
-    case {maps:get(expected_revision, Command), Revision < ?MAX} of
-        {Revision, true} ->
-            Now = loom_clock:now_ms(),
-            Next = Current#{revision => Revision + 1, current => maps:get(current, Command),
+    Now = loom_clock:now_ms(),
+    case {maps:get(expected_revision, Command), Revision < ?MAX, ramp(Current, Command, Revision + 1, Now)} of
+        {_, _, {error, Code}} -> loom_workflow:error_result(Code);
+        {Revision, true, {ok, Ramp}} ->
+            Next = Current#{revision => Revision + 1, current => maps:get(current, Command), ramp => Ramp,
                 reason => maps:get(reason, Command), actor_id => actor(Context), changed_at_unix_ms => Now},
             Receipt = #{schema_version => 1, command_id => maps:get(command_id, Command),
                 instance_id => maps:get(instance_id, Options), scope => Scope, actor_id => actor(Context),
                 expected_revision => Revision, revision => Revision + 1, previous => Previous,
-                current => maps:get(current, Command), reason => maps:get(reason, Command), accepted_at_unix_ms => Now},
+                current => maps:get(current, Command), ramp => public_ramp(Ramp),
+                reason => maps:get(reason, Command), accepted_at_unix_ms => Now},
             ok = loom_store:put(Store, capacity_controls, #capacity_control{id = {worker_build, Scope}, data = Next}),
             ok = loom_store:put(Store, capacity_controls, #capacity_control{id = Key,
                 data = #{version => 1, actor_id => actor(Context), digest => Digest, receipt => Receipt}}),
             {ok, Receipt};
-        {Revision, false} -> loom_workflow:error_result(worker_build_revision_exhausted);
+        {Revision, false, _} -> loom_workflow:error_result(worker_build_revision_exhausted);
         _ -> loom_workflow:error_result(stale_revision)
     end.
 
+%% The ramp after a change. A command without `ramp` keeps the running one,
+%% unless it makes the ramp's build current (a promotion, which ends it); `null`
+%% ends it; a new ramp starts counting from zero. Changing only the percent of
+%% the same build keeps its counts.
+ramp(#{ramp := Old}, Command, Revision, Now) ->
+    Current = maps:get(current, Command),
+    case maps:find(ramp, Command) of
+        error ->
+            case Old of
+                #{build := Current} -> {ok, null};
+                _ -> {ok, Old}
+            end;
+        {ok, null} -> {ok, null};
+        {ok, #{build := Current}} -> {error, ramp_is_current};
+        {ok, #{build := Build, percent := Percent} = New} ->
+            Rollback = case maps:get(rollback, New, null) of
+                null -> null;
+                Rule -> maps:with([min_runs, max_failure_percent], Rule)
+            end,
+            case Old of
+                #{build := Build} = Same ->
+                    {ok, Same#{percent => Percent, rollback => Rollback}};
+                _ ->
+                    {ok, #{id => Revision, build => Build, percent => Percent, rollback => Rollback,
+                        started_at_unix_ms => Now, completed => 0, failed => 0}}
+            end
+    end.
+
+public_ramp(null) -> null;
+public_ramp(R) -> maps:with([build, percent, rollback, started_at_unix_ms, completed, failed], R).
+
 setting(Store, Scope) ->
-    Base = #{version => 1, revision => 0, current => null, reason => null, actor_id => null, changed_at_unix_ms => null},
+    Base = #{version => 1, revision => 0, current => null, ramp => null, rolled_back => null, reason => null,
+        actor_id => null, changed_at_unix_ms => null},
     case loom_store:get(Store, capacity_controls, {worker_build, Scope}) of
         {ok, #capacity_control{data = #{version := 1} = S}} -> maps:merge(Base, S);
         _ -> Base
     end.
 
 projection(Options, Context, S) ->
-    (maps:with([revision, current, reason, actor_id, changed_at_unix_ms], S))#{schema_version => 1,
+    (maps:with([revision, current, rolled_back, reason, actor_id, changed_at_unix_ms], S))#{schema_version => 1,
+        ramp => public_ramp(maps:get(ramp, S)),
         instance_id => maps:get(instance_id, Options), scope => maps:get(scope, Context)}.
 
 resource(Options, Context) -> #{instance_id => maps:get(instance_id, Options), scope => maps:get(scope, Context)}.

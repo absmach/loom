@@ -178,11 +178,13 @@ save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
     %% A run ending with undo work records its compensation in the same commit.
     {Updated, Compensation} = loom_saga:on_finish(NotePrior, Updated0, SettledWrites, Revision, Options),
     Notes = Compensation ++ loom_notify:derive(NotePrior, Updated, Statuses, Type, Revision, Options),
+    %% A run on a build being ramped is counted toward its rollback rule.
+    {RampWrites, RampNotes} = loom_worker_build:on_finish(Store, NotePrior, Updated, Options),
     ok = loom_store:commit(Store, [{projects, Project#project.id, Expected}],
-        [{projects, Updated} | SettledWrites ++ ChildWrites ++ [{notifications, N} || N <- Notes]],
+        [{projects, Updated} | SettledWrites ++ ChildWrites ++ RampWrites ++ [{notifications, N} || N <- Notes]],
         [#event{project_id = Project#project.id, type = Type,
             payload = #{workflow_revision => Revision, data => Data}, at = Now}]),
-    loom_notify:nudge(Options, Notes),
+    loom_notify:nudge(Options, Notes ++ RampNotes),
     %% Cancellation intent and its grace deadline share the lifecycle commit.
     %% A delayed scheduler must not expose cancelling + an unmarked live attempt
     %% to receipt observers and prematurely classify cooperative cleanup unknown.

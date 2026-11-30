@@ -30,8 +30,11 @@ recover_build(Instance, Context, Command) ->
             Bad = maps:get(bad_build, Command),
             case loom_authorization:check(Options, recover_build, Context, Command) of
                 ok ->
-                    case loom_worker_build:current(Options, maps:get(scope, Context)) of
-                        Bad -> loom_workflow:error_result(bad_build_is_current);
+                    Scope = maps:get(scope, Context),
+                    case {loom_worker_build:current(Options, Scope), loom_worker_build:ramping(Options, Scope)} of
+                        {Bad, _} -> loom_workflow:error_result(bad_build_is_current);
+                        %% A rewind could land on it again through the ramp.
+                        {_, Bad} -> loom_workflow:error_result(bad_build_is_ramping);
                         _ ->
                             Store = loom_services:store(Options),
                             %% Targets are chosen by reads outside the batch's
