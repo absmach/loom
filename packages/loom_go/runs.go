@@ -300,6 +300,19 @@ func (c *Client) Answer(ctx context.Context, id, stepID, key string, answer any,
 	return c.command(ctx, "/v1/runs/"+escape(id)+"/answers", body)
 }
 
+// RescheduleTimer moves the timer of a step that sleeps or waits to wakeAt
+// (the zero time: now). It is clamped to between now and the run's deadline;
+// the reply's deadline_unix_ms is the time set.
+func (c *Client) RescheduleTimer(ctx context.Context, id, stepID string, wakeAt time.Time, reason, commandID string) (map[string]any, error) {
+	body := map[string]any{"command_id": commandID, "step_id": stepID, "reason": reason}
+	if wakeAt.IsZero() {
+		body["delay_ms"] = 0
+	} else {
+		body["wake_at_unix_ms"] = wakeAt.UnixMilli()
+	}
+	return c.command(ctx, "/v1/runs/"+escape(id)+"/reschedule", body)
+}
+
 // ResolveStep completes (outcome "completed", with output) or skips (outcome
 // "skipped") a step that waits with no attempt running; its dependents proceed.
 func (c *Client) ResolveStep(ctx context.Context, id, stepID, outcome string, output any, reason, commandID string) (map[string]any, error) {

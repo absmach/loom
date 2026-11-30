@@ -213,6 +213,9 @@ validate(Type, Value) ->
                 Corrected = [S || #{step_id := S} <- maps:get(step_inputs, Value, [])],
                 require(length(Corrected) =:= length(lists:usort(Corrected)), [step_inputs], duplicate_step);
             resolve_step -> require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
+            reschedule_timer ->
+                require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required),
+                require(maps:is_key(wake_at_unix_ms, Value) xor maps:is_key(delay_ms, Value), [wake_at_unix_ms], one_required);
             bulk_select ->
                 time_range(maps:get(selection, Value)), search_valid(maps:get(selection, Value)),
                 require(byte_size(string:trim(maps:get(reason, Value))) > 0, [reason], required);
@@ -603,6 +606,12 @@ schema(answer) -> object(#{schema_version => version, command_id => id, workflow
 schema(resolve_step) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => {optional, revision}, step_id => id,
     outcome => {enum, [completed, skipped]}, output => {optional, json}, reason => {text, 4096}});
+%% An operator moves the timer of a step that sleeps or waits (loom_task): its
+%% wake time, or its wait's timeout. Exactly one of `wake_at_unix_ms` and `delay_ms`.
+schema(reschedule_timer) -> object(#{schema_version => version, command_id => id,
+    workflow_id => id, expected_revision => {optional, revision}, step_id => id,
+    wake_at_unix_ms => {optional, {integer, 0, ?MAX_INTEGER}}, delay_ms => {optional, {integer, 0, 31536000000}},
+    reason => {text, 4096}});
 schema(schedule_retry) ->
     {object, Fields} = schema(retry),
     object(Fields#{not_before_unix_ms => {integer, 1, ?MAX_INTEGER}});

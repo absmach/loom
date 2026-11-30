@@ -447,7 +447,15 @@ export class Client {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/answers`, body);
   }
 
-  /** Unpause a paused run: { command_id, reason }; its steps resume. */
+  /**
+   * Move the timer of a step that sleeps or waits: { command_id, step_id,
+   * wake_at_unix_ms or delay_ms (0: now), reason }. Clamped to between now
+   * and the run's deadline; resolves { deadline_unix_ms }.
+   */
+  async rescheduleTimer(runId, body) {
+    return this.post(`/v1/runs/${encodeURIComponent(runId)}/reschedule`, body);
+  }
+
   /**
    * Complete or skip a stuck step: { command_id, step_id, outcome: "completed" | "skipped",
    * output?, reason }. The step must be waiting with no attempt running.
@@ -457,6 +465,7 @@ export class Client {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/resolve-step`, encoded);
   }
 
+  /** Unpause a paused run: { command_id, reason }; its steps resume. */
   unpause(runId, body) {
     return this.post(`/v1/runs/${encodeURIComponent(runId)}/unpause`, body);
   }

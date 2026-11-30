@@ -111,6 +111,50 @@ handle_event({call, From}, {resolve_commit, Outcome, Output, Project, Statuses, 
         error:stale_revision -> {keep_state, D, [{reply, From, {error, stale_revision}}]};
         error:{transaction_aborted, {stale_revision, _}} -> {keep_state, D, [{reply, From, {error, stale_revision}}]}
     end;
+%% An operator moves the step's timer (loom_workflow reschedule_timer): the
+%% run's wait deadline for a sleep or wait step, or a yielded journaled step's
+%% waiting entry. The old timer may still fire; due/2 re-arms it until the new time.
+handle_event({call, From}, {reschedule_commit, Deadline, Project, Statuses, Audit}, Status,
+        D = #{task := T, options := O}) when Status =:= sleeping; Status =:= waiting_signal ->
+    Store = loom_services:store(O),
+    Previous = loom_signal:current_deadline(T, O),
+    {Saving, Writes} = case T#task.worker_type of
+        operation ->
+            case loom_journal:waiting_entry(Store, T) of
+                #journal_entry{data = E} = J -> {Project, [{journal_entries, J#journal_entry{data = E#{deadline_unix_ms => Deadline}}}]};
+                none -> {Project, []}
+            end;
+        _ ->
+            W = loom_workflow:metadata(Project),
+            {Project#project{planning_context = #{workflow => W#{wait_deadlines =>
+                (maps:get(wait_deadlines, W, #{}))#{T#task.id => Deadline}}}}, []}
+    end,
+    Entry = #{rescheduled => #{deadline_unix_ms => Deadline, previous_unix_ms => Previous,
+        actor_id => maps:get(<<"actor_id">>, Audit), reason => maps:get(<<"reason">>, Audit),
+        at_unix_ms => loom_clock:now_ms()}},
+    Next = T#task{execution_history = T#task.execution_history ++ [Entry]},
+    try loom_workflow:save(Saving, Statuses, O, workflow_timer_rescheduled,
+            Audit#{<<"previous_unix_ms">> => Previous}, [{tasks, Next} | Writes]) of
+        Saved ->
+            loom_clock:send_at(Deadline, self(), timer_message(Status)),
+            {keep_state, D#{task => Next}, [{reply, From, {ok, Saved}}]}
+    catch
+        error:stale_revision -> {keep_state, D, [{reply, From, {error, stale_revision}}]};
+        error:{transaction_aborted, {stale_revision, _}} -> {keep_state, D, [{reply, From, {error, stale_revision}}]}
+    end;
+handle_event({call, From}, {reschedule_commit, _, _, _, _}, _, D) ->
+    {keep_state, D, [{reply, From, loom_workflow:error_result(step_not_waiting)}]};
+handle_event(info, Timer, Status, D = #{task := T, options := O})
+        when (Timer =:= sleep_due andalso Status =:= sleeping) orelse (Timer =:= signal_timeout andalso Status =:= waiting_signal) ->
+    %% A timer an operator moved later fires at its old time: wait for the new one.
+    case loom_signal:current_deadline(T, O) of
+        Due when Due > 0 ->
+            case loom_clock:now_ms() < Due of
+                true -> loom_clock:send_at(Due, self(), Timer), {keep_state, D};
+                false -> due(Timer, Status, D)
+            end;
+        _ -> due(Timer, Status, D)
+    end;
 handle_event({call, From}, {resolve_commit, _, _, _, _, _}, _, D) ->
     {keep_state, D, [{reply, From, loom_workflow:error_result(step_not_resolvable)}]};
 handle_event({call, From}, {join_ready, Results}, waiting_children, D = #{task := T, options := O}) ->
@@ -120,24 +164,6 @@ handle_event({call, From}, {join_ready, Results}, waiting_children, D = #{task :
                 task => T#task{execution_history = T#task.execution_history ++ [#{join_completed => true}]}});
         none -> {keep_state, D, [{reply, From, {error, join_not_waiting}}]}
     end;
-handle_event(info, sleep_due, sleeping, D = #{task := #task{worker_type = operation}}) ->
-    resume(#{<<"woke_at_unix_ms">> => loom_clock:now_ms()}, #{}, sleep_completed, D);
-handle_event(info, signal_timeout, waiting_signal, D = #{task := #task{worker_type = operation}}) ->
-    resume(null, #{wait_outcome => timed_out}, wait_timed_out, D);
-handle_event(info, signal_timeout, waiting_signal, D = #{task := T, options := O}) ->
-    %% `on_timeout: continue` makes the timeout a completed outcome that later
-    %% steps can branch on; the default keeps failing the step.
-    case loom_signal:on_timeout(T, O) of
-        continue ->
-            Result = #{wait_timed_out => true,
-                operation_result => #{outcome => completed, output => #{<<"timed_out">> => true}}},
-            transition(cast, completed, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}});
-        fail -> transition(cast, failed, D)
-    end;
-handle_event(info, sleep_due, sleeping, D = #{task := T}) ->
-    Result = #{sleep_completed => true,
-        operation_result => #{outcome => completed, output => #{<<"woke_at_unix_ms">> => loom_clock:now_ms()}}},
-    transition(cast, completed, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}});
 handle_event(Type, {skip, Condition}, waiting_dependencies, D = #{task := T}) ->
     transition(Type, skipped, D#{task => T#task{execution_history = T#task.execution_history ++ [#{skipped => Condition}]}});
 handle_event({call, From}, {child_join, Status, Output}, waiting_child, D = #{task := T}) ->
@@ -410,3 +436,26 @@ persist(T, #{options := O} = D) ->
             task_id = T#task.id, type = task_status_changed, payload = #{status => T#task.status},
             at = loom_clock:now_ms()}])
     end.
+
+%% A sleep or wait timer that is due (after any reschedule).
+due(sleep_due, sleeping, D = #{task := #task{worker_type = operation}}) ->
+    resume(#{<<"woke_at_unix_ms">> => loom_clock:now_ms()}, #{}, sleep_completed, D);
+due(signal_timeout, waiting_signal, D = #{task := #task{worker_type = operation}}) ->
+    resume(null, #{wait_outcome => timed_out}, wait_timed_out, D);
+due(signal_timeout, waiting_signal, D = #{task := T, options := O}) ->
+    %% `on_timeout: continue` makes the timeout a completed outcome that later
+    %% steps can branch on; the default keeps failing the step.
+    case loom_signal:on_timeout(T, O) of
+        continue ->
+            Result = #{wait_timed_out => true,
+                operation_result => #{outcome => completed, output => #{<<"timed_out">> => true}}},
+            transition(cast, completed, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}});
+        fail -> transition(cast, failed, D)
+    end;
+due(sleep_due, sleeping, D = #{task := T}) ->
+    Result = #{sleep_completed => true,
+        operation_result => #{outcome => completed, output => #{<<"woke_at_unix_ms">> => loom_clock:now_ms()}}},
+    transition(cast, completed, D#{task => T#task{execution_history = T#task.execution_history ++ [Result]}}).
+
+timer_message(sleeping) -> sleep_due;
+timer_message(waiting_signal) -> signal_timeout.

@@ -85,6 +85,14 @@ defmodule Loom.Server.Command do
       {:output, {:optional, :json}},
       :reason
     ],
+    reschedule_timer: [
+      :command_id,
+      {:expected_revision, :optional},
+      :step_id,
+      {:wake_at_unix_ms, :optional},
+      {:delay_ms, :optional},
+      :reason
+    ],
     schedule_retry: @attempt ++ [:not_before_unix_ms],
     cancel_retry: @revision ++ [:schedule_command_id],
     bulk_cancel: [

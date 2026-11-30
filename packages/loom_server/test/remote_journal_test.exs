@@ -717,6 +717,39 @@ defmodule Loom.Server.RemoteJournalTest do
              Loom.Client.resolve_step(c.app, c.id, %{body | "outcome" => "maybe"})
   end
 
+  test "an operator wakes a remote worker's sleep now over HTTP", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+    nap = Map.merge(first, %{"key" => "nap", "kind" => "sleep", "duration_ms" => 3_000_000})
+    assert {:ok, %{"state" => "yield"}} = W.journal_begin(c.worker, nap)
+    assert {:ok, _} = W.complete(c.worker, yielded(first, "nap"))
+
+    eventually(fn ->
+      match?({:ok, %{"steps" => [%{"status" => "sleeping"}]}}, Loom.Client.get(c.app, c.id))
+    end)
+
+    body = %{"command_id" => "wake", "step_id" => "draft", "delay_ms" => 0, "reason" => "go on"}
+
+    assert {:ok, %{"accepted" => true, "deadline_unix_ms" => _}} =
+             Loom.Client.reschedule_timer(c.app, c.id, body)
+
+    # The step resumes with a new attempt, which gets the sleep back as done.
+    second = claim(c, 2)
+    assert {:ok, _} = W.start(c.worker, second)
+    resumed = %{nap | "attempt_id" => second["attempt_id"], "claim_id" => second["claim_id"]}
+    assert {:ok, %{"state" => "completed"}} = W.journal_begin(c.worker, resumed)
+
+    assert {:error, %{status: 422, response: %{"error" => %{"code" => "step_not_waiting"}}}} =
+             Loom.Client.reschedule_timer(c.app, c.id, %{body | "command_id" => "again"})
+
+    assert {:error, %{status: 422}} =
+             Loom.Client.reschedule_timer(
+               c.app,
+               c.id,
+               Map.delete(%{body | "command_id" => "x"}, "delay_ms")
+             )
+  end
+
   test "a remote worker's wait refuses signals its schema does not accept", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)

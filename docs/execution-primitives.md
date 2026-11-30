@@ -1250,6 +1250,38 @@ Loom.resolve_step(i, context, %{command_id: "unstick-1", workflow_id: run,
   with an operator's, so grant it like other operator commands. `expected_revision`
   is optional; the same command ID returns the same receipt.
 
+## Moving a step's timer
+
+A sleep set too long, a review that needs another day, a backoff you want to skip
+while testing a fix: `Loom.reschedule_timer/3` (`POST /v1/runs/:id/reschedule`,
+`reschedule_timer` in the clients) moves the timer of a step that is sleeping or
+waiting, without completing it:
+
+```elixir
+Loom.reschedule_timer(i, context, %{command_id: "wake-1", workflow_id: run,
+  step_id: "cool-down", delay_ms: 0, reason: "skip the cool-down"})
+```
+
+- **Which timers:** a sleep step's wake time and a wait step's timeout, and for a
+  journaled step that yielded, its sleep, wait, question (`ask`), `receive` or
+  event wait timeout, or the wait for a rate limit, circuit breaker or retry
+  backoff. Anything else is `step_not_waiting`.
+- **When:** `wake_at_unix_ms`, or `delay_ms` from now (0: now), clamped to between
+  now and the run's deadline; the reply's `deadline_unix_ms` is the time set. Earlier
+  or later both work, any number of times: the timer the step had keeps no claim.
+- **What happens then:** what would have happened at the old time. A sleep wakes
+  (a sleep step completes with `woke_at_unix_ms`, a journaled step resumes past
+  its sleep, a rate-limited one asks for its units again); a wait times out, and
+  fails or continues as its `on_timeout` says. To decide its outcome instead,
+  [complete or skip the step](#completing-or-skipping-a-stuck-step) or send the
+  signal.
+- **Record:** the step's projection shows the new `sleep_deadline_unix_ms`,
+  `wait_deadline_unix_ms` or `yield.deadline_unix_ms`; its history has
+  `rescheduled` (time, previous time, actor, reason) and the run's events
+  `workflow_timer_rescheduled`. The new time survives a restart of the instance.
+- **Authority:** policy action `reschedule_timer`; the reason is required,
+  `expected_revision` is optional and the same command ID returns the same receipt.
+
 ## Asking a person from agent code
 
 An agent that needs a decision mid-step asks for it in code and waits without

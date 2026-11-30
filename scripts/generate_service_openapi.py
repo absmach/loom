@@ -192,6 +192,10 @@ def generate():
     add("resolve_step", "post", run + "/resolve-step", body=obj({**REV, "step_id": ID,
         "outcome": enum("completed", "skipped"), "output": JSON_VALUE, "reason": string(4096)},
         optional=("expected_revision", "output")))
+    # Move a sleeping or waiting step's timer: exactly one of wake_at_unix_ms and delay_ms.
+    add("reschedule_timer", "post", run + "/reschedule", body=obj({**REV, "step_id": ID,
+        "wake_at_unix_ms": integer(), "delay_ms": integer(0, 31536000000), "reason": string(4096)},
+        optional=("expected_revision", "wake_at_unix_ms", "delay_ms")))
     add("answer", "post", run + "/answers", body=obj({**REV, "step_id": ID, "key": ID,
         "answer": JSON_VALUE}, optional=("expected_revision", "key")))
     add("decide_gate", "post", run + "/gate-decisions", body=obj({**REV, "gate_id": ID,

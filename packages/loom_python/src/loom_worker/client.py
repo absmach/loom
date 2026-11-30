@@ -409,6 +409,18 @@ class Client:
             body["output"] = self._encode(output)
         return self.post(f"/v1/runs/{self._id(run_id)}/resolve-step", body)
 
+    def reschedule_timer(self, run_id: str, step_id: str, reason: str, command_id: str,
+                         wake_at_unix_ms: Optional[int] = None, delay_ms: Optional[int] = None) -> Any:
+        """Move the timer of a step that sleeps or waits: give ``wake_at_unix_ms`` or
+        ``delay_ms`` (0: now). Clamped to between now and the run's deadline; returns
+        ``deadline_unix_ms``. Raises LoomError ``step_not_waiting`` for a step without one."""
+        body: Dict[str, Any] = {"command_id": command_id, "step_id": step_id, "reason": reason}
+        if wake_at_unix_ms is not None:
+            body["wake_at_unix_ms"] = wake_at_unix_ms
+        if delay_ms is not None:
+            body["delay_ms"] = delay_ms
+        return self.post(f"/v1/runs/{self._id(run_id)}/reschedule", body)
+
     def unpause(self, run_id: str, command_id: str, reason: str) -> Any:
         """Unpause a paused run; its steps resume without repeating recorded calls."""
         return self.post(f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/unpause",

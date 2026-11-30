@@ -309,7 +309,13 @@ snapshot(Project, Options) ->
                                                         Paused =:= waiting_children ->
                 case [Y || #{yielded := Y = #{key := _}} <- PausedTask#task.execution_history] of
                     [] -> Conditioned0;
-                    Ys -> Conditioned0#{yield => maps:with([kind, key, deadline_unix_ms, signal_name], lists:last(Ys))}
+                    Ys ->
+                        Yield = maps:with([kind, key, deadline_unix_ms, signal_name], lists:last(Ys)),
+                        YieldDue = case loom_signal:yield_deadline(PausedTask) of 0 -> null; Ms -> Ms end,
+                        Conditioned0#{yield => case maps:is_key(deadline_unix_ms, Yield) of
+                            true -> Yield#{deadline_unix_ms => YieldDue};
+                            false -> Yield
+                        end}
                 end;
             _ -> Conditioned0
         end,
@@ -450,7 +456,7 @@ prepare_fresh(Type, Project, Command, Digest, Options) ->
         loom_admission_hold:cancellable(Project, loom_store:workflow_records(loom_services:store(Options), executions, Project#project.id)))),
     %% Pause and unpause may omit the revision: an operator stopping an agent
     %% should not race the run's own progress.
-    Expected = case lists:member(Type, [pause, unpause, resolve_step, answer]) of
+    Expected = case lists:member(Type, [pause, unpause, resolve_step, reschedule_timer, answer]) of
         true -> maps:get(expected_revision, Command, maps:get(revision, W));
         false -> maps:get(expected_revision, Command)
     end,
@@ -512,6 +518,26 @@ command_action(resolve_step, Project, #{step_id := StepId} = Command, _) ->
                 {false, _} -> error_result(step_not_resolvable);
                 {_, false} -> error_result(output_limit_exceeded);
                 {true, true} -> {ok, {resolve, TaskId, maps:get(outcome, Command), Output}}
+            end
+    end;
+%% A step whose timer is running: a sleep (or a journaled step yielded at a sleep,
+%% a rate limit, a circuit breaker or a retry backoff) or a wait with a timeout
+%% (a wait step, or a journaled wait, question, receive or event wait). The new
+%% time is clamped to between now and the run's deadline.
+command_action(reschedule_timer, Project, #{step_id := StepId} = Command, _) ->
+    W = metadata(Project),
+    case maps:find(StepId, maps:get(task_ids, W)) of
+        error -> error_result(unknown_step);
+        {ok, TaskId} ->
+            Now = loom_clock:now_ms(),
+            Wanted = case Command of
+                #{wake_at_unix_ms := At} -> At;
+                #{delay_ms := Delay} -> Now + Delay
+            end,
+            case maps:get(TaskId, maps:get(statuses, W), waiting_dependencies) of
+                Status when Status =:= sleeping; Status =:= waiting_signal ->
+                    {ok, {reschedule, TaskId, max(Now, min(Wanted, maps:get(deadline, W)))}};
+                _ -> error_result(step_not_waiting)
             end
     end;
 command_action(unpause, Project, _, _) ->

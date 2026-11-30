@@ -298,6 +298,15 @@ test("resolveStep posts the outcome, output and reason", async () => {
   assert.deepEqual(calls[0].body, { command_id: "c", step_id: "hold", outcome: "completed", output: { ok: 1 }, reason: "lost" });
 });
 
+test("rescheduleTimer posts the new time and reason", async () => {
+  const { impl, calls } = fakeFetch([{ body: { accepted: true, deadline_unix_ms: 5 } }]);
+  const client = new Client({ url: "http://loom", token: "t", fetch: impl });
+  const reply = await client.rescheduleTimer("r/1", { command_id: "c", step_id: "nap", delay_ms: 0, reason: "now" });
+  assert.equal(reply.deadline_unix_ms, 5);
+  assert.equal(calls[0].url, "http://loom/v1/runs/r%2F1/reschedule");
+  assert.deepEqual(calls[0].body, { command_id: "c", step_id: "nap", delay_ms: 0, reason: "now" });
+});
+
 test("cancel and signal read the current revision when none is named", async () => {
   const { impl, calls } = fakeFetch([{ body: { revision: 4 } }, { body: {} }, { body: {} }]);
   const client = new Client({ url: "http://loom", token: "t", fetch: impl });

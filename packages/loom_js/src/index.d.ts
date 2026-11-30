@@ -115,6 +115,8 @@ export class Client {
   /** Answer a question a journaled step asked with ctx.ask. */
   answer(runId: string, body: { command_id: string; step_id: string; key?: string; answer: Json; expected_revision?: number }): Promise<any>;
   /** Complete or skip a step that waits with no attempt running. */
+  /** Move a sleeping or waiting step's timer: exactly one of wake_at_unix_ms and delay_ms (0: now). */
+  rescheduleTimer(runId: string, body: { command_id: string; step_id: string; wake_at_unix_ms?: number; delay_ms?: number; reason: string; expected_revision?: number }): Promise<{ accepted: boolean; deadline_unix_ms: number }>;
   resolveStep(runId: string, body: { command_id: string; step_id: string; outcome: "completed" | "skipped"; output?: Json; reason: string; expected_revision?: number }): Promise<any>;
   waitFor(runId: string, options?: { statuses?: string[]; timeoutMs?: number; intervalMs?: number }): Promise<any>;
   events(runId: string, options?: { afterSequence?: number; limit?: number; types?: string[] }): Promise<any>;

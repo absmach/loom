@@ -41,6 +41,7 @@ await loom.signal(workflow_id, { command_id: "approve-42", expected_revision: ru
 | `submitMany(runs)` | `POST /v1/runs/bulk` |
 | `getRun(id)`, `listRuns(query)` | `GET /v1/runs/{id}`, `GET /v1/runs`; `query.where` takes [search conditions](../../docs/execution-primitives.md#searching-runs-by-metadata-and-input) on metadata and input |
 | `answer(id, { command_id, step_id, key?, answer })` | `POST /v1/runs/{id}/answers`: [answer a question](../../docs/execution-primitives.md#asking-a-person-from-agent-code) a step asked |
+| `rescheduleTimer(id, { command_id, step_id, wake_at_unix_ms \| delay_ms, reason })` | `POST /v1/runs/{id}/reschedule`: [move a sleeping or waiting step's timer](../../docs/execution-primitives.md#moving-a-steps-timer) |
 | `resolveStep(id, { command_id, step_id, outcome, output?, reason })` | `POST /v1/runs/{id}/resolve-step`: [complete or skip a stuck step](../../docs/execution-primitives.md#completing-or-skipping-a-stuck-step) |
 | `signal(id, body)`, `cancel(id, body)`, `resume(id, body)` | `POST /v1/runs/{id}/signals`, `/cancel`, `/resume`; without `expected_revision` they act on the run's current revision (read again if the run moved on meanwhile) |
 | `waitFor(id, { statuses?, timeoutMs? })` | Reads the run until it finishes (or reaches one of `statuses`) |

@@ -99,6 +99,16 @@ defmodule LoomCrashRecoveryTest do
     end
   end
 
+  # Sleeps in code for ten minutes, then completes.
+  defmodule Napper do
+    @behaviour Loom.Operation
+    def execute(envelope, %{counts: counts} = options) do
+      :ok = Loom.Journal.sleep(options, "nap", 600_000)
+      :ets.update_counter(counts, "napped", 1, {"napped", 0})
+      Loom.Operation.result(envelope, :completed, %{})
+    end
+  end
+
   # A paid step: reports 10 microunits of verified usage.
   defmodule Paid do
     @behaviour Loom.Operation
@@ -173,7 +183,13 @@ defmodule LoomCrashRecoveryTest do
         },
         {"chat", "1"} => %{module: Chat, options: %{}, effect: :read_only, journaled: true},
         {"stuck", "1"} => %{module: Stuck, options: options, effect: :read_only, journaled: true},
-        {"look", "1"} => %{module: Work, options: options, effect: :read_only}
+        {"look", "1"} => %{module: Work, options: options, effect: :read_only},
+        {"napper", "1"} => %{
+          module: Napper,
+          options: options,
+          effect: :read_only,
+          journaled: true
+        }
       }
     ]
 
@@ -248,6 +264,85 @@ defmodule LoomCrashRecoveryTest do
     i = restart(c.spec)
     {:ok, _} = await(i, run, :completed)
     assert {count(c, "a"), count(c, "b")} == {1, 1}
+  end
+
+  defp reschedule(i, run, step, timer) do
+    {:ok, %{deadline_unix_ms: at}} =
+      Loom.reschedule_timer(
+        i,
+        @context,
+        Map.merge(
+          %{
+            command_id: "move-#{System.unique_integer([:positive])}",
+            workflow_id: run,
+            step_id: step,
+            reason: "test"
+          },
+          timer
+        )
+      )
+
+    at
+  end
+
+  test "a sleep moved earlier wakes at its new time after a restart", c do
+    d = new("moved-sleep") |> Loom.Workflow.sleep("pause", 600_000) |> work("b", ["pause"])
+    run = submit(c.i, d, "moved-sleep")
+    eventually(fn -> step_status(c.i, run, "pause") == :sleeping end)
+    at = reschedule(c.i, run, "pause", %{delay_ms: 1_500})
+
+    i = restart(c.spec)
+    # Ten minutes away by its own time: only the moved time ends it within the wait.
+    {:ok, done} = await(i, run, :completed)
+    woke = Enum.find(done.steps, &(&1.id == "pause")).output["woke_at_unix_ms"]
+    assert woke >= at
+    assert count(c, "b") == 1
+  end
+
+  test "a wait given more time does not time out at its old time after a restart", c do
+    d =
+      new("moved-wait")
+      |> Loom.Workflow.wait("review", "go", 1_000, [], on_timeout: :continue)
+      |> work("b", ["review"])
+
+    run = submit(c.i, d, "moved-wait")
+    eventually(fn -> step_status(c.i, run, "review") == :waiting_signal end)
+    later = reschedule(c.i, run, "review", %{delay_ms: 60_000})
+
+    i = restart(c.spec)
+    Process.sleep(2_000)
+    {:ok, s} = Loom.get(i, @context, run)
+    assert %{status: :waiting_signal, wait_deadline_unix_ms: ^later} = hd(s.steps)
+
+    eventually(fn ->
+      match?(
+        {:ok, _},
+        Loom.reschedule_timer(i, @context, %{
+          command_id: "now",
+          workflow_id: run,
+          step_id: "review",
+          delay_ms: 0,
+          reason: "test"
+        })
+      )
+    end)
+
+    {:ok, done} = await(i, run, :completed)
+    assert hd(done.steps).output == %{"timed_out" => true}
+    assert count(c, "b") == 1
+  end
+
+  test "a journaled sleep moved earlier resumes at its new time after a restart", c do
+    d = new("moved-nap") |> Loom.Workflow.operation("nap", "napper", "1")
+    run = submit(c.i, d, "moved-nap")
+    eventually(fn -> step_status(c.i, run, "nap") == :sleeping end)
+    at = reschedule(c.i, run, "nap", %{delay_ms: 1_500})
+
+    i = restart(c.spec)
+    {:ok, s} = Loom.get(i, @context, run)
+    assert hd(s.steps).yield.deadline_unix_ms == at
+    {:ok, _} = await(i, run, :completed)
+    assert count(c, "napped") == 1
   end
 
   test "a run waiting for a signal takes it after a restart", c do

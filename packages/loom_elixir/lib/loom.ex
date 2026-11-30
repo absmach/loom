@@ -668,6 +668,35 @@ defmodule Loom do
         :loom_control.resolve_step(instance, context, Map.put_new(command, :schema_version, 1))
       end)
 
+  @doc """
+  Moves the timer of a step that sleeps or waits, for an operator: wake a sleep
+  now or later, or give a wait more (or less) time before its timeout. Covers
+  sleep and wait steps and journaled steps that yielded at a sleep, wait,
+  question, receive, event wait, rate limit, circuit breaker or retry backoff.
+
+      Loom.reschedule_timer(i, ctx, %{schema_version: 1, command_id: "wake-1",
+        workflow_id: run, step_id: "cool-down", delay_ms: 0, reason: "skip the wait"})
+
+  Give `wake_at_unix_ms` or `delay_ms` (from now; 0 fires now). The time is
+  clamped to between now and the run's deadline, and the reply's
+  `deadline_unix_ms` is the time set. When it comes, the step does what it
+  would have done at its own time: a sleep wakes, a wait times out. The step's
+  history records `rescheduled` (deadline, previous, actor, reason) and the run's
+  events `workflow_timer_rescheduled`. `expected_revision` is optional; refused
+  with `step_not_waiting` for a step without a running timer. Policy action
+  `reschedule_timer`.
+  """
+  @spec reschedule_timer(instance(), context(), map()) :: result()
+  def reschedule_timer(instance, context, command),
+    do:
+      call(fn ->
+        :loom_control.reschedule_timer(
+          instance,
+          context,
+          Map.put_new(command, :schema_version, 1)
+        )
+      end)
+
   @spec cancel(instance(), context(), map()) :: result()
   def cancel(instance, context, command),
     do: call(fn -> :loom_control.cancel(instance, context, command) end)

@@ -2,7 +2,7 @@
 %% signal arrival never implies authority and cannot reopen a completed wait.
 -module(loom_signal).
 -include_lib("loom_store/include/loom_store.hrl").
--export([advance/4, deadline/2, action/3, arm/2, on_timeout/2, yield_deadline/1, yield_signal/1]).
+-export([advance/4, deadline/2, current_deadline/2, action/3, arm/2, on_timeout/2, yield_deadline/1, yield_signal/1]).
 
 %% Sleeps share the durable deadline map with waits: both commit an absolute
 %% deadline when entered, clamped to the workflow deadline, and restart re-arms it.
@@ -41,10 +41,23 @@ arm(#task{status = sleeping, project_id = Id, id = TaskId}, O) ->
     loom_clock:send_at(deadline(P, TaskId), self(), sleep_due), ok;
 arm(_, _) -> ok.
 
+%% An operator's reschedule_timer after the yield moves it.
 yield_deadline(#task{execution_history = History}) ->
-    case [Y || #{yielded := Y = #{deadline_unix_ms := _}} <- History] of
+    case [D || E <- History, D <- deadlines(E)] of
         [] -> 0;
-        Ys -> maps:get(deadline_unix_ms, lists:last(Ys))
+        Ds -> lists:last(Ds)
+    end.
+
+deadlines(#{rescheduled := #{deadline_unix_ms := D}}) -> [D];
+deadlines(#{yielded := #{deadline_unix_ms := D}}) -> [D];
+deadlines(_) -> [].
+
+%% The step's current timer (0: none): a yielded operation's, else the run's.
+current_deadline(#task{worker_type = operation} = T, _) -> yield_deadline(T);
+current_deadline(#task{project_id = Id, id = TaskId}, O) ->
+    case loom_store:get(loom_services:store(O), projects, Id) of
+        {ok, P} -> deadline(P, TaskId);
+        _ -> 0
     end.
 
 yield_signal(#task{execution_history = History}) ->

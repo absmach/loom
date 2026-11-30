@@ -89,6 +89,18 @@ Errors: `step_not_resolvable` and `unknown_step` (422), `workflow_not_active` (4
 for a finished run, `output_limit_exceeded` (422). See
 [completing or skipping a stuck step](../../docs/execution-primitives.md#completing-or-skipping-a-stuck-step).
 
+### Move a step's timer
+
+`POST /v1/runs/:run/reschedule` with `command_id`, `step_id`, exactly one of
+`wake_at_unix_ms` and `delay_ms` (0: now), a nonblank `reason` and optional
+`expected_revision` moves the timer of a step that sleeps or waits (a sleep or wait
+step, or a journaled step yielded at a sleep, wait, question, receive, event wait,
+rate limit, circuit breaker or retry backoff). The time is clamped to between now
+and the run's deadline and returned as `deadline_unix_ms`; when it comes, the step
+wakes or times out as it would have. Errors: `step_not_waiting` and `unknown_step`
+(422), `workflow_not_active` (422) for a finished run. See
+[moving a step's timer](../../docs/execution-primitives.md#moving-a-steps-timer).
+
 ### Answer a question
 
 `POST /v1/runs/:run/answers` with `command_id`, `step_id`, optional `key` and

@@ -45,6 +45,7 @@ defmodule Loom.Server.Router do
     "pause" => :pause,
     "unpause" => :unpause,
     "resolve-step" => :resolve_step,
+    "reschedule" => :reschedule_timer,
     "answers" => :answer
   }
 
