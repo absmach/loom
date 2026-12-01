@@ -29,7 +29,11 @@ defmodule Loom.ScheduleBackfillTest do
          storage: :ets,
          authorization: %{module: Policy, options: %{}},
          operations: %{
-           {"fixture.draft", "1"} => %{module: Operation, options: %{owner: self()}, effect: :read_only}
+           {"fixture.draft", "1"} => %{
+             module: Operation,
+             options: %{owner: self()},
+             effect: :read_only
+           }
          }}
       )
 
@@ -61,7 +65,12 @@ defmodule Loom.ScheduleBackfillTest do
   end
 
   defp backfill(c, snapshot, id, from, until),
-    do: Loom.backfill_schedule(c.i, @context, Loom.Schedule.backfill(snapshot, id, from, until, "Rebuild reports"))
+    do:
+      Loom.backfill_schedule(
+        c.i,
+        @context,
+        Loom.Schedule.backfill(snapshot, id, from, until, "Rebuild reports")
+      )
 
   defp occurrences(c, id, count) do
     Enum.find_value(1..200, fn _ ->
@@ -84,12 +93,26 @@ defmodule Loom.ScheduleBackfillTest do
 
     runs = occurrences(c, "hourly", 3)
     assert Enum.map(runs, & &1.kind) == [:backfill, :backfill, :backfill]
-    assert Enum.map(runs, & &1.scheduled_for_unix_ms) == [c.start, c.start + @hour, c.start + 2 * @hour]
+
+    assert Enum.map(runs, & &1.scheduled_for_unix_ms) == [
+             c.start,
+             c.start + @hour,
+             c.start + 2 * @hour
+           ]
 
     for %{workflow_id: run, scheduled_for_unix_ms: at, occurrence_id: occurrence} <- runs do
-      assert_receive {:slot, ^run, %{kind: :backfill, scheduled_for_unix_ms: ^at, schedule_id: "hourly"}}, 5_000
+      assert_receive {:slot, ^run,
+                      %{kind: :backfill, scheduled_for_unix_ms: ^at, schedule_id: "hourly"}},
+                     5_000
+
       {:ok, done} = Loom.Testing.await_status(c.i, @context, run, :completed)
-      assert done.schedule == %{schedule_id: "hourly", occurrence_id: occurrence, kind: :backfill, scheduled_for_unix_ms: at}
+
+      assert done.schedule == %{
+               schedule_id: "hourly",
+               occurrence_id: occurrence,
+               kind: :backfill,
+               scheduled_for_unix_ms: at
+             }
     end
 
     {:ok, after_run} = Loom.schedule(c.i, @context, "hourly")
@@ -111,6 +134,7 @@ defmodule Loom.ScheduleBackfillTest do
     {:ok, snapshot} = Loom.schedule(c.i, @context, "daily-nine")
     from = c.start - 72 * @hour
     {:ok, expected} = Loom.Schedule.next_cron("0 9 * * *", from, "Europe/Belgrade")
+
     assert {:ok, %{slots: 3, first_slot_unix_ms: ^expected, last_slot_unix_ms: last}} =
              backfill(c, snapshot, "days", from, from + 72 * @hour)
 
@@ -122,11 +146,17 @@ defmodule Loom.ScheduleBackfillTest do
   test "backfill ranges are checked", c do
     snapshot = create(c, "checked")
     now = System.system_time(:millisecond)
-    assert {:error, %{code: :backfill_in_future}} = backfill(c, snapshot, "f", c.start, now + @hour)
-    assert {:error, %{code: :backfill_empty}} = backfill(c, snapshot, "e", c.start + 1, c.start + 1000)
+
+    assert {:error, %{code: :backfill_in_future}} =
+             backfill(c, snapshot, "f", c.start, now + @hour)
+
+    assert {:error, %{code: :backfill_empty}} =
+             backfill(c, snapshot, "e", c.start + 1, c.start + 1000)
 
     old = create(%{c | start: c.start - 2000 * @hour}, "old")
-    assert {:error, %{code: :backfill_too_large}} = backfill(c, old, "t", c.start - 2000 * @hour, c.start)
+
+    assert {:error, %{code: :backfill_too_large}} =
+             backfill(c, old, "t", c.start - 2000 * @hour, c.start)
 
     assert {:error, %{code: :invalid_input}} = backfill(c, snapshot, "r", c.start, c.start)
   end

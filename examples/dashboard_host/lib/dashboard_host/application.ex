@@ -24,6 +24,12 @@ defmodule DashboardHost.Application do
         limit -> [event_history_limit: limit]
       end
 
+    recovery =
+      case Application.get_env(:dashboard_host, :restart_recovery) do
+        nil -> []
+        mode -> [restart_recovery: mode]
+      end
+
     children =
       [
         DashboardHost.Storage,
@@ -74,7 +80,7 @@ defmodule DashboardHost.Application do
                 },
                 DashboardHost.Service.operations()
               )
-          ] ++ budget ++ history
+          ] ++ budget ++ history ++ recovery
         ),
         Supervisor.child_spec(
           {Loom,

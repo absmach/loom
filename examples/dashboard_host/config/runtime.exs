@@ -61,6 +61,15 @@ if limit = System.get_env("LOOM_BUDGET_MICROUNITS") do
   config :dashboard_host, budget_microunits: String.to_integer(limit)
 end
 
+# After a restart, `automatic` (the default) resumes runs that can resume safely;
+# `explicit` suspends every active run for an operator to continue.
+case System.get_env("LOOM_RESTART_RECOVERY") do
+  nil -> :ok
+  "automatic" -> config :dashboard_host, restart_recovery: :automatic
+  "explicit" -> config :dashboard_host, restart_recovery: :explicit
+  _ -> raise "LOOM_RESTART_RECOVERY must be automatic or explicit"
+end
+
 if limit = System.get_env("LOOM_EVENT_HISTORY_LIMIT") do
   config :dashboard_host, event_history_limit: String.to_integer(limit)
 end

@@ -35,7 +35,9 @@ defmodule LoomRateLimitTest do
           {:ok, %{"used" => input["used"]}}
         end)
 
-      {:ok, settled} = Loom.Journal.settle_rate_limit(options, "tokens-used", "tokens", input["used"])
+      {:ok, settled} =
+        Loom.Journal.settle_rate_limit(options, "tokens-used", "tokens", input["used"])
+
       again = Loom.Journal.settle_rate_limit(options, "tokens-again", "tokens", 1)
       send(owner, {:settled, envelope.workflow_id, settled, again})
       Loom.Operation.result(envelope, :completed, %{})
@@ -71,7 +73,11 @@ defmodule LoomRateLimitTest do
            "tpm" => %{limit: 100, period_ms: @minute, partition: :tenant}
          },
          operations: %{
-           {"fixture.record", "1"} => %{module: Record, options: %{owner: self()}, effect: :read_only},
+           {"fixture.record", "1"} => %{
+             module: Record,
+             options: %{owner: self()},
+             effect: :read_only
+           },
            {"agent.call", "1"} => %{
              module: Agent,
              options: %{owner: self()},
@@ -202,7 +208,10 @@ defmodule LoomRateLimitTest do
     assert %{revision: 1, previous: %{limit: 2}, current: %{limit: 1}, limiter: "api"} = receipt
     assert {:ok, ^receipt} = change(i, "c1", 0, "api", lower)
     assert {:ok, ^receipt} = Loom.rate_limit_result(i, @context, "c1")
-    assert {:error, %{code: :idempotency_conflict}} = change(i, "c1", 0, "api", %{lower | limit: 3})
+
+    assert {:error, %{code: :idempotency_conflict}} =
+             change(i, "c1", 0, "api", %{lower | limit: 3})
+
     assert {:error, %{code: :stale_revision}} = change(i, "c2", 0, "api", lower)
 
     # One per minute now: the second run waits.
@@ -217,19 +226,32 @@ defmodule LoomRateLimitTest do
     {:ok, _} = Loom.Clock.advance(15_000)
     assert_receive {:ran, ^second}, 2_000
 
-    assert {:ok, %{revision: 3}} = change(i, "c3", 2, "new", %{limit: 5, period_ms: 10_000, partition: :tenant})
+    assert {:ok, %{revision: 3}} =
+             change(i, "c3", 2, "new", %{limit: 5, period_ms: 10_000, partition: :tenant})
+
     assert {:ok, %{revision: 4, current: :null}} = change(i, "c4", 3, "tpm", %{remove: true})
-    assert {:error, %{code: :rate_limiter_not_configured}} = change(i, "c5", 4, "tpm", %{remove: true})
+
+    assert {:error, %{code: :rate_limiter_not_configured}} =
+             change(i, "c5", 4, "tpm", %{remove: true})
+
     assert {:error, %{code: :invalid_rate_limiter}} = change(i, "c5", 4, "bad", %{limit: 5})
 
     assert {:ok, %{revision: 4, limiters: limiters}} = Loom.rate_limits(i, @context)
     assert Enum.map(limiters, & &1.name) == ["api", "new"]
 
     assert {:error, %{reason: {:unknown_rate_limiter, "tpm"}}} =
-             Loom.submit(i, @context, Loom.Workflow.submission(definition([%{limiter: "tpm"}]), "t", "t", %{}))
+             Loom.submit(
+               i,
+               @context,
+               Loom.Workflow.submission(definition([%{limiter: "tpm"}]), "t", "t", %{})
+             )
 
     assert {:ok, _} =
-             Loom.submit(i, @context, Loom.Workflow.submission(definition([%{limiter: "new"}]), "n", "n", %{}))
+             Loom.submit(
+               i,
+               @context,
+               Loom.Workflow.submission(definition([%{limiter: "new"}]), "n", "n", %{})
+             )
   end
 
   test "submission rejects unknown limiters and oversized units", %{i: i} do
@@ -238,7 +260,11 @@ defmodule LoomRateLimitTest do
           {[%{limiter: "api", units: 3}], :units_exceed_limit}
         ] do
       assert {:error, %{code: :invalid_input, reason: ^reason}} =
-               Loom.submit(i, @context, Loom.Workflow.submission(definition(limits), "x", "x", %{}))
+               Loom.submit(
+                 i,
+                 @context,
+                 Loom.Workflow.submission(definition(limits), "x", "x", %{})
+               )
     end
   end
 

@@ -12,7 +12,10 @@ HOST = ROOT / "examples/dashboard_host"
 
 def main():
     with tempfile.TemporaryDirectory(prefix="loom-host-retry-") as directory:
-        env = dict(os.environ, MIX_ENV="dev", PHX_SERVER="false",
+        # Explicit restart recovery: the run is suspended at the abrupt exit for
+        # the operator flow this qualifies (the automatic default is covered by
+        # the SDK's crash recovery suite).
+        env = dict(os.environ, MIX_ENV="dev", PHX_SERVER="false", LOOM_RESTART_RECOVERY="explicit",
                    LOOM_STORAGE=os.environ.get("LOOM_STORAGE", "postgres"),
                    LOOM_MNESIA_DIR=str(Path(directory) / "mnesia"))
         evidence = str(Path(directory) / "retry.term")

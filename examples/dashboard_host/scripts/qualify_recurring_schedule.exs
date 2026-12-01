@@ -65,6 +65,9 @@ entry = %{module: RecurringQualification.Operation, options: %{}, effect: :read_
   Loom.start_link(
     id: "recurring-qualification",
     storage: {:postgres, pool},
+    # Runs active at an abrupt exit are suspended for the operator flow this
+    # qualifies; the automatic default is covered by the SDK's crash suite.
+    restart_recovery: :explicit,
     authorization: %{module: RecurringQualification.Policy, options: %{table: table}},
     operations: %{{"fixture.draft", "1"} => entry}
   )

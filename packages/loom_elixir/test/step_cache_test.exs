@@ -67,8 +67,16 @@ defmodule LoomStepCacheTest do
          storage: :ets,
          authorization: %{module: Policy, options: %{}},
          operations: %{
-           {"llm.summarize", "1"} => %{module: Summarize, options: %{owner: self()}, effect: :read_only},
-           {"shop.charge", "1"} => %{module: Summarize, options: %{owner: self()}, effect: :idempotent_mutation},
+           {"llm.summarize", "1"} => %{
+             module: Summarize,
+             options: %{owner: self()},
+             effect: :read_only
+           },
+           {"shop.charge", "1"} => %{
+             module: Summarize,
+             options: %{owner: self()},
+             effect: :idempotent_mutation
+           },
            {"agent.call", "1"} => %{
              module: Agent,
              options: %{owner: self()},
@@ -132,8 +140,14 @@ defmodule LoomStepCacheTest do
                i,
                @context,
                Loom.Workflow.submission(
-                 Loom.Workflow.new("charge", definition_version: "1", policy_version: "1", limits: @limits)
-                 |> Loom.Workflow.operation("charge", "shop.charge", "1", cache: %{ttl_ms: 60_000}),
+                 Loom.Workflow.new("charge",
+                   definition_version: "1",
+                   policy_version: "1",
+                   limits: @limits
+                 )
+                 |> Loom.Workflow.operation("charge", "shop.charge", "1",
+                   cache: %{ttl_ms: 60_000}
+                 ),
                  "c",
                  "c",
                  %{}

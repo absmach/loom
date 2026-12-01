@@ -19,11 +19,21 @@ defmodule LoomServiceCallTest do
     def execute(envelope, %{owner: owner}) do
       send(owner, {:charged, envelope.scope, envelope.input["workflow"]})
       input = envelope.input["workflow"]
-      Loom.Operation.result(envelope, :completed, %{"charged" => input["amount"], "currency" => input["currency"]})
+
+      Loom.Operation.result(envelope, :completed, %{
+        "charged" => input["amount"],
+        "currency" => input["currency"]
+      })
     end
   end
 
-  @limits %{max_steps: 4, max_attempts: 1, max_duration_ms: 600_000, max_output_bytes: 4096, max_cost_microunits: 0}
+  @limits %{
+    max_steps: 4,
+    max_attempts: 1,
+    max_duration_ms: 600_000,
+    max_output_bytes: 4096,
+    max_cost_microunits: 0
+  }
   @shop %{
     schema_version: 1,
     scope: %{application: "shop", tenant: "acme", resource: "orders"},
@@ -54,7 +64,11 @@ defmodule LoomServiceCallTest do
          },
          operations: %{
            {"shop.quote", "1"} => %{module: Quote, options: %{}, effect: :read_only},
-           {"billing.charge", "1"} => %{module: Charge, options: %{owner: self()}, effect: :read_only}
+           {"billing.charge", "1"} => %{
+             module: Charge,
+             options: %{owner: self()},
+             effect: :read_only
+           }
          }}
       )
 
@@ -67,12 +81,17 @@ defmodule LoomServiceCallTest do
     |> Loom.Workflow.service("pay", service,
       dependencies: ["quote"],
       input: %{"currency" => "EUR"},
-      input_from: %{"amount" => ["dependencies", "quote", "amount"], "customer" => ["workflow", "customer"]}
+      input_from: %{
+        "amount" => ["dependencies", "quote", "amount"],
+        "customer" => ["workflow", "customer"]
+      }
     )
   end
 
   defp submit(i, context, definition, id, input \\ %{"customer" => "c-7", "secret" => "x"}) do
-    {:ok, %{workflow_id: run}} = Loom.submit(i, context, Loom.Workflow.submission(definition, id, id, input))
+    {:ok, %{workflow_id: run}} =
+      Loom.submit(i, context, Loom.Workflow.submission(definition, id, id, input))
+
     run
   end
 
@@ -80,17 +99,29 @@ defmodule LoomServiceCallTest do
     run = submit(i, @shop, order(), "o1")
     {:ok, done} = Loom.Testing.await_status(i, @shop, run, :completed, timeout: 5_000)
 
-    assert_receive {:charged, %{application: "billing", tenant: "acme", resource: "payments"}, input}
+    assert_receive {:charged, %{application: "billing", tenant: "acme", resource: "payments"},
+                    input}
+
     assert input == %{"currency" => "EUR", "amount" => 42, "customer" => "c-7"}
 
     pay = Enum.find(done.steps, &(&1.id == "pay"))
     assert pay.service == "billing.charge"
     callee = pay.service_workflow_id
-    assert pay.output == %{"service_workflow_id" => callee, "output" => %{"charge" => %{"charged" => 42, "currency" => "EUR"}}}
+
+    assert pay.output == %{
+             "service_workflow_id" => callee,
+             "output" => %{"charge" => %{"charged" => 42, "currency" => "EUR"}}
+           }
 
     # The caller cannot read the callee; the service's own scope can, and sees who called.
     assert {:error, %{code: :not_found}} = Loom.get(i, @shop, callee)
-    billing = %{@shop | scope: %{application: "billing", tenant: "acme", resource: "payments"}, actor: %{id: "svc-billing", authority_ref: "billing"}}
+
+    billing = %{
+      @shop
+      | scope: %{application: "billing", tenant: "acme", resource: "payments"},
+        actor: %{id: "svc-billing", authority_ref: "billing"}
+    }
+
     {:ok, seen} = Loom.get(i, billing, callee)
     assert seen.called_by.workflow_id == run and seen.called_by.service == "billing.charge"
   end
@@ -113,13 +144,22 @@ defmodule LoomServiceCallTest do
     callee =
       Enum.find_value(1..100, fn _ ->
         {:ok, snapshot} = Loom.get(i, @shop, run)
-        Enum.find(snapshot.steps, &(&1.id == "pay")).service_workflow_id |> then(&(&1 != :null && &1)) ||
+
+        Enum.find(snapshot.steps, &(&1.id == "pay")).service_workflow_id
+        |> then(&(&1 != :null && &1)) ||
           (Process.sleep(50) && nil)
       end)
 
     {:ok, current} = Loom.get(i, @shop, run)
     {:ok, _} = Loom.cancel(i, @shop, Loom.Workflow.cancellation(current, "stop", "changed mind"))
-    billing = %{@shop | scope: %{application: "billing", tenant: "acme", resource: "payments"}, actor: %{id: "svc-billing", authority_ref: "billing"}}
-    assert {:ok, %{status: :cancelled}} = Loom.Testing.await_status(i, billing, callee, :cancelled, timeout: 5_000)
+
+    billing = %{
+      @shop
+      | scope: %{application: "billing", tenant: "acme", resource: "payments"},
+        actor: %{id: "svc-billing", authority_ref: "billing"}
+    }
+
+    assert {:ok, %{status: :cancelled}} =
+             Loom.Testing.await_status(i, billing, callee, :cancelled, timeout: 5_000)
   end
 end

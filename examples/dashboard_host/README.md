@@ -41,6 +41,7 @@ separately provisioned host, supply these variables directly to its process.
 | `LOOM_DEMO_SEED` | `true` explicitly seeds demonstration runs; default `false`. |
 | `LOOM_BUDGET_MICROUNITS` | Optional initial runtime budget. Persisted changes take precedence on restart. |
 | `LOOM_EVENT_HISTORY_LIMIT` | Optional event window for new runs; does not prune receipts or arbitrary history. |
+| `LOOM_RESTART_RECOVERY` | `automatic` (default) resumes runs that can resume safely after a restart; `explicit` suspends every active run for an operator to continue. Pinned on each run when it is submitted. |
 
 The host uses an eight-connection PostgreSQL pool. See [Configuration](../../docs/configuration.md)
 for engine connection bounds and [Operations](../../docs/operations.md) for secret,
