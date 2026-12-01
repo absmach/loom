@@ -42,7 +42,8 @@ init({Sup, P, Tasks, O}) ->
     self() ! {bootstrap, Bootstrap},
     %% Declared child steps, or a restored step waiting on runtime children, poll.
     Polling = lists:any(fun(#{kind := Kind}) -> lists:member(Kind, [child, map, service]) end, maps:get(steps, maps:get(definition, W)))
-        orelse lists:member(waiting_children, maps:values(maps:get(statuses, W))),
+        orelse lists:member(waiting_children, maps:values(maps:get(statuses, W)))
+        orelse loom_children:any_child_waiting(Project, O),
     case Polling of
         true -> erlang:send_after(100, self(), child_poll);
         false -> ok
@@ -186,6 +187,8 @@ handle_info(child_poll, S) ->
     lists:foreach(fun
         ({Id, {join_ready, Results}}) ->
             _ = gen_statem:call(maps:get(Id, S#state.task_pids), {join_ready, Results});
+        ({Id, any_child_ready}) ->
+            _ = gen_statem:call(maps:get(Id, S#state.task_pids), any_child_ready);
         ({Id, {Status, Output}}) ->
             _ = gen_statem:call(maps:get(Id, S#state.task_pids), {child_join, Status, Output})
     end, Actions),
@@ -196,7 +199,8 @@ handle_info(child_poll, S) ->
             not loom_workflow:terminal(maps:get(maps:get(Id, maps:get(task_ids, W)), maps:get(statuses, W)));
         (_) -> false
     end, maps:get(steps, maps:get(definition, W)))
-        orelse lists:member(waiting_children, maps:values(maps:get(statuses, W))),
+        orelse lists:member(waiting_children, maps:values(maps:get(statuses, W)))
+        orelse loom_children:any_child_waiting(Current, S#state.options),
     Continue = Pending andalso lists:member(Current#project.status, [active, cancelling]),
     case Continue of
         true -> erlang:send_after(100, self(), child_poll);
@@ -207,7 +211,13 @@ handle_info(child_poll, S) ->
 handle_info({task_status, _, waiting_children} = Message, S = #state{polling = false}) ->
     self() ! child_poll,
     handle_info(Message, S#state{polling = true});
-handle_info({task_status, Id, Status}, S) ->
+handle_info({task_status, Id, Status}, S0) ->
+    %% So does a step that starts a wait_any with child branches.
+    S = case Status =:= waiting_signal andalso S0#state.polling =:= false
+            andalso loom_children:any_child_waiting(S0#state.project, S0#state.options) of
+        true -> self() ! child_poll, S0#state{polling = true};
+        false -> S0
+    end,
     case maps:get(Id, S#state.task_status, undefined) of
         Status ->
             %% Another step's commit may already have refreshed this status in

@@ -331,7 +331,7 @@ export class Context {
   /** Wait for the first of several branches (signal, message or event), or the timeout ("timeout"). */
   waitAny(
     key: string,
-    branches: Record<string, { signal: string; schema?: Json } | { message: true } | { event: string; match?: Condition[] }>,
+    branches: Record<string, { signal: string; schema?: Json } | { message: true } | { event: string; match?: Condition[] } | { child: string }>,
     options: { timeoutMs: number },
   ): Promise<{ name: string; value: Json }>;
   createWaitpoint(key: string, signalName: string): Promise<{ token: string; url: string }>;

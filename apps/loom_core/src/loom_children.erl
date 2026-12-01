@@ -3,7 +3,7 @@
 -module(loom_children).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([tick/2, authority/2, open_ancestor/1, operations/1, size/1, check_submission/2,
-    submit_runtime/5, cancel_runtime/2, waiting_runtime/2]).
+    submit_runtime/5, cancel_runtime/2, waiting_runtime/2, any_child_waiting/2]).
 
 %% A descendant may act while every ancestor is running or suspended for the host's inspection. A
 %% suspended child suspends its parent's join, so recovering that child (inspect, then retry or
@@ -286,13 +286,28 @@ submit_runtime(O, P, TaskId, Key, Command) ->
         Error -> Error
     end.
 
-%% Operation steps waiting on a journaled join whose children all finished.
+%% Operation steps waiting on a journaled join whose children all finished, or
+%% on a wait_any one of whose child branches finished.
 waiting_runtime(P, O) ->
     Store = loom_services:store(O),
-    [{T#task.id, {join_ready, Results}} || T = #task{worker_type = operation, status = waiting_children} <-
-        loom_store:workflow_records(Store, tasks, P#project.id),
+    Tasks = loom_store:workflow_records(Store, tasks, P#project.id),
+    [{T#task.id, {join_ready, Results}} || T = #task{worker_type = operation, status = waiting_children} <- Tasks,
         #journal_entry{data = D = #{kind := join}} <- [loom_journal:waiting_entry(Store, T)],
-        {ready, Results} <- [loom_journal:join_results(Store, D)]].
+        {ready, Results} <- [loom_journal:join_results(Store, D)]]
+    ++ [{T#task.id, any_child_ready} || T = #task{worker_type = operation, status = waiting_signal} <- Tasks,
+        #journal_entry{data = #{any := Branches}} <- [loom_journal:waiting_entry(Store, T)],
+        loom_journal:any_child_finished(Store, Branches) =/= none].
+
+%% Whether a step waits on a wait_any with child branches (the coordinator polls).
+any_child_waiting(P, O) ->
+    Store = loom_services:store(O),
+    lists:any(fun(T) ->
+        case loom_journal:waiting_entry(Store, T) of
+            #journal_entry{data = #{any := Branches}} -> lists:any(fun(#{kind := K}) -> K =:= child end, Branches);
+            _ -> false
+        end
+    end, [T || T = #task{worker_type = operation, status = waiting_signal} <-
+        loom_store:workflow_records(Store, tasks, P#project.id)]).
 
 %% A stopping parent cancels every runtime child it started that is still active.
 cancel_runtime(P, O) ->

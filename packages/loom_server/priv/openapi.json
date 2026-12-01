@@ -27067,6 +27067,12 @@
                         "filter": {
                           "type": "array",
                           "maxItems": 8
+                        },
+                        "child": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "x-max-utf8-bytes": 256
                         }
                       },
                       "required": [

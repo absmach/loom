@@ -625,7 +625,9 @@ export class Context {
   /**
    * Wait for the first of several things, recorded under `key`. `branches` maps a
    * name to what it waits for: `{ signal: name, schema? }`, `{ message: true }`
-   * (the run's next message) or `{ event: type, match? }`; up to 8, each signal or
+   * (the run's next message), `{ event: type, match? }` or `{ child: spawnKey }` (a
+   * child this step spawned under that key finishing: { status, workflow_id, output });
+   * up to 8, each signal or
    * event type once, and "timeout" is reserved. Resolves `{ name, value }` for the
    * first that came (a message as receive returns it, an event as waitForEvent
    * does), or `{ name: "timeout", value: null }` after `timeoutMs`. The step pauses
@@ -635,6 +637,7 @@ export class Context {
     const wire = Object.entries(branches).map(([name, b]) => {
       if (b.message) return { name, message: true };
       if (b.event !== undefined) return { name, event: b.event, filter: (b.match ?? []).map(condition) };
+      if (b.child !== undefined) return { name, child: b.child };
       return b.schema === undefined ? { name, signal: b.signal } : { name, signal: b.signal, schema: b.schema };
     });
     const reply = await this.#pause({ key, kind: "wait_any", branches: wire, timeout_ms: timeoutMs });

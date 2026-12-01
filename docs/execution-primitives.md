@@ -1174,12 +1174,14 @@ if (name === "timeout") { /* nothing came */ }
   signal that does not satisfy it is refused with `signal_schema_mismatch`), the
   run's next **message** (one branch at most; its value is the message as
   `receive` returns it) or an **event** of a type whose payload matches a filter
-  (its value is the event as `waitForEvent` returns it). Each signal name and
-  event type appears once; `timeout` is reserved. Anything else is
-  `invalid_wait_branches`.
+  (its value is the event as `waitForEvent` returns it), or a **child** run this
+  step started with `spawn` under a key (`{ child: "research" }`) finishing, with
+  `{ status, workflow_id, output }` as a join gives (a key this step did not spawn
+  is `join_unknown_child`). Each signal name and event type appears once; `timeout`
+  is reserved. Anything else is `invalid_wait_branches`.
 - **First wins:** the step resumes with `{ name, value }` for the first that came,
-  or `{ name: "timeout", value: null }`. A message already queued when the wait
-  begins wins at once. The other branches stop listening: later signals for them
+  or `{ name: "timeout", value: null }`. A message already queued, or a child
+  already finished, when the wait begins wins at once. The other branches stop listening: later signals for them
   are refused and their events start nothing.
 - **Durable:** the answer is recorded, so a later attempt of the step gets the same
   branch back, and the wait survives a restart: a message or event that arrives
@@ -1188,7 +1190,7 @@ if (name === "timeout") { /* nothing came */ }
   `loom:any`; [move its timer](#moving-a-steps-timer) or
   [complete it](#completing-or-skipping-a-stuck-step) like any wait.
 
-Child runs are not a branch yet: join them separately.
+A child that loses keeps running; cancel it, or join it later.
 
 ## Wait timeouts, sleeps and conditional steps
 

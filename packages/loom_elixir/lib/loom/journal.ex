@@ -270,8 +270,10 @@ defmodule Loom.Journal do
         "paid" => {:event, "payment.succeeded", [%{path: ["order"], equals: id}]}
       }, 600_000)
 
-  `{:signal, name}` (or `{:signal, name, schema}`), `:message` and
-  `{:event, type}` (or `{:event, type, filter}`), up to 8, each name and signal
+  `{:signal, name}` (or `{:signal, name, schema}`), `:message`,
+  `{:event, type}` (or `{:event, type, filter}`) and `{:child, spawn_key}` (a child
+  this step started with `spawn/5` under that key finishing; its value is
+  `%{"status", "workflow_id", "output"}` as `join/3` gives), up to 8, each name and signal
   or event type once; `"timeout"` is reserved. Returns `{:ok, name, value}` for
   the first that came (a message as `receive_message/3` returns it, an event as
   `wait_for_event` does) or `:timeout`. Like `wait/5`, the step pauses without a
@@ -300,6 +302,7 @@ defmodule Loom.Journal do
 
   defp branch({name, {:event, type}}), do: %{name: name, event: type}
   defp branch({name, {:event, type, filter}}), do: %{name: name, event: type, filter: filter}
+  defp branch({name, {:child, spawn_key}}), do: %{name: name, child: spawn_key}
 
   @doc """
   Start a child run of the definition declared as `name` in this step's `spawn`

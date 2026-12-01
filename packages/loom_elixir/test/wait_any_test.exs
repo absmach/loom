@@ -49,6 +49,35 @@ defmodule LoomWaitAnyTest do
     end
   end
 
+  # Spawns a child, then waits for it to finish or a "stop" signal. With
+  # "settle", it first sleeps so the child has finished before the wait.
+  defmodule Racer do
+    @behaviour Loom.Operation
+    def execute(envelope, %{owner: owner} = options) do
+      input = envelope.input["workflow"]
+      {:ok, _} = Loom.Journal.spawn(options, "kid", input["child"], %{})
+      if input["settle"], do: :ok = Loom.Journal.sleep(options, "settle", 400)
+      key = input["key"] || "kid"
+
+      case Loom.Journal.wait_any(
+             options,
+             "race",
+             %{"done" => {:child, key}, "stop" => {:signal, "stop"}},
+             60_000
+           ) do
+        {:ok, name, value} ->
+          Loom.Operation.result(envelope, :completed, %{
+            "name" => name,
+            "status" => value["status"] || "signal"
+          })
+
+        other ->
+          send(owner, {:race, other})
+          Loom.Operation.result(envelope, :completed, %{"name" => "error"})
+      end
+    end
+  end
+
   @context %{
     schema_version: 1,
     scope: %{application: "sdk", tenant: "t", resource: "any"},
@@ -79,7 +108,13 @@ defmodule LoomWaitAnyTest do
              effect: :read_only,
              journaled: true
            },
-           {"bad", "1"} => %{module: Bad, options: options, effect: :read_only, journaled: true}
+           {"bad", "1"} => %{module: Bad, options: options, effect: :read_only, journaled: true},
+           {"racer", "1"} => %{
+             module: Racer,
+             options: options,
+             effect: :read_only,
+             journaled: true
+           }
          }}
       )
 
@@ -192,5 +227,51 @@ defmodule LoomWaitAnyTest do
   test "branches must be distinct", %{i: i} do
     run!(i, "bad", %{}, "bad")
     assert_receive {:bad, {:error, %{code: :invalid_wait_branches}}}, 5_000
+  end
+
+  defp race(i, id, input) do
+    quick =
+      Loom.Workflow.new("quick", definition_version: "1", policy_version: "1", limits: @limits)
+      |> Loom.Workflow.sleep("nap", 300)
+
+    stuck =
+      Loom.Workflow.new("stuck", definition_version: "1", policy_version: "1", limits: @limits)
+      |> Loom.Workflow.wait("hold", "never", 60_000)
+
+    d =
+      Loom.Workflow.new("racer", definition_version: "1", policy_version: "1", limits: @limits)
+      |> Loom.Workflow.operation("agent", "racer", "1",
+        spawn: %{
+          max_children: 2,
+          definitions: [%{name: "quick", definition: quick}, %{name: "stuck", definition: stuck}]
+        }
+      )
+
+    {:ok, %{workflow_id: run}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, id, id, input))
+
+    run
+  end
+
+  test "a child run finishing wins its branch", %{i: i} do
+    run = race(i, "child-wins", %{"child" => "quick"})
+    assert output(i, run) == %{"name" => "done", "status" => "completed"}
+  end
+
+  test "a child that finished before the wait wins at once", %{i: i} do
+    run = race(i, "child-first", %{"child" => "quick", "settle" => true})
+    assert output(i, run) == %{"name" => "done", "status" => "completed"}
+  end
+
+  test "a signal wins while the child still runs; a signal cannot fake the child", %{i: i} do
+    run = race(i, "signal-wins", %{"child" => "stuck"})
+    assert {:error, %{code: :signal_not_waiting}} = signal(i, run, "child:kid", %{})
+    assert {:ok, _} = signal(i, run, "stop", %{})
+    assert output(i, run) == %{"name" => "stop", "status" => "signal"}
+  end
+
+  test "a branch naming a child this step did not spawn is refused", %{i: i} do
+    race(i, "unknown-child", %{"child" => "quick", "key" => "nope"})
+    assert_receive {:race, {:error, %{code: :join_unknown_child}}}, 5_000
   end
 end

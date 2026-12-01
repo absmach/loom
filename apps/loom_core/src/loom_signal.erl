@@ -99,6 +99,8 @@ operation_action(_, W, #{step_id := Id, signal_name := Name, value := Value}, Op
                 #journal_entry{data = #{any := _} = E} ->
                     case loom_journal:any_branch_for(E, Name) of
                         none -> {false, null};
+                        %% Only the child's own finish resolves a child branch.
+                        #{kind := child} -> {false, null};
                         B -> {true, maps:get(signal_schema, B, null)}
                     end;
                 #journal_entry{data = #{signal_schema := S}} -> {yield_signal(T) =:= Name, S};

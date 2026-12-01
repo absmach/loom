@@ -534,7 +534,9 @@ class Context:
 
         ``branches`` maps a name to what it waits for: ``{"signal": name}`` (with an
         optional ``"schema"``), ``{"message": True}`` (the run's next message) or
-        ``{"event": type}`` (with an optional ``"match"``, as for ``wait_for_event``);
+        ``{"event": type}`` (with an optional ``"match"``, as for ``wait_for_event``) or
+        ``{"child": spawn_key}`` (a child this step spawned under that key finishing:
+        ``{"status", "workflow_id", "output"}``);
         up to 8, each signal or event type once, and ``"timeout"`` is reserved. Returns
         ``(name, value)`` for the first that came, or ``("timeout", None)``. The step
         pauses without holding this worker; later attempts get the recorded answer.
@@ -545,6 +547,8 @@ class Context:
                 wire.append({"name": name, "message": True})
             elif "event" in b:
                 wire.append({"name": name, "event": b["event"], "filter": list(b.get("match") or [])})
+            elif "child" in b:
+                wire.append({"name": name, "child": b["child"]})
             else:
                 branch = {"name": name, "signal": b["signal"]}
                 if b.get("schema") is not None:

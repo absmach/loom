@@ -815,7 +815,9 @@ See [cross-run cache](../../docs/execution-primitives.md#cross-run-cache).
 
 `journal_begin` kind `wait_any` with `branches` (1–8 objects: `name` and one of
 `signal` with optional `schema`, `message: true`, or `event` with optional `filter`)
-and `timeout_ms` waits for the first of them. The reply is `yield` (the step waits
+and `timeout_ms` waits for the first of them; a branch may also be `child` (the spawn
+key of a child run this step started, which wins with its `status`, `workflow_id`
+and `output` when it finishes). The reply is `yield` (the step waits
 as `waiting_signal`), or `completed` with `result` `{name, value}` when a queued
 message wins at once or on a later attempt; a timeout records
 `{name: "timeout", value: null}` with `wait_outcome: "timed_out"`. Signals, messages

@@ -956,8 +956,10 @@ func (c *Context) WaitForEvent(key, eventType string, timeout time.Duration, mat
 }
 
 // Branch is one thing WaitAny waits for: set exactly one of Signal (with an
-// optional Schema), Message (the run's next message) or Event (with an
-// optional Match). Name identifies it in the result; "timeout" is reserved.
+// optional Schema), Message (the run's next message), Event (with an
+// optional Match) or Child (the spawn key of a child this step started, which
+// finishing wins with {status, workflow_id, output}). Name identifies it in
+// the result; "timeout" is reserved.
 type Branch struct {
 	Name    string
 	Signal  string
@@ -965,6 +967,7 @@ type Branch struct {
 	Message bool
 	Event   string
 	Match   []Condition
+	Child   string
 }
 
 // Fired is the branch WaitAny resumed with: Name "timeout" (and a null Value)
@@ -982,6 +985,8 @@ func (c *Context) WaitAny(key string, timeout time.Duration, branches ...Branch)
 		switch {
 		case b.Message:
 			wire = append(wire, map[string]any{"name": b.Name, "message": true})
+		case b.Child != "":
+			wire = append(wire, map[string]any{"name": b.Name, "child": b.Child})
 		case b.Event != "":
 			match := b.Match
 			if match == nil {

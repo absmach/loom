@@ -15,7 +15,7 @@
 -module(loom_journal).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([answer_signal/0, replay_spec/1]).
--export([pause_signal/0, recovery/2, any_signal/0, any_branch_for/2]).
+-export([pause_signal/0, recovery/2, any_signal/0, any_branch_for/2, any_child_finished/2]).
 -export([begin_record/3, finish_begin/3]).
 -export([callback/2, begin_entry/3, commit/3, recoverable/3, list/3, projection/1, journaled/2,
     waiting_entry/2, resolve_waiting/4, join_results/2, spawned_children/2]).
@@ -392,14 +392,24 @@ normalize(_) -> error.
 %% optional `filter`). Returns {Native, Json} or error.
 any_branch(B) when is_map(B) ->
     G = fun(K) -> maps:get(K, B, maps:get(atom_to_binary(K), B, undefined)) end,
-    Known = [name, signal, schema, message, event, filter],
+    Known = [name, signal, schema, message, event, filter, child],
     KnownKeys = lists:all(fun(K) -> lists:member(K, Known) orelse lists:member(K, [atom_to_binary(A) || A <- Known]) end,
         maps:keys(B)),
     Name = G(name),
-    case KnownKeys andalso valid_key(Name) andalso Name =/= <<"timeout">> of
+    %% Exactly one of signal, message, event and child.
+    Kinds = length([V || V <- [G(signal), G(message), G(event), G(child)], V =/= undefined]),
+    case KnownKeys andalso Kinds =:= 1 andalso valid_key(Name) andalso Name =/= <<"timeout">> of
         false -> error;
         true ->
             case {G(signal), G(message), G(event)} of
+                %% A child run this step started with spawn (under that key) finishing.
+                {undefined, undefined, undefined} ->
+                    Key = G(child),
+                    case valid_key(Key) andalso map_size(B) =:= 2 of
+                        true -> {#{name => Name, kind => child, accept => <<"child:", Key/binary>>, spawn_key => Key},
+                                 #{<<"name">> => Name, <<"child">> => Key}};
+                        false -> error
+                    end;
                 {S, undefined, undefined} when is_binary(S) ->
                     Schema = case G(schema) of undefined -> null; Sc -> Sc end,
                     %% Reserved delivery names: Loom's own (loom:...) and events'.
@@ -475,7 +485,35 @@ any_signal() -> <<"loom:any">>.
 
 %% A wait_any: the run's next message (when a branch takes messages) completes
 %% it at once; otherwise it waits, watching the events its event branches name.
-any_entry(Store, Envelope, Id, Base, #{any := Branches} = Pause, Now) ->
+any_entry(Store, Envelope, Id, Base, #{any := Branches0} = Pause, Now) ->
+    Spawned = maps:from_list([{K, C} || #journal_entry{data = D = #{key := K, kind := spawn, status := completed,
+        child_workflow_id := C}} <- entries(Store, Envelope), maps:get(detached, D, false) =:= false]),
+    Branches = [case B of
+        #{kind := child, spawn_key := K} -> B#{child_workflow_id => maps:get(K, Spawned, null)};
+        _ -> B
+    end || B <- Branches0],
+    case [B || B = #{kind := child, child_workflow_id := null} <- Branches] of
+        [] -> any_entry_known(Store, Envelope, Id, Base, Pause#{any => Branches}, Now);
+        _ -> err(join_unknown_child)
+    end.
+
+any_entry_known(Store, Envelope, Id, Base, #{any := Branches} = Pause, Now) ->
+    case any_child_finished(Store, Branches) of
+        {Name, Value} ->
+            completed_entry(Store, Id, Base#{any => Branches, wait_outcome => signalled},
+                #{<<"name">> => Name, <<"value">> => Value});
+        none -> any_entry_open(Store, Envelope, Id, Base, Pause, Now)
+    end.
+
+%% The first child branch (in branch order) whose run finished, with its result.
+any_child_finished(Store, Branches) ->
+    Done = [{Name, child_result(Store, P, ?MAX_VALUE_BYTES - 64)}
+        || #{kind := child, name := Name, child_workflow_id := C} <- Branches,
+           {ok, P} <- [loom_store:get(Store, projects, C)],
+           loom_workflow:terminal(P#project.status) orelse P#project.status =:= rejected],
+    case Done of [] -> none; [First | _] -> First end.
+
+any_entry_open(Store, Envelope, Id, Base, #{any := Branches} = Pause, Now) ->
     Message = [N || #{kind := message, name := N} <- Branches],
     Taken = case Message of
         [] -> empty;

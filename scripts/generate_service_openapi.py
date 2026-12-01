@@ -495,8 +495,10 @@ def generate():
                   # wait_any: the first of these named branches (with timeout_ms): each a signal
                   # (with an optional schema), message: true, or an event (with an optional filter).
                   "branches": array(obj({"name": ID, "signal": ID, "schema": JSON_VALUE, "message": {"const": True},
-                                         "event": string(200, 1), "filter": {"type": "array", "maxItems": 8}},
-                                        ["signal", "schema", "message", "event", "filter"]), 1, 8),
+                                         "event": string(200, 1), "filter": {"type": "array", "maxItems": 8},
+                                         # child: the spawn key of a child run this step started.
+                                         "child": ID},
+                                        ["signal", "schema", "message", "event", "filter", "child"]), 1, 8),
                   # call: reuse a result recorded by another run for the same input.
                   "cache": obj({"ttl_ms": integer(1000, 2592000000), "name": ID}, ["name"]),
                   # call: hold it while this circuit breaker is open (reply state retry or yield).

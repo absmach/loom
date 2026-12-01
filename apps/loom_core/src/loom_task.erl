@@ -115,6 +115,23 @@ handle_event({call, From}, {resolve_commit, Outcome, Output, Project, Statuses, 
         error:stale_revision -> {keep_state, D, [{reply, From, {error, stale_revision}}]};
         error:{transaction_aborted, {stale_revision, _}} -> {keep_state, D, [{reply, From, {error, stale_revision}}]}
     end;
+%% A child run named by a wait_any branch finished (loom_children poll): the
+%% step resumes with that branch, unless something else won meanwhile.
+handle_event({call, From}, any_child_ready, waiting_signal, D = #{task := T, options := O}) ->
+    Store = loom_services:store(O),
+    case loom_journal:waiting_entry(Store, T) of
+        #journal_entry{data = #{any := Branches}} ->
+            case loom_journal:any_child_finished(Store, Branches) of
+                {Name, Value} ->
+                    {ok, Entry} = loom_journal:resolve_waiting(Store, T,
+                        #{<<"name">> => Name, <<"value">> => Value}, #{wait_outcome => signalled}),
+                    transition({call, From}, ready, D#{writes => [{journal_entries, Entry}],
+                        task => T#task{execution_history = T#task.execution_history ++ [#{signal_received => true}]}});
+                none -> {keep_state, D, [{reply, From, ok}]}
+            end;
+        _ -> {keep_state, D, [{reply, From, ok}]}
+    end;
+handle_event({call, From}, any_child_ready, _, D) -> {keep_state, D, [{reply, From, ok}]};
 handle_event(internal, check_arrived, waiting_signal, D) ->
     %% Still waiting: no state change, so no enter event clears the commit mark.
     case wait_or_resume(internal, D) of
@@ -339,10 +356,16 @@ arrived(Store, T) ->
         #journal_entry{data = #{signal_name := Inbox}} -> loom_inbox:resolve_waiting(Store, T, null);
         %% A wait_any: a message queued, or an event held, while the attempt ended.
         #journal_entry{data = #{any := Branches, key := Key}} ->
+            Finished = loom_journal:any_child_finished(Store, Branches),
             Message = [B || B = #{kind := message} <- Branches],
-            Queued = case Message of
-                [] -> none;
-                _ -> loom_inbox:resolve_waiting(Store, T, null, Inbox)
+            Queued = case {Finished, Message} of
+                %% A child that finished while the attempt was ending.
+                {{Child, Value}, _} ->
+                    {ok, Done} = loom_journal:resolve_waiting(Store, T,
+                        #{<<"name">> => Child, <<"value">> => Value}, #{wait_outcome => signalled}),
+                    {ok, Done, []};
+                {none, []} -> none;
+                {none, _} -> loom_inbox:resolve_waiting(Store, T, null, Inbox)
             end,
             case Queued of
                 none ->

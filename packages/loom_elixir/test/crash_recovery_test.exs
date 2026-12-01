@@ -122,6 +122,25 @@ defmodule LoomCrashRecoveryTest do
     end
   end
 
+  # Spawns a child that sleeps, then waits for it or a "stop" signal.
+  defmodule Watcher do
+    @behaviour Loom.Operation
+    def execute(envelope, %{counts: counts} = options) do
+      {:ok, _} = Loom.Journal.spawn(options, "kid", "napper-child", %{})
+
+      {:ok, name, _} =
+        Loom.Journal.wait_any(
+          options,
+          "watch",
+          %{"done" => {:child, "kid"}, "stop" => {:signal, "stop"}},
+          600_000
+        )
+
+      :ets.update_counter(counts, "watched", 1, {"watched", 0})
+      Loom.Operation.result(envelope, :completed, %{"won" => name})
+    end
+  end
+
   # Sleeps in code for ten minutes, then completes.
   defmodule Napper do
     @behaviour Loom.Operation
@@ -207,6 +226,12 @@ defmodule LoomCrashRecoveryTest do
         {"chat", "1"} => %{module: Chat, options: %{}, effect: :read_only, journaled: true},
         {"stuck", "1"} => %{module: Stuck, options: options, effect: :read_only, journaled: true},
         {"look", "1"} => %{module: Work, options: options, effect: :read_only},
+        {"watcher", "1"} => %{
+          module: Watcher,
+          options: options,
+          effect: :read_only,
+          journaled: true
+        },
         {"either", "1"} => %{
           module: Either,
           options: options,
@@ -312,6 +337,24 @@ defmodule LoomCrashRecoveryTest do
       )
 
     at
+  end
+
+  test "a wait for a child run's finish takes it after a restart", c do
+    child = new("napper-child") |> Loom.Workflow.sleep("nap", 2_000)
+
+    d =
+      new("watch")
+      |> Loom.Workflow.operation("watch", "watcher", "1",
+        spawn: %{max_children: 1, definitions: [%{name: "napper-child", definition: child}]}
+      )
+
+    run = submit(c.i, d, "watch")
+    eventually(fn -> step_status(c.i, run, "watch") == :waiting_signal end)
+
+    i = restart(c.spec)
+    {:ok, done} = await(i, run, :completed)
+    assert hd(done.steps).output == %{"won" => "done"}
+    assert count(c, "watched") == 1
   end
 
   test "a wait for the first of a signal or an event takes either after a restart", c do
