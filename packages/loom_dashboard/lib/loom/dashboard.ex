@@ -20,6 +20,7 @@ defmodule Loom.Dashboard do
               | :rewind
               | :resolve_step
               | :reschedule_timer
+              | :score_run
               | :answer
               | :reconcile
               | :cancel_effect

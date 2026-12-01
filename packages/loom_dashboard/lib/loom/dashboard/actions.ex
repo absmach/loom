@@ -43,13 +43,13 @@ defmodule Loom.Dashboard.Actions do
 
     cond do
       run.status in [:running, :waiting_for_approval] ->
-        Enum.filter(legal ++ [:pause] ++ resolvable, &(&1 in offered)) ++ usage
+        Enum.filter(legal ++ [:pause] ++ resolvable ++ [:score_run], &(&1 in offered)) ++ usage
 
       run.status == :paused ->
-        Enum.filter([:unpause, :cancel] ++ resolvable, &(&1 in offered))
+        Enum.filter([:unpause, :cancel] ++ resolvable ++ [:score_run], &(&1 in offered))
 
       run.status in [:completed, :failed, :cancelled, :rejected] and is_map(selected) ->
-        Enum.filter([:rewind], &(&1 in offered)) ++ usage
+        Enum.filter([:rewind, :score_run], &(&1 in offered)) ++ usage
 
       run.status == :suspended ->
         Enum.filter([:reconcile, :cancel_effect], &(&1 in offered and recoverable?(evidence, &1))) ++
@@ -86,6 +86,7 @@ defmodule Loom.Dashboard.Actions do
               :rewind,
               :resolve_step,
               :reschedule_timer,
+              :score_run,
               :answer,
               :reconcile,
               :cancel_effect,
@@ -165,6 +166,10 @@ defmodule Loom.Dashboard.Actions do
              reason: ""
            }}
 
+        :score_run ->
+          {:ok,
+           %{schema_version: 1, workflow_id: run.workflow_id, score_id: id, name: "", value: 0}}
+
         :reschedule_timer ->
           {:ok,
            %{
@@ -229,6 +234,7 @@ defmodule Loom.Dashboard.Actions do
                :rewind,
                :resolve_step,
                :reschedule_timer,
+               :score_run,
                :answer,
                :reconcile,
                :cancel_effect,
@@ -302,6 +308,23 @@ defmodule Loom.Dashboard.Actions do
 
   defp reason(%{action: :reschedule_timer}, _), do: {:error, %{code: :reason_required}}
 
+  # A score: its name, a number and an optional comment.
+  defp reason(%{action: :score_run, command: command}, %{} = form) do
+    name = String.trim(Map.get(form, "name", ""))
+    comment = String.trim(Map.get(form, "comment", ""))
+
+    with true <- (String.valid?(name) and byte_size(name) in 1..256) or :name,
+         {:ok, value} <- number(Map.get(form, "value", "")),
+         true <- (String.valid?(comment) and byte_size(comment) <= 1024) or :comment do
+      command = %{command | name: name, value: value}
+      {:ok, if(comment == "", do: command, else: Map.put(command, :comment, comment))}
+    else
+      _ -> {:error, %{code: :invalid_score}}
+    end
+  end
+
+  defp reason(%{action: :score_run}, _), do: {:error, %{code: :invalid_score}}
+
   # An answer is JSON; Loom checks it against the question's answer schema.
   defp reason(%{action: :answer, command: command}, raw) when is_binary(raw) do
     case String.trim(raw) do
@@ -350,6 +373,23 @@ defmodule Loom.Dashboard.Actions do
 
   defp missing_reason(:cancel), do: :invalid_reason
   defp missing_reason(_), do: :reason_required
+
+  defp number(raw) when is_binary(raw) do
+    text = String.trim(raw)
+
+    case Integer.parse(text) do
+      {n, ""} ->
+        {:ok, n}
+
+      _ ->
+        case Float.parse(text) do
+          {f, ""} -> {:ok, f}
+          _ -> :error
+        end
+    end
+  end
+
+  defp number(_), do: :error
 
   defp seconds(raw) when is_binary(raw) do
     case String.trim(raw) do
@@ -432,6 +472,9 @@ defmodule Loom.Dashboard.Actions do
 
   def dispatch(access, :resolve_step, command),
     do: Loom.resolve_step(access.instance, access.context, command)
+
+  def dispatch(access, :score_run, command),
+    do: Loom.score_run(access.instance, access.context, command)
 
   def dispatch(access, :reschedule_timer, command),
     do: Loom.reschedule_timer(access.instance, access.context, command)
@@ -539,6 +582,11 @@ defmodule Loom.Dashboard.Actions do
       "Choose completed or skipped; a completed step's output must be valid JSON (or empty for null)."
 
   def error(:run_not_paused), do: "This run is no longer paused."
+
+  def error(:invalid_score),
+    do: "Give the score a name and a number (such as 0.8); a comment is optional (up to 1 KiB)."
+
+  def error(:score_limit_reached), do: "This run already has 64 scores."
 
   def error(:invalid_delay), do: "Enter whole seconds from now, 0 to fire the timer now."
 

@@ -12,6 +12,11 @@ defmodule Loom.Dashboard.RunControlsTest do
     def authorize_action(_, _, _), do: :ok
   end
 
+  defmodule Scorer do
+    def actions(_, _), do: [:cancel, :rewind, :score_run]
+    def authorize_action(_, _, _), do: :ok
+  end
+
   defmodule CancelOnly do
     def actions(_, _), do: [:cancel]
     def authorize_action(_, _, _), do: :ok
@@ -29,6 +34,71 @@ defmodule Loom.Dashboard.RunControlsTest do
     # Only what the host offers.
     assert Actions.available(CancelOnly, %{}, %{status: :running}, step) == [:cancel]
     assert Actions.available(CancelOnly, %{}, %{status: :paused}, step) == [:cancel]
+  end
+
+  test "a run is scored while it runs or after it finished, and lists its scores" do
+    Code.ensure_loaded!(Scorer)
+    step = %{id: "draft", status: :completed}
+    assert :score_run in Actions.available(Scorer, %{}, %{status: :running}, step)
+    assert Actions.available(Scorer, %{}, %{status: :completed}, step) == [:rewind, :score_run]
+
+    access = %{instance: :i, context: %{}}
+    {:ok, pending} = Actions.begin(:score_run, %{workflow_id: "w1", name: "f"}, step, access)
+    assert "dashboard-" <> _ = pending.command.score_id
+
+    assert {:ok, %{name: "quality", value: 0.8, comment: "good"}} =
+             Actions.prepare(Scorer, access, pending, %{
+               "name" => " quality ",
+               "value" => "0.8",
+               "comment" => "good"
+             })
+
+    assert {:ok, %{value: 3} = command} =
+             Actions.prepare(Scorer, access, pending, %{
+               "name" => "stars",
+               "value" => "3",
+               "comment" => ""
+             })
+
+    refute Map.has_key?(command, :comment)
+
+    assert {:error, %{code: :invalid_score}} =
+             Actions.prepare(Scorer, access, pending, %{"name" => "q", "value" => "high"})
+
+    assert {:error, %{code: :invalid_score}} =
+             Actions.prepare(Scorer, access, pending, %{"name" => "", "value" => "1"})
+
+    html =
+      render_component(&Components.operator_actions/1,
+        run: %{workflow_id: "w1", revision: 1},
+        selected: step,
+        actions: [],
+        pending: pending
+      )
+
+    assert html =~ "Score run" and html =~ ~s(name="action[value]")
+
+    origin =
+      render_component(&Components.run_origin/1,
+        run: %{
+          workflow_id: "w1",
+          scores: [
+            %{
+              score_id: "e1",
+              name: "quality",
+              value: 0.4,
+              comment: "missed it",
+              source: %{actor_id: "ana"}
+            },
+            %{score_id: "s1", name: "quality", value: 0.9, source: %{step_id: "agent"}}
+          ]
+        },
+        base: "/loom",
+        params: %{}
+      )
+
+    assert origin =~ "Scores" and origin =~ "missed it" and origin =~ "by ana" and
+             origin =~ "step agent"
   end
 
   test "a sleeping or waiting step's timer can be moved, to now by default" do

@@ -587,6 +587,7 @@ defmodule Loom.Dashboard.Live do
           :rewind,
           :resolve_step,
           :reschedule_timer,
+          :score_run,
           :answer,
           :reconcile,
           :cancel_effect,
@@ -661,6 +662,7 @@ defmodule Loom.Dashboard.Live do
                %{"action" => %{"input" => input}} when pending.action == :rewind -> input
                %{"action" => %{} = form} when pending.action == :resolve_step -> form
                %{"action" => %{} = form} when pending.action == :reschedule_timer -> form
+               %{"action" => %{} = form} when pending.action == :score_run -> form
                %{"action" => %{"answer" => answer}} when pending.action == :answer -> answer
                %{"action" => %{"reason" => reason}} -> reason
                _ -> nil
@@ -684,6 +686,9 @@ defmodule Loom.Dashboard.Live do
 
               :resolve_step ->
                 "Step resolved. Its dependents proceed; the run records who resolved it and why."
+
+              :score_run ->
+                "Score recorded. It counts in this workflow's averages and in a build ramp that judges it."
 
               :reschedule_timer ->
                 "Timer moved. The step wakes or times out at the new time; the run records who moved it and why."

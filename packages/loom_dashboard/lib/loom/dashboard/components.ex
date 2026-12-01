@@ -2775,12 +2775,13 @@ defmodule Loom.Dashboard.Components do
         pause: present(assigns.run[:pause]),
         started_by: present(assigns.run[:started_by]),
         rewound_from: present(assigns.run[:rewound_from]),
-        questions: assigns.run[:questions] || []
+        questions: assigns.run[:questions] || [],
+        scores: assigns.run[:scores] || []
       )
 
     ~H"""
     <div
-      :if={@pause || @started_by || @rewound_from || @questions != []}
+      :if={@pause || @started_by || @rewound_from || @questions != [] || @scores != []}
       class="loom-run-origin"
       id="run-origin"
     >
@@ -2792,6 +2793,15 @@ defmodule Loom.Dashboard.Components do
               {q.step_id}
             </.link>
             asks {question_text(q.question)}, since {timestamp(q.asked_at_unix_ms)}
+          </li>
+        </ul>
+      </div>
+      <div :if={@scores != []} id="run-scores">
+        <strong>Scores</strong>
+        <ul>
+          <li :for={s <- @scores} id={"score-#{s.score_id}"}>
+            {s.name} <strong>{s.value}</strong>
+            by {score_source(s.source)}<span :if={is_binary(Map.get(s, :comment))}>: {s.comment}</span>
           </li>
         </ul>
       </div>
@@ -2812,6 +2822,10 @@ defmodule Loom.Dashboard.Components do
     </div>
     """
   end
+
+  defp score_source(%{actor_id: actor}), do: actor
+  defp score_source(%{step_id: step}), do: "step #{step}"
+  defp score_source(_), do: "unknown"
 
   defp present(value) when is_map(value), do: value
   defp present(_), do: nil
@@ -2952,6 +2966,35 @@ defmodule Loom.Dashboard.Components do
               readonly={not is_nil(@pending.prepared)}
             >{if @pending.prepared, do: @pending.prepared.reason, else: ""}</textarea>
           </fieldset>
+          <fieldset :if={@pending.action == :score_run} class="loom-score-run">
+            <label for="score-name">Score name</label>
+            <input
+              id="score-name"
+              name="action[name]"
+              required
+              maxlength="256"
+              placeholder="quality"
+              value={if @pending.prepared, do: @pending.prepared.name, else: ""}
+              readonly={not is_nil(@pending.prepared)}
+            />
+            <label for="score-value">Value (a number, such as 0.8)</label>
+            <input
+              id="score-value"
+              name="action[value]"
+              required
+              inputmode="decimal"
+              value={if @pending.prepared, do: to_string(@pending.prepared.value), else: ""}
+              readonly={not is_nil(@pending.prepared)}
+            />
+            <label for="score-comment">Comment (optional)</label>
+            <textarea
+              id="score-comment"
+              name="action[comment]"
+              maxlength="1024"
+              rows="2"
+              readonly={not is_nil(@pending.prepared)}
+            >{if @pending.prepared, do: Map.get(@pending.prepared, :comment, ""), else: ""}</textarea>
+          </fieldset>
           <fieldset :if={@pending.action == :reschedule_timer} class="loom-reschedule-timer">
             <label for="reschedule-delay">Fire in seconds (0: now)</label>
             <input
@@ -3086,6 +3129,10 @@ defmodule Loom.Dashboard.Components do
     do:
       "Complete this waiting step with an output you give, or skip it, so the steps after it proceed. Use it when what the step waits for will not come; the run records who did it and why."
 
+  defp action_explanation(:score_run),
+    do:
+      "Say how good this run's result was. Scores are averaged per workflow and worker build, and a build ramp can roll back when its runs score low."
+
   defp action_explanation(:reschedule_timer),
     do:
       "Move this step's timer: a sleep wakes, a wait times out, at the time you set (now by default) instead of its own. Capped at the run's deadline; the run records who moved it and why."
@@ -3116,12 +3163,14 @@ defmodule Loom.Dashboard.Components do
   defp action_label(:unpause), do: "Unpause run"
   defp action_label(:rewind), do: "Rewind from this step"
   defp action_label(:resolve_step), do: "Complete or skip step"
+  defp action_label(:score_run), do: "Score run"
   defp action_label(:reschedule_timer), do: "Move timer"
   defp action_label(:answer), do: "Answer question"
   defp action_word(:pause), do: "pause"
   defp action_word(:unpause), do: "unpause"
   defp action_word(:rewind), do: "rewind"
   defp action_word(:resolve_step), do: "resolution"
+  defp action_word(:score_run), do: "score"
   defp action_word(:reschedule_timer), do: "timer change"
   defp action_word(:answer), do: "answer"
 

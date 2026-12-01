@@ -408,7 +408,8 @@ const { scores } = await client.scoreSummary({ workflow: "support", name: "quali
 
 `score`/`score_run`/`score_summary` in Python, `Score`/`ScoreRun`/`ScoreSummary` in
 Go, `Loom.Journal.score/5`, `Loom.score_run/3` and `Loom.score_summary/3` in
-Elixir; `POST /v1/runs/:id/scores` and `GET /v1/scores` over HTTP.
+Elixir; `POST /v1/runs/:id/scores` and `GET /v1/scores` over HTTP; **Score run** on
+the dashboard, whose run page lists a run's scores.
 
 - **A score** has a `name` (`quality`, `thumbs`, `tool_errors`), a number `value`
   (any scale; keep one per name), an optional `comment` (1 KiB) and its `source`:

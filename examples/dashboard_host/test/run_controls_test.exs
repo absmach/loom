@@ -163,6 +163,38 @@ defmodule DashboardHost.RunControlsTest do
     assert %{"woke_at_unix_ms" => _} = hd(done.steps).output
   end
 
+  test "a finished run is scored from its page and lists the score" do
+    d =
+      Loom.Workflow.new("Controls score #{System.unique_integer([:positive])}",
+        definition_version: "1",
+        policy_version: "1",
+        limits: %{
+          max_steps: 4,
+          max_attempts: 2,
+          max_duration_ms: 600_000,
+          max_output_bytes: 4096,
+          max_cost_microunits: 0
+        }
+      )
+      |> Loom.Workflow.sleep("nap", 1)
+
+    {:ok, %{workflow_id: id}} =
+      Loom.submit(
+        DashboardHost.Loom,
+        DashboardHost.Demo.context(),
+        Loom.Workflow.submission(d, "score-#{System.unique_integer([:positive])}", "score", %{})
+      )
+
+    {:ok, _} =
+      Loom.Testing.await_status(DashboardHost.Loom, DashboardHost.Demo.context(), id, :completed)
+
+    {:ok, view, _} = live(build_conn(), "/loom/runs/#{id}?step=nap")
+    html = act(view, :score_run, %{name: "quality", value: "0.25", comment: "missed the point"})
+    assert html =~ "Score recorded"
+    assert [%{name: "quality", value: 0.25, comment: "missed the point"}] = get(id).scores
+    assert render(view) =~ "missed the point"
+  end
+
   test "a question an agent asked is answered from the run page" do
     d =
       Loom.Workflow.new("Controls ask #{System.unique_integer([:positive])}",
