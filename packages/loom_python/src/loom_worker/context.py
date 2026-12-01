@@ -429,6 +429,15 @@ class Context:
                              "acquired_key": acquired_key, "units": used_units})
         return reply.get("result")
 
+    def score(self, key: str, name: str, value: float, comment: Optional[str] = None) -> Dict[str, Any]:
+        """Score this run's result, recorded under ``key`` so later attempts do not
+        score it again: ``name`` (such as ``"quality"``), a number ``value`` and an
+        optional ``comment``. Returns ``{"recorded": True}``."""
+        fields: Dict[str, Any] = {"key": key, "kind": "score", "name": name, "value": value}
+        if comment is not None:
+            fields["comment"] = comment
+        return self._begin(fields).get("result")
+
     def get_memory(self, key: str, store: str, memory_key: str) -> Dict[str, Any]:
         """Read ``memory_key`` of the durable memory ``store`` in the run's scope.
 

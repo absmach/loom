@@ -409,6 +409,20 @@ class Client:
             body["output"] = self._encode(output)
         return self.post(f"/v1/runs/{self._id(run_id)}/resolve-step", body)
 
+    def score_run(self, run_id: str, score_id: str, name: str, value: float, comment: Optional[str] = None) -> Any:
+        """Score a run's result, in any status; ``score_id`` deduplicates."""
+        body: Dict[str, Any] = {"score_id": score_id, "name": name, "value": value}
+        if comment is not None:
+            body["comment"] = comment
+        return self.post(f"/v1/runs/{self._id(run_id)}/scores", body)
+
+    def score_summary(self, workflow: Optional[str] = None, worker_build: Optional[str] = None,
+                      name: Optional[str] = None) -> Any:
+        """Average scores per workflow, worker build and score name: ``{"scores": [...]}``."""
+        query = urllib.parse.urlencode({k: v for k, v in {"workflow": workflow, "worker_build": worker_build,
+                                                          "name": name}.items() if v is not None})
+        return self.get("/v1/scores" + (f"?{query}" if query else ""))
+
     def set_breakpoints(self, run_id: str, breakpoints: list, command_id: str) -> Any:
         """Replace the run's breakpoints, where it pauses by itself:
         ``[{"step_id": "publish"}, {"step_id": "agent", "key_prefix": "tool/refund/"}]``

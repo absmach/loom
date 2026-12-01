@@ -393,6 +393,38 @@ creation-range scan (`scan_limit`, default 10,000). Values encrypted by a
 [payload codec](payload-encryption.md) cannot match; put what should be searchable
 in metadata in plain form.
 
+## Run scores
+
+An agent's run can complete and still be wrong. Scores say how good a result was,
+so you can compare workflows and worker builds and roll back a build whose
+answers got worse. A step scores its own run, and evaluators or people score any
+run from outside, also once it finished:
+
+```js
+await ctx.score("self-check", "quality", grade, { comment: "cited 3 sources" });
+await client.scoreRun(runId, { score_id: "eval-17", name: "quality", value: 0.4, comment: "missed the refund" });
+const { scores } = await client.scoreSummary({ workflow: "support", name: "quality" });
+```
+
+`score`/`score_run`/`score_summary` in Python, `Score`/`ScoreRun`/`ScoreSummary` in
+Go, `Loom.Journal.score/5`, `Loom.score_run/3` and `Loom.score_summary/3` in
+Elixir; `POST /v1/runs/:id/scores` and `GET /v1/scores` over HTTP.
+
+- **A score** has a `name` (`quality`, `thumbs`, `tool_errors`), a number `value`
+  (any scale; keep one per name), an optional `comment` (1 KiB) and its `source`:
+  the step that scored, or the actor. A step's score is recorded once, like a
+  journaled call; from outside, `score_id` deduplicates (the same content returns
+  the same score, other content `idempotency_conflict`). A run keeps at most 64
+  (`score_limit_reached`) and lists them as `scores`.
+- **Summaries:** every score also updates, in the same commit, its scope's
+  aggregate for the run's workflow, [worker build](worker-versioning.md) and score
+  name: `count`, `average`, `min`, `max`, `last_at_unix_ms`. Narrow
+  `score_summary` by `workflow`, `worker_build` or `name` to compare builds.
+- **Rollout:** a [build ramp](worker-versioning.md#rolling-out-a-build-gradually)
+  can roll back on scores: `rollback.score` `{name, min_scores, below}` ends the
+  ramp once its runs have that many scores of that name averaging below `below`.
+- **Authority:** policy actions `score_run` and `observe_scores`.
+
 ## Output validation
 
 Model output is often almost right. Loom checks it against a schema, in the same

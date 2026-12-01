@@ -6684,6 +6684,318 @@
         }
       }
     },
+    "/v1/runs/{run}/scores": {
+      "post": {
+        "operationId": "score_run",
+        "summary": "Score run",
+        "parameters": [
+          {
+            "name": "run",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "x-max-utf8-bytes": 256
+            }
+          }
+        ],
+        "x-reject-unknown-query-fields": true,
+        "x-service-role": "authenticated application/operator principal (worker-only credentials excluded)",
+        "x-native-authorization": "Required in addition to service roles, including replay",
+        "responses": {
+          "200": {
+            "description": "Success or recorded command receipt; acceptance is not completion.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Projection"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "score_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "x-max-utf8-bytes": 256
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "x-max-utf8-bytes": 256
+                  },
+                  "value": {
+                    "type": "number",
+                    "minimum": -1000000000000000.0,
+                    "maximum": 1000000000000000.0
+                  },
+                  "comment": {
+                    "type": "string",
+                    "minLength": 0,
+                    "maxLength": 1024,
+                    "x-max-utf8-bytes": 1024
+                  }
+                },
+                "required": [
+                  "score_id",
+                  "name",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "x-max-bytes": 131072
+        }
+      }
+    },
+    "/v1/scores": {
+      "get": {
+        "operationId": "score_summary",
+        "summary": "Score summary",
+        "parameters": [
+          {
+            "name": "workflow",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "x-max-utf8-bytes": 256
+            }
+          },
+          {
+            "name": "worker_build",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "x-max-utf8-bytes": 256
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "x-max-utf8-bytes": 256
+            }
+          }
+        ],
+        "x-reject-unknown-query-fields": true,
+        "x-service-role": "authenticated application/operator principal (worker-only credentials excluded)",
+        "x-native-authorization": "Required in addition to service roles, including replay",
+        "responses": {
+          "200": {
+            "description": "Success or recorded command receipt; acceptance is not completion.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Projection"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/runs/{run}/breakpoints": {
       "post": {
         "operationId": "set_breakpoints",
@@ -12095,12 +12407,34 @@
                                 "type": "integer",
                                 "minimum": 1,
                                 "maximum": 100
+                              },
+                              "score": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 256,
+                                    "x-max-utf8-bytes": 256
+                                  },
+                                  "min_scores": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 10000
+                                  },
+                                  "below": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "min_scores",
+                                  "below"
+                                ],
+                                "additionalProperties": false
                               }
                             },
-                            "required": [
-                              "min_runs",
-                              "max_failure_percent"
-                            ],
+                            "required": [],
                             "additionalProperties": false
                           }
                         },
@@ -26540,7 +26874,8 @@
                       "memory_list",
                       "memory_put",
                       "memory_delete",
-                      "wait_any"
+                      "wait_any",
+                      "score"
                     ]
                   },
                   "effect": {
@@ -26687,6 +27022,18 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 100
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "x-max-utf8-bytes": 256
+                  },
+                  "comment": {
+                    "type": "string",
+                    "minLength": 0,
+                    "maxLength": 1024,
+                    "x-max-utf8-bytes": 1024
                   },
                   "branches": {
                     "type": "array",

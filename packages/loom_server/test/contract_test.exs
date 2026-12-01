@@ -142,6 +142,7 @@ defmodule Loom.Server.ContractTest do
         # send_message is keyed by its message_id, which returns the same sequence;
         # update_metadata only sets and deletes keys, so a repeated request is harmless;
         # put_memory/delete_memory repeat harmlessly or answer stale_revision (expected_revision);
+        # score_run is keyed by its score_id, which returns the same score;
         # submit_many carries a command_id in every item;
         # bulk_preview is a read whose selection is too large for a query string;
         # replay_check is a read whose journal request is too large for a query string;
@@ -163,6 +164,7 @@ defmodule Loom.Server.ContractTest do
                    "update_metadata",
                    "clear_step_cache",
                    "put_memory",
+                   "score_run",
                    "delete_memory",
                    "create_read_token",
                    "complete_waitpoint",

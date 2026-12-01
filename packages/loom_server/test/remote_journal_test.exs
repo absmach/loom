@@ -793,6 +793,33 @@ defmodule Loom.Server.RemoteJournalTest do
     assert {:error, %{status: 422}} = W.journal_begin(c.worker, bad)
   end
 
+  test "a remote worker scores its run once", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+
+    score =
+      Map.merge(first, %{
+        "key" => "check",
+        "kind" => "score",
+        "name" => "quality",
+        "value" => 0.75,
+        "comment" => "ok"
+      })
+
+    assert {:ok, %{"state" => "completed", "result" => %{"recorded" => true}}} =
+             W.journal_begin(c.worker, score)
+
+    assert {:ok, %{"state" => "completed"}} = W.journal_begin(c.worker, score)
+
+    assert {:error, %{status: 422, response: %{"error" => %{"code" => "journal_divergence"}}}} =
+             W.journal_begin(c.worker, %{score | "value" => 0.1})
+
+    {:ok, run} = Loom.Client.get(c.app, c.id)
+
+    assert [%{"name" => "quality", "value" => 0.75, "source" => %{"step_id" => "draft"}}] =
+             run["scores"]
+  end
+
   test "a breakpoint set over HTTP pauses a remote worker before a matching call", c do
     bps = %{
       "command_id" => "bp",

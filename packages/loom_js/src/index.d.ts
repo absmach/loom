@@ -124,6 +124,10 @@ export class Client {
   /** Answer a question a journaled step asked with ctx.ask. */
   answer(runId: string, body: { command_id: string; step_id: string; key?: string; answer: Json; expected_revision?: number }): Promise<any>;
   /** Complete or skip a step that waits with no attempt running. */
+  /** Score a run's result, in any status; score_id deduplicates. */
+  scoreRun(runId: string, body: { score_id: string; name: string; value: number; comment?: string }): Promise<{ score_id: string; name: string; value: number; comment?: string; source: Json; recorded_at_unix_ms: number }>;
+  /** Average scores per workflow, worker build and score name. */
+  scoreSummary(query?: { workflow?: string; worker_build?: string; name?: string }): Promise<{ scores: { workflow: string; worker_build: string | null; name: string; count: number; average: number; min: number; max: number; last_at_unix_ms: number }[] }>;
   /** Replace a run's breakpoints: before operation step step_id, or a journaled call whose key starts with key_prefix. */
   setBreakpoints(runId: string, body: { command_id: string; breakpoints: { step_id: string; key_prefix?: string }[]; expected_revision?: number }): Promise<{ accepted: boolean }>;
   /** Move a sleeping or waiting step's timer: exactly one of wake_at_unix_ms and delay_ms (0: now). */
@@ -307,6 +311,8 @@ export class Context {
   ): Promise<{ units: number; remaining: number }>;
   /** Refund or charge the difference between acquired and actually used units, once. */
   settleRateLimit(acquiredKey: string, usedUnits: number, options?: { key?: string }): Promise<{ delta: number }>;
+  /** Score this run's result once (name, number value, optional comment). */
+  score(key: string, name: string, value: number, options?: { comment?: string }): Promise<{ recorded: true }>;
   /** Read one key of a durable memory store in the run's scope, recorded so replays see the same value (revision 0: absent). */
   getMemory<T = Json>(key: string, store: string, memoryKey: string): Promise<{ value: T | null; revision: number }>;
   /** Write one key of a durable memory store once; a failed expectedRevision (0: must not exist) resolves written: false. */

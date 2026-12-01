@@ -456,6 +456,18 @@ export class Context {
   }
 
   /**
+   * Score this run's result, recorded under `key` so later attempts do not score
+   * it again: `name` (such as "quality"), a number `value`, optional `comment`.
+   * It counts in the run's `scores`, its workflow's averages and a ramp judging
+   * this score. Resolves { recorded: true }.
+   */
+  async score(key, name, value, { comment } = {}) {
+    const fields = { key, kind: "score", name, value };
+    if (comment !== undefined && comment !== null) fields.comment = comment;
+    return (await this.#begin(fields)).result;
+  }
+
+  /**
    * Read `memoryKey` of the durable memory `store` (keyed JSON state in the run's
    * scope that outlives runs), recorded under `key`: later attempts get the same
    * answer. Resolves { value, revision } (revision 0: absent, value null).

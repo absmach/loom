@@ -717,6 +717,17 @@ func (c *Context) SettleRateLimit(acquiredKey string, usedUnits int) (int64, err
 	return out.Delta, err
 }
 
+// Score scores this run's result once, recorded under key: name (such as
+// "quality"), a number value and an optional comment.
+func (c *Context) Score(key, name string, value float64, comment string) error {
+	fields := map[string]any{"key": key, "kind": "score", "name": name, "value": value}
+	if comment != "" {
+		fields["comment"] = comment
+	}
+	_, err := c.begin(fields)
+	return err
+}
+
 // Memory is one key of a durable memory store as journaled code sees it.
 // Revision 0 means the key is absent (Value is then null).
 type Memory struct {

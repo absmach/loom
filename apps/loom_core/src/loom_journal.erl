@@ -101,6 +101,28 @@ begin_record(Options, Envelope, #{key := Key, kind := rate_limit_settle, acquire
                 end
             end)
     end;
+%% Score this run (loom_score): `name`, a number `value` and an optional
+%% `comment`, recorded once under `key` and counted in the run's aggregates.
+begin_record(Options, Envelope, #{key := Key, kind := score} = Request) ->
+    Name = maps:get(name, Request, undefined), Value = maps:get(value, Request, undefined),
+    Comment = maps:get(comment, Request, null),
+    case valid_key(Key) andalso valid_key(Name) andalso is_number(Value) andalso abs(Value) =< 1.0e15
+            andalso (Comment =:= null orelse is_binary(Comment) andalso byte_size(Comment) =< 1024) of
+        false -> err(invalid_request);
+        true ->
+            {ok, Digest} = digest(#{<<"name">> => Name, <<"value">> => Value, <<"comment">> => Comment}),
+            Store = loom_services:store(Options),
+            Reply = loom_store:transaction(Store, fun() ->
+                case current(Store, Options, Envelope) of
+                    {ok, E} -> score_current(Options, Store, Envelope, E, Key, Digest, Name, Value, Comment);
+                    Error -> Error
+                end
+            end),
+            case Reply of
+                {ok, R, Notes} -> loom_notify:nudge(Options, Notes), {ok, R};
+                Other -> Other
+            end
+    end;
 %% Keyed durable state (loom_memory): read, write or delete one key of a store
 %% in the run's scope, applied in the commit that records the entry. A later
 %% attempt gets the recorded value or result back; a failed `expected_revision`
@@ -183,6 +205,8 @@ replay_spec(#{kind := respond}) -> respond;
 replay_spec(#{kind := rate_limit, limiter := Name} = R) ->
     spec(rate_limit, read_only, #{<<"limiter">> => Name, <<"key">> => maps:get(limit_key, R, null),
         <<"units">> => maps:get(units, R, 1)});
+replay_spec(#{kind := score, name := Name, value := Value} = R) ->
+    spec(score, read_only, #{<<"name">> => Name, <<"value">> => Value, <<"comment">> => maps:get(comment, R, null)});
 replay_spec(#{kind := rate_limit_settle, acquired_key := Of, units := Used}) ->
     spec(rate_limit_settle, read_only, #{<<"acquired_key">> => Of, <<"units">> => Used});
 replay_spec(#{kind := Kind} = R) when Kind =:= memory_get; Kind =:= memory_list; Kind =:= memory_put; Kind =:= memory_delete ->
@@ -805,6 +829,38 @@ memory_input(Kind, R) ->
             {ok, #{<<"store">> => Name, <<"key">> => MemoryKey, <<"value">> => maps:get(value, R, null),
                 <<"expected_revision">> => Expected, <<"ttl_ms">> => Ttl}};
         true -> {ok, #{<<"store">> => Name, <<"key">> => MemoryKey, <<"expected_revision">> => Expected}}
+    end.
+
+score_current(Options, Store, Envelope, E, Key, Digest, Name, Value, Comment) ->
+    Id = id(Envelope, Key), Attempt = E#execution.id,
+    case loom_store:get(Store, journal_entries, Id) of
+        {ok, #journal_entry{data = #{kind := score, input_digest := Digest} = D}} ->
+            case resolve(Store, Id, D, Attempt, E#execution.attempt, #{}) of
+                {ok, R} -> {ok, R, []};
+                Error -> Error
+            end;
+        {ok, _} -> err(journal_divergence);
+        {error, not_found} ->
+            case length(entries(Store, Envelope)) < ?MAX_ENTRIES of
+                false -> err(journal_limit_reached);
+                true ->
+                    {ok, P} = loom_store:get(Store, projects, maps:get(workflow_id, Envelope)),
+                    Step = maps:get(id, loom_workflow:step(P, maps:get(task_id, Envelope))),
+                    ScoreId = <<"journal-", (binary:encode_hex(crypto:hash(sha256,
+                        term_to_binary({maps:get(task_id, Envelope), Key})), lowercase))/binary>>,
+                    Score = #{score_id => ScoreId, name => Name, value => Value, comment => Comment,
+                        source => #{workflow_id => P#project.id, step_id => Step}},
+                    Now = loom_clock:now_ms(),
+                    case loom_score:record(Store, Options, P, Score, Now) of
+                        {ok, _, Notes} ->
+                            Base = #{version => 1, key => Key, kind => score, effect => read_only, input_digest => Digest,
+                                attempt_id => Attempt, generation => E#execution.attempt, began_at_unix_ms => Now,
+                                finished_at_unix_ms => null, result => null, receipt_ref => null, reused_count => 0},
+                            {ok, R} = completed_entry(Store, Id, Base, #{<<"recorded">> => true}),
+                            {ok, R, Notes};
+                        Error -> Error
+                    end
+            end
     end.
 
 memory_effect(memory_get) -> read_only;

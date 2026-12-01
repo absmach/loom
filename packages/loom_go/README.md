@@ -68,6 +68,7 @@ func research(c *loom.Context) (any, error) {
 | `c.Respond(key, value)` | Answers the [request](../../docs/execution-primitives.md#synchronous-requests) that resumed the wait recorded under `key`. |
 | `c.WaitAny(key, timeout, loom.Branch{Name: "reply", Message: true}, loom.Branch{Name: "ok", Signal: "approved"}, ...)` | The first of up to 8 signals, messages or events, or `Name: "timeout"` ([first of several](../../docs/execution-primitives.md#waiting-for-the-first-of-several-things)). |
 | `c.WaitForEvent(key, type, timeout, loom.Equals(path, v)...)` | The next matching published event, or nil on timeout. |
+| `c.Score(key, name, value, comment)` | [Scores this run's result](../../docs/execution-primitives.md#run-scores) once; `client.ScoreRun` and `client.ScoreSummary` from outside |
 | `c.Receive(key, timeout)` | The next message sent to the run's inbox, or nil; a zero timeout never waits. |
 | `NewWorkflow(name, version)` | Build the workflow-v1 definition in code and `Save(dir)` it for the host or dev server ([definitions in code](../../docs/authoring.md#definitions-in-code)). |
 | `Replay(ctx, client, runID, stepID, handler, codec)` | Replay a recorded step against the handler's current code, with no effects ([checking a change](../../docs/worker-versioning.md#checking-a-change-against-recorded-runs)). |

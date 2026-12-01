@@ -298,6 +298,18 @@ test("resolveStep posts the outcome, output and reason", async () => {
   assert.deepEqual(calls[0].body, { command_id: "c", step_id: "hold", outcome: "completed", output: { ok: 1 }, reason: "lost" });
 });
 
+test("a step scores its run once; clients score and summarize", async () => {
+  const fake = new FakeClient([{ state: "completed", result: { recorded: true } }]);
+  assert.deepEqual(await new Context(fake, IDENTITY, {}).score("check", "quality", 0.8, { comment: "ok" }), { recorded: true });
+  assert.deepEqual(fake.calls[0][1], { ...IDENTITY, key: "check", kind: "score", name: "quality", value: 0.8, comment: "ok" });
+  const { impl, calls } = fakeFetch([{ body: { score_id: "e1" } }, { body: { scores: [] } }]);
+  const client = new Client({ url: "http://loom", token: "t", fetch: impl });
+  await client.scoreRun("r/1", { score_id: "e1", name: "quality", value: 0.2 });
+  await client.scoreSummary({ name: "quality" });
+  assert.equal(calls[0].url, "http://loom/v1/runs/r%2F1/scores");
+  assert.equal(calls[1].url, "http://loom/v1/scores?name=quality");
+});
+
 test("setBreakpoints posts the breakpoints", async () => {
   const { impl, calls } = fakeFetch([{ body: { accepted: true } }]);
   const client = new Client({ url: "http://loom", token: "t", fetch: impl });

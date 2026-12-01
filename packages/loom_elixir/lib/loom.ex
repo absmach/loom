@@ -669,6 +669,46 @@ defmodule Loom do
       end)
 
   @doc """
+  Scores a run of the caller's scope from outside it, in any status, for
+  evaluators and people (`:score_run`): how good its result was.
+
+      Loom.score_run(i, ctx, %{workflow_id: run, score_id: "eval-1", name: "helpfulness",
+        value: 0.8, comment: "answered, but long"})
+
+  `value` is a number; `score_id` deduplicates (the same content returns the same
+  score, other content `idempotency_conflict`). A run keeps at most 64 scores
+  (`score_limit_reached`), listed as its `scores`. Each also counts in
+  `score_summary/3` and, for a run of a worker build ramp whose rollback rule
+  judges this score's name, in that ramp. Journaled code scores its own run with
+  `Loom.Journal.score/5`.
+  """
+  @spec score_run(instance(), context(), map()) :: result()
+  def score_run(instance, context, command),
+    do:
+      call(fn ->
+        :loom_score.score_run(instance, context, Map.put_new(command, :schema_version, 1))
+      end)
+
+  @doc """
+  Average scores of the caller's scope (`:observe_scores`), one row per workflow,
+  worker build and score name: `count`, `average`, `min`, `max`, `last_at_unix_ms`.
+  `opts` narrows them: `workflow:`, `worker_build:`, `name:`.
+  """
+  @spec score_summary(instance(), context(), keyword()) :: result()
+  def score_summary(instance, context, opts \\ []),
+    do:
+      call(fn ->
+        :loom_score.summary(
+          instance,
+          context,
+          Map.merge(
+            %{schema_version: 1},
+            Map.new(Keyword.take(opts, [:workflow, :worker_build, :name]))
+          )
+        )
+      end)
+
+  @doc """
   Replaces a live run's breakpoints, for an operator debugging it: the run
   pauses by itself when it reaches one (see `Loom.Workflow.submission/5`'s
   `breakpoints:` to set them from the start).

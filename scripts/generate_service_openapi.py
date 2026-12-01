@@ -195,6 +195,10 @@ def generate():
         "outcome": enum("completed", "skipped"), "output": JSON_VALUE, "reason": string(4096)},
         optional=("expected_revision", "output")))
     # Where a run pauses by itself: before an operation step, or a journaled call by key prefix.
+    # Scores of a run's result (loom_score), and their averages.
+    add("score_run", "post", run + "/scores", body=obj({"score_id": ID, "name": ID,
+        "value": {"type": "number", "minimum": -1e15, "maximum": 1e15}, "comment": string(1024)}, ["comment"]))
+    add("score_summary", "get", "/v1/scores", {"workflow": ID, "worker_build": ID, "name": ID})
     add("set_breakpoints", "post", run + "/breakpoints", body=obj({**REV, "breakpoints": SUBMIT["properties"]["breakpoints"]},
         optional=("expected_revision",)))
     # Move a sleeping or waiting step's timer: exactly one of wake_at_unix_ms and delay_ms.
@@ -245,7 +249,11 @@ def generate():
             # Gradual rollout: a share of new pinned runs takes the ramp's build.
             extra = {"ramp": {"anyOf": [obj({"build": ID, "percent": integer(1, 99),
                                               "rollback": obj({"min_runs": integer(1, 10000),
-                                                               "max_failure_percent": integer(1, 100)})},
+                                                               "max_failure_percent": integer(1, 100),
+                                                               # Roll back when the ramp's runs score low.
+                                                               "score": obj({"name": ID, "min_scores": integer(1, 10000),
+                                                                             "below": {"type": "number"}})},
+                                                              ["min_runs", "max_failure_percent", "score"])},
                                              ["rollback"]), {"type": "null"}]}}
             optional = ["ramp"]
         add("set_" + name, "post", "/v1/admin/" + path,
@@ -466,7 +474,7 @@ def generate():
         body=obj({**worker_identity, "key": ID,
                   "kind": enum("call", "sleep", "wait", "spawn", "join", "respond", "event", "continue", "token",
                                "receive", "rate_limit", "rate_limit_settle", "patch", "ask",
-                               "memory_get", "memory_list", "memory_put", "memory_delete", "wait_any"), "effect": effects,
+                               "memory_get", "memory_list", "memory_put", "memory_delete", "wait_any", "score"), "effect": effects,
                   "input": JSON_VALUE, "duration_ms": integer(1, 604800000), "until_unix_ms": integer(),
                   "signal_name": ID, "timeout_ms": integer(0, 604800000), "child": ID, "detached": BOOL, "output_schema": JSON_VALUE, "keys": array(ID, 1, 64),
                   # ask: a question for a person, answered with POST /v1/runs/{run}/answers.
@@ -482,6 +490,8 @@ def generate():
                   # memory_put: keep the key for ttl_ms; memory_list: keys after `after` starting with `prefix`.
                   "ttl_ms": integer(1000, 315360000000), "prefix": string(256), "after": string(256),
                   "limit": integer(1, 100),
+                  # score: score this run (name, number value, optional comment), once.
+                  "name": ID, "comment": string(1024),
                   # wait_any: the first of these named branches (with timeout_ms): each a signal
                   # (with an optional schema), message: true, or an event (with an optional filter).
                   "branches": array(obj({"name": ID, "signal": ID, "schema": JSON_VALUE, "message": {"const": True},
@@ -499,7 +509,7 @@ def generate():
                                 "backoff_factor": integer(1, 10), "max_delay_ms": integer(0, 86400000)},
                                ["initial_delay_ms", "backoff_factor", "max_delay_ms"])},
                  ["kind", "effect", "input", "duration_ms", "until_unix_ms", "signal_name", "timeout_ms", "child", "detached", "output_schema",
-                  "question", "answer_schema", "signal_schema", "keys", "event_type", "filter", "limiter", "limit_key", "units", "wait_ms", "acquired_key", "store", "memory_key", "value", "expected_revision", "ttl_ms", "prefix", "after", "limit", "branches", "cache",
+                  "question", "answer_schema", "signal_schema", "keys", "event_type", "filter", "limiter", "limit_key", "units", "wait_ms", "acquired_key", "store", "memory_key", "value", "expected_revision", "ttl_ms", "prefix", "after", "limit", "name", "comment", "branches", "cache",
                   "circuit_breaker", "compensate", "retry"]), role="worker")
     paths["/v1/worker/journal_begin"]["post"]["x-client-module"] = "Loom.Client.Worker"
     add("worker_journal_commit", "post", "/v1/worker/journal_commit",

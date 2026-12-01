@@ -461,6 +461,22 @@ export class Client {
   }
 
   /**
+   * Score a run's result, in any status: { score_id, name, value, comment? }. The
+   * score_id deduplicates. Resolves the recorded score.
+   */
+  scoreRun(runId, body) {
+    return this.post(`/v1/runs/${encodeURIComponent(runId)}/scores`, body);
+  }
+
+  /** Average scores per workflow, worker build and name: { workflow?, worker_build?, name? }. */
+  scoreSummary(query = {}) {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null) params.append(k, String(v));
+    const qs = params.toString();
+    return this.get(`/v1/scores${qs ? `?${qs}` : ""}`);
+  }
+
+  /**
    * Replace a run's breakpoints, where it pauses by itself: { command_id,
    * breakpoints: [{ step_id, key_prefix? }] } ([] clears them). Submissions take
    * `breakpoints` too.

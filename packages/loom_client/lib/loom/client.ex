@@ -274,6 +274,15 @@ defmodule Loom.Client do
   def resolve_step(client, id, command),
     do: request(client, :post, path(id) <> "/resolve-step", command)
 
+  @doc "Score a run's result, in any status. See `Loom.score_run/3`."
+  def score_run(client, id, command), do: request(client, :post, path(id) <> "/scores", command)
+
+  @doc "Average scores per workflow, worker build and name. See `Loom.score_summary/3`."
+  def score_summary(client, opts \\ []) do
+    query = URI.encode_query(Keyword.take(opts, [:workflow, :worker_build, :name]))
+    request(client, :get, "/v1/scores" <> if(query == "", do: "", else: "?" <> query))
+  end
+
   @doc "Replace a run's breakpoints, where it pauses by itself. See `Loom.set_breakpoints/3`."
   def set_breakpoints(client, id, command),
     do: request(client, :post, path(id) <> "/breakpoints", command)

@@ -101,6 +101,18 @@ wakes or times out as it would have. Errors: `step_not_waiting` and `unknown_ste
 (422), `workflow_not_active` (422) for a finished run. See
 [moving a step's timer](../../docs/execution-primitives.md#moving-a-steps-timer).
 
+### Score a run
+
+`POST /v1/runs/:run/scores` with `score_id`, `name`, a number `value` and optional
+`comment` (1 KiB) scores a run in any status (`score_run`); the same `score_id`
+with the same content returns the same score, other content 409
+`idempotency_conflict`, and a run's 65th score 409 `score_limit_reached`. Runs list
+theirs as `scores`. `GET /v1/scores` (`observe_scores`) with optional `workflow`,
+`worker_build` and `name` returns `scores`: `count`, `average`, `min`, `max` and
+`last_at_unix_ms` per workflow, worker build and score name. A worker scores its own
+run with `journal_begin` kind `score` (`name`, `value`, optional `comment`). See
+[run scores](../../docs/execution-primitives.md#run-scores).
+
 ### Answer a question
 
 `POST /v1/runs/:run/answers` with `command_id`, `step_id`, optional `key` and

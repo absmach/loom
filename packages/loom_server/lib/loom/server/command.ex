@@ -85,6 +85,7 @@ defmodule Loom.Server.Command do
       {:output, {:optional, :json}},
       :reason
     ],
+    score_run: [:score_id, :name, :value, {:comment, :optional}],
     set_breakpoints: [
       :command_id,
       {:expected_revision, :optional},
@@ -165,7 +166,14 @@ defmodule Loom.Server.Command do
               [
                 :build,
                 :percent,
-                {:rollback, {:optional, {:object, [:min_runs, :max_failure_percent]}}}
+                {:rollback,
+                 {:optional,
+                  {:object,
+                   [
+                     {:min_runs, :optional},
+                     {:max_failure_percent, :optional},
+                     {:score, {:optional, {:object, [:name, :min_scores, :below]}}}
+                   ]}}}
               ]}}}}
         ],
     clear_step_cache: [:namespace],

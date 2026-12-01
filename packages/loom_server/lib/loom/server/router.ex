@@ -47,6 +47,7 @@ defmodule Loom.Server.Router do
     "resolve-step" => :resolve_step,
     "reschedule" => :reschedule_timer,
     "breakpoints" => :set_breakpoints,
+    "scores" => :score_run,
     "answers" => :answer
   }
 
@@ -1113,6 +1114,14 @@ defmodule Loom.Server.Router do
   end
 
   # Keyed durable state (agent memory): one key of a named store in the caller's scope.
+  # Average run scores per workflow, worker build and score name (loom_score).
+  defp dispatch(%{method: "GET", path_info: ["v1", "scores"]} = conn, config, p, _) do
+    query(conn, :scores, fn options ->
+      with :ok <- Access.check(p, :score_summary),
+           do: Loom.score_summary(config.instance, p.context, options)
+    end)
+  end
+
   defp dispatch(%{method: "GET", path_info: ["v1", "memory", store]} = conn, config, p, _) do
     query(conn, :memory, fn options ->
       with :ok <- Access.check(p, :list_memory),

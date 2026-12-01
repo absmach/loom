@@ -370,6 +370,62 @@ defmodule Loom.Server.WorkerBuildHttpTest do
     refute_receive {:notified, _}, 200
   end
 
+  test "a ramp whose runs score low over HTTP rolls itself back", c do
+    {:ok, _} = Loom.Client.set_worker_build(c.ops, set_command("to-v1", 0, "v1"))
+
+    rule = %{
+      "build" => "v2",
+      "percent" => 99,
+      "rollback" => %{"score" => %{"name" => "quality", "min_scores" => 2, "below" => 0.5}}
+    }
+
+    {:ok, %{"ramp" => %{"rollback" => %{"score" => _}}}} =
+      Loom.Client.set_worker_build(c.ops, ramp_command("ramp", 1, "v1", rule))
+
+    ramped =
+      for n <- 1..6,
+          run = submit(c.app, "pinned", "s-#{n}"),
+          summary(c.app, run)["worker_build"] == "v2",
+          do: run
+
+    [first, second | _] = ramped
+    score = %{"score_id" => "e1", "name" => "quality", "value" => 0.1, "comment" => "wrong"}
+
+    assert {:ok, %{"score_id" => "e1", "value" => 0.1}} =
+             Loom.Client.score_run(c.app, first, score)
+
+    assert {:ok, %{"ramp" => %{"scores" => %{"count" => 1}}}} = Loom.Client.worker_build(c.ops)
+    assert {:ok, _} = Loom.Client.score_run(c.app, second, %{score | "value" => 0.3})
+
+    assert {:ok,
+            %{
+              "ramp" => nil,
+              "rolled_back" => %{"build" => "v2", "scores" => %{"count" => 2}},
+              "reason" => reason
+            }} =
+             Loom.Client.worker_build(c.ops)
+
+    assert reason =~ "average quality score"
+
+    assert_receive {:notified,
+                    %{
+                      type: :build_rolled_back,
+                      workflow_id: ^second,
+                      worker_build: %{scores: %{count: 2}}
+                    }},
+                   5_000
+
+    assert {:ok, %{"scores" => [%{"worker_build" => "v2", "count" => 2, "average" => avg}]}} =
+             Loom.Client.score_summary(c.app, name: "quality")
+
+    assert_in_delta avg, 0.2, 1.0e-9
+
+    assert code(
+             Loom.Client.score_run(c.app, first, %{score | "score_id" => "e2", "value" => "x"})
+           ) ==
+             {422, "invalid_input"}
+  end
+
   defp ramp_command(id, revision, current, ramp),
     do: Map.put(set_command(id, revision, current), "ramp", ramp)
 

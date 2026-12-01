@@ -302,6 +302,47 @@ func (c *Client) Answer(ctx context.Context, id, stepID, key string, answer any,
 	return c.command(ctx, "/v1/runs/"+escape(id)+"/answers", body)
 }
 
+// ScoreRun scores a run's result, in any status; scoreID deduplicates.
+func (c *Client) ScoreRun(ctx context.Context, id, scoreID, name string, value float64, comment string) (map[string]any, error) {
+	body := map[string]any{"score_id": scoreID, "name": name, "value": value}
+	if comment != "" {
+		body["comment"] = comment
+	}
+	return c.command(ctx, "/v1/runs/"+escape(id)+"/scores", body)
+}
+
+// ScoreRow is one workflow, worker build and score name's aggregate.
+type ScoreRow struct {
+	Workflow     string  `json:"workflow"`
+	WorkerBuild  *string `json:"worker_build"`
+	Name         string  `json:"name"`
+	Count        int64   `json:"count"`
+	Average      float64 `json:"average"`
+	Min          float64 `json:"min"`
+	Max          float64 `json:"max"`
+	LastAtUnixMs int64   `json:"last_at_unix_ms"`
+}
+
+// ScoreSummary reads average scores, optionally for one workflow, worker
+// build or score name (empty: all).
+func (c *Client) ScoreSummary(ctx context.Context, workflow, workerBuild, name string) ([]ScoreRow, error) {
+	q := url.Values{}
+	for k, v := range map[string]string{"workflow": workflow, "worker_build": workerBuild, "name": name} {
+		if v != "" {
+			q.Set(k, v)
+		}
+	}
+	path := "/v1/scores"
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	var reply struct {
+		Scores []ScoreRow `json:"scores"`
+	}
+	err := c.read(ctx, path, &reply)
+	return reply.Scores, err
+}
+
 // Breakpoint is where a run pauses by itself: before operation step StepID
 // starts, or with KeyPrefix when journaled code in it begins a call whose key
 // starts with KeyPrefix. A hit is used up.

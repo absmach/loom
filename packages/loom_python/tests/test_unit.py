@@ -928,6 +928,9 @@ class RunClientTest(unittest.TestCase):
         self.assertEqual(calls[-1], ("POST", "/v1/runs/w1/resolve-step",
                                      {"command_id": "r1", "step_id": "hold", "outcome": "skipped",
                                       "reason": "not needed"}))
+        c.score_run("w1", "e1", "quality", 0.2, comment="wrong")
+        self.assertEqual(calls[-1], ("POST", "/v1/runs/w1/scores",
+                                     {"score_id": "e1", "name": "quality", "value": 0.2, "comment": "wrong"}))
         c.set_breakpoints("w1", [{"step_id": "agent", "key_prefix": "tool/refund/"}], "b1")
         self.assertEqual(calls[-1], ("POST", "/v1/runs/w1/breakpoints",
                                      {"command_id": "b1", "breakpoints": [{"step_id": "agent", "key_prefix": "tool/refund/"}]}))

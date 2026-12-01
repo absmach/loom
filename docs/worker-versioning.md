@@ -110,6 +110,13 @@ Loom.set_worker_build(instance, ctx, %{schema_version: 1, command_id: "ramp-v43"
   [notification](../packages/loom_elixir/README.md#built-in-alert-channels), when
   configured, names that run and carries the counts; built-in alert channels page
   it as an incident of its own.
+- **Rollback on scores.** Runs can complete and still be worse. With
+  `"rollback": {"score": {"name": "quality", "min_scores": 20, "below": 0.7}}`
+  (alone, or with `min_runs` and `max_failure_percent`), every
+  [score](execution-primitives.md#run-scores) of that name given to a run of the
+  ramp counts; once there are `min_scores` and their average is below `below`, the
+  ramp rolls back the same way, in the commit of the score that tipped it.
+  `ramp.scores` and `rolled_back.scores` show the `count` and `sum`.
 - **After a rollback.** Runs already on the ramp's build keep their pin. Cancel
   them, or let them finish and [recover](#recovering-from-a-bad-build) them;
   recovery is refused with `bad_build_is_ramping` while a ramp still sends runs to

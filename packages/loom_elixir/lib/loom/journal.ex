@@ -564,6 +564,23 @@ defmodule Loom.Journal do
   end
 
   @doc """
+  Score this run, recorded under `key` so later attempts do not score it again:
+  `name` (such as `"helpfulness"`), a number `value` and an optional `comment:`.
+  Counts like `Loom.score_run/3`. Returns `{:ok, %{"recorded" => true}}`.
+  """
+  def score(options, key, name, value, opts \\ []) when is_number(value) do
+    request = %{key: key, kind: :score, name: name, value: value}
+
+    memory(
+      options,
+      case Keyword.fetch(opts, :comment) do
+        {:ok, comment} -> Map.put(request, :comment, comment)
+        :error -> request
+      end
+    )
+  end
+
+  @doc """
   Read `key` of the durable memory `store` in the run's scope, recorded under the
   journal key `entry`: later attempts get the same answer. Returns
   `{:ok, %{"value" => v, "revision" => r}}` (`revision` 0: absent). See

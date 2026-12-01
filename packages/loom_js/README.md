@@ -53,6 +53,7 @@ await loom.signal(workflow_id, { command_id: "approve-42", expected_revision: ru
 | `pause(id, { command_id, reason })`, `unpause(id, ...)` | `POST /v1/runs/{id}/pause`, `/unpause`: [pause a run](../../docs/execution-primitives.md#pausing-a-run) |
 | `bulkSelect({ command_id, reason, operation, selection, limit? })`, `bulkPreview({ operation, selection })`, `bulkResult(commandId)` | `POST /v1/bulk/select`, `/v1/bulk/preview`, `GET /v1/bulk-commands/{id}`: [act on the runs a search selects](../../docs/execution-primitives.md#bulk-actions-on-a-search) |
 | `updateMetadata(id, updates)` | `POST /v1/runs/{id}/metadata`: set or delete the run's metadata keys |
+| `scoreRun(id, { score_id, name, value, comment? })`, `scoreSummary({ workflow?, worker_build?, name? })` | [Score a run's result](../../docs/execution-primitives.md#run-scores) and read averages per workflow and build; steps score their own run with `ctx.score(key, name, value)` |
 | `sendMessage(id, { message_id, value })` | `POST /v1/runs/{id}/messages`: queue a message for the run's inbox (`ctx.receive`) |
 | `query(id, name, args?, { timeoutMs })` | `POST /v1/runs/{id}/queries`: ask the running step's code (`ctx.onQuery`) for live state ([queries](../../docs/execution-primitives.md#queries)) |
 | `messageWithStart({ key, workflow, version, host_run_id, input, message_id, value })` | `POST /v1/runs/message-with-start`: message the key's active run, or start it first ([signal-with-start](../../docs/execution-primitives.md#message-with-start)) |

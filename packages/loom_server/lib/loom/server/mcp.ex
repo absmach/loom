@@ -31,7 +31,10 @@ defmodule Loom.Server.MCP do
         :notification
 
       {{:ok, id}, "initialize"} ->
-        version = if params["protocolVersion"] in @versions, do: params["protocolVersion"], else: hd(@versions)
+        version =
+          if params["protocolVersion"] in @versions,
+            do: params["protocolVersion"],
+            else: hd(@versions)
 
         {:new_session,
          reply(id, %{
@@ -63,7 +66,12 @@ defmodule Loom.Server.MCP do
     tools = [get_run_tool() | Enum.map(workflows(config, principal), &tool/1)]
     offset = cursor(params["cursor"])
     page = Enum.slice(tools, offset, @page)
-    next = if offset + @page < length(tools), do: %{nextCursor: Integer.to_string(offset + @page)}, else: %{}
+
+    next =
+      if offset + @page < length(tools),
+        do: %{nextCursor: Integer.to_string(offset + @page)},
+        else: %{}
+
     reply(id, Map.merge(%{tools: Enum.map(page, &Map.delete(&1, :workflow))}, next))
   end
 
@@ -100,7 +108,8 @@ defmodule Loom.Server.MCP do
         Map.get(definition, :description) ||
           "Start a run of the #{workflow} workflow (version #{version}) and return its output.",
       inputSchema:
-        Map.get(definition, :input_schema) || %{"type" => "object", "additionalProperties" => true},
+        Map.get(definition, :input_schema) ||
+          %{"type" => "object", "additionalProperties" => true},
       annotations: %{readOnlyHint: false, openWorldHint: true},
       workflow: {workflow, version}
     }
@@ -149,7 +158,8 @@ defmodule Loom.Server.MCP do
 
         with {:ok, native} <- Loom.Server.Command.input(input),
              command = Loom.Workflow.submission(definition, command_id, command_id, native),
-             {:ok, %{workflow_id: run}} <- Loom.submit(config.instance, principal.context, command) do
+             {:ok, %{workflow_id: run}} <-
+               Loom.submit(config.instance, principal.context, command) do
           reply(id, outcome(config, principal, run, @wait_ms))
         else
           {:error, %{code: code} = detail} -> reply(id, tool_error(explain(code, detail)))
@@ -167,7 +177,10 @@ defmodule Loom.Server.MCP do
   # a session every request starts its own.
   defp command_id(principal, session, id, tool) do
     salt = session || Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)
-    digest = :crypto.hash(:sha256, :erlang.term_to_binary({principal.context.actor.id, salt, id, tool}))
+
+    digest =
+      :crypto.hash(:sha256, :erlang.term_to_binary({principal.context.actor.id, salt, id, tool}))
+
     "mcp-" <> String.slice(Base.encode16(digest, case: :lower), 0, 40)
   end
 
@@ -230,16 +243,23 @@ defmodule Loom.Server.MCP do
   # The outputs of the steps no other step depends on, by step ID.
   defp final_output(%{steps: steps}) do
     used = steps |> Enum.flat_map(& &1.dependencies) |> MapSet.new()
-    for step <- steps, step.id not in used, into: %{}, do: {step.id, Map.get(step, :output, :null)}
+
+    for step <- steps,
+        step.id not in used,
+        into: %{},
+        do: {step.id, Map.get(step, :output, :null)}
   end
 
   defp explain(:invalid_input, detail),
-    do: "Invalid input at #{inspect(Map.get(detail, :path, []))}: #{inspect(Map.get(detail, :reason))}"
+    do:
+      "Invalid input at #{inspect(Map.get(detail, :path, []))}: #{inspect(Map.get(detail, :reason))}"
 
   defp explain(code, _), do: "Loom refused the request: #{code}"
 
   defp tool_error(text), do: %{content: [%{type: "text", text: text}], isError: true}
 
   defp reply(id, result), do: %{jsonrpc: "2.0", id: id, result: result}
-  defp error(id, code, message), do: %{jsonrpc: "2.0", id: id, error: %{code: code, message: message}}
+
+  defp error(id, code, message),
+    do: %{jsonrpc: "2.0", id: id, error: %{code: code, message: message}}
 end

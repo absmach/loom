@@ -1406,6 +1406,17 @@ Only `:read_only` and `:billable` work is cached, per scope. A cached step has
 no attempt and shows `cached_from`; `Loom.clear_step_cache/3` empties a
 namespace. See [cross-run cache](../../docs/execution-primitives.md#cross-run-cache).
 
+## Run scores
+
+```elixir
+{:ok, _} = Loom.Journal.score(options, "self-check", "quality", 0.8, comment: "cited sources")
+Loom.score_run(instance, ctx, %{workflow_id: run, score_id: "eval-1", name: "quality", value: 0.4})
+Loom.score_summary(instance, ctx, workflow: "support", name: "quality")
+```
+
+Scores say how good a run's result was; they aggregate per workflow, worker build
+and name, and a build ramp can roll back on them. See [run scores](../../docs/execution-primitives.md#run-scores).
+
 ## Durable memory
 
 ```elixir

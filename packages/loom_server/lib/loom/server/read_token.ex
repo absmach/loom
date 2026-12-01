@@ -43,7 +43,8 @@ defmodule Loom.Server.ReadToken do
   """
   def mint(secret, context, run_ids, ttl_ms \\ @default_ttl_ms)
 
-  def mint(%{secrets: [secret | _]}, context, run_ids, ttl_ms), do: mint(secret, context, run_ids, ttl_ms)
+  def mint(%{secrets: [secret | _]}, context, run_ids, ttl_ms),
+    do: mint(secret, context, run_ids, ttl_ms)
 
   def mint(secret, %{scope: scope, actor: actor}, run_ids, ttl_ms) when is_binary(secret) do
     runs = List.wrap(run_ids)
@@ -85,7 +86,15 @@ defmodule Loom.Server.ReadToken do
     with [payload, signature] <- String.split(token, ".", parts: 2),
          true <- Enum.any?(secrets, &:crypto.hash_equals(mac(&1, payload), signature)),
          {:ok, json} <- Base.url_decode64(payload, padding: false),
-         {:ok, %{"v" => 1, "s" => %{"a" => a, "t" => t, "r" => r}, "u" => u, "g" => g, "w" => runs, "e" => e}} <-
+         {:ok,
+          %{
+            "v" => 1,
+            "s" => %{"a" => a, "t" => t, "r" => r},
+            "u" => u,
+            "g" => g,
+            "w" => runs,
+            "e" => e
+          }} <-
            Jason.decode(json),
          true <- e > System.os_time(:millisecond) do
       {:ok,
@@ -107,7 +116,9 @@ defmodule Loom.Server.ReadToken do
   def authenticate(_, _), do: :error
 
   @doc false
-  def ttl(%{"ttl_seconds" => s}) when is_integer(s) and s >= 60 and s <= 86_400, do: {:ok, s * 1000}
+  def ttl(%{"ttl_seconds" => s}) when is_integer(s) and s >= 60 and s <= 86_400,
+    do: {:ok, s * 1000}
+
   def ttl(%{"ttl_seconds" => _}), do: :error
   def ttl(_), do: {:ok, @default_ttl_ms}
 end

@@ -547,6 +547,11 @@ schema(submission) -> object(#{schema_version => version, command_id => id,
         span_id => {optional, id}})},
     %% Pause by itself at these points (loom_breakpoint).
     breakpoints => {optional, breakpoints}});
+%% A score for a run (loom_score), from outside it; `score_id` deduplicates.
+schema(score_run) -> object(#{schema_version => version, workflow_id => id, score_id => id, name => id,
+    value => number, comment => {optional, {text, 1024}}});
+schema(score_summary) -> object(#{schema_version => version, workflow => {optional, id},
+    worker_build => {optional, id}, name => {optional, id}});
 %% Replace a live run's breakpoints (loom_breakpoint); [] clears them.
 schema(set_breakpoints) -> object(#{schema_version => version, command_id => id, workflow_id => id,
     expected_revision => {optional, revision}, breakpoints => breakpoints});
@@ -722,7 +727,10 @@ check(breakpoints, Value, Path) ->
 check(ramp, null, _) -> ok;
 check(ramp, Value, Path) ->
     check(object(#{build => id, percent => {integer, 1, 99},
-        rollback => {optional, object(#{min_runs => {integer, 1, 10000}, max_failure_percent => {integer, 1, 100}})}}),
+        rollback => {optional, object(#{min_runs => {optional, {integer, 1, 10000}},
+            max_failure_percent => {optional, {integer, 1, 100}},
+            %% Roll back when the ramp's runs score low (loom_score).
+            score => {optional, object(#{name => id, min_scores => {integer, 1, 10000}, below => number})}})}}),
         Value, Path);
 check(build_id, null, _) -> ok;
 check(build_id, Value, Path) -> check(id, Value, Path);
@@ -731,6 +739,10 @@ check(budget_limit, Value, Path) -> check({integer, 0, ?MAX_INTEGER}, Value, Pat
 check(outstanding_limit, null, _) -> ok;
 check(outstanding_limit, Value, Path) -> check({integer, 0, 1000000}, Value, Path);
 check(revision, Value, Path) -> check({integer, 0, ?MAX_INTEGER}, Value, Path);
+%% A finite JSON number (integer or float) within [-1e15, 1e15].
+check(number, Value, Path) ->
+    require((is_integer(Value) orelse is_float(Value)) andalso Value >= -1.0e15 andalso Value =< 1.0e15,
+        Path, invalid_number);
 check({integer, Min, Max}, Value, Path) ->
     require(is_integer(Value) andalso Value >= Min andalso Value =< Max, Path, invalid_integer);
 check({enum, Values}, Value, Path) -> require(lists:member(Value, Values), Path, invalid_enum);

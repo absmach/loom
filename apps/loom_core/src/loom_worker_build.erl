@@ -26,7 +26,7 @@
 %% and children (which take their parent's pin), are not ramped or counted.
 -module(loom_worker_build).
 -include_lib("loom_store/include/loom_store.hrl").
--export([set/3, get/3, result/3, current/2, ramping/2, assign/3, on_finish/4, pin/2, required/2]).
+-export([set/3, get/3, result/3, current/2, ramping/2, assign/3, on_finish/4, scored/5, pin/2, required/2]).
 
 -define(MAX, 9007199254740991).
 
@@ -143,13 +143,30 @@ ran_on(Store, Run, Build) ->
 counted(Setting, R, Status, Scope, Updated, Options) ->
     Counted = R#{completed => maps:get(completed, R) + count(Status, completed),
         failed => maps:get(failed, R) + count(Status, failed)},
+    settle(Setting, R, Counted, Scope, Updated, Options).
+
+%% Inside the commit of a score for run `P` (loom_score): a run of the ramp
+%% being judged by this score's name adds it to the ramp's scores, which may
+%% roll it back. Returns the writes and notifications, as on_finish/4.
+scored(Store, P, Name, Value, Options) ->
+    W = loom_workflow:metadata(P),
+    Scope = maps:get(scope, maps:get(context, W)),
+    case {maps:get(worker_build_ramp, W, null), setting(Store, Scope)} of
+        {null, _} -> {[], []};
+        {Ramp, #{ramp := #{id := Ramp, rollback := #{score := #{name := Name}}} = R} = Setting} ->
+            #{count := C, sum := S} = maps:get(scores, R, #{count => 0, sum => 0}),
+            settle(Setting, R, R#{scores => #{count => C + 1, sum => S + Value}}, Scope, P, Options);
+        _ -> {[], []}
+    end.
+
+settle(Setting, R, Counted, Scope, Updated, Options) ->
     Next = judge(Setting, Counted),
     Write = {capacity_controls, #capacity_control{id = {worker_build, Scope}, data = Next}},
     case {maps:get(ramp, Next), lists:member(build_rolled_back, maps:get(notification_types, Options, []))} of
         {null, true} ->
             N0 = loom_notify:record(Updated, build_rolled_back, undefined, {rollback, maps:get(id, R)}, Options),
             N = N0#notification{content = (N0#notification.content)#{worker_build =>
-                maps:with([build, percent, completed, failed, started_at_unix_ms, rolled_back_at_unix_ms],
+                maps:with([build, percent, completed, failed, scores, started_at_unix_ms, rolled_back_at_unix_ms],
                     maps:get(rolled_back, Next))}},
             {[Write, {notifications, N}], [N]};
         _ -> {[Write], []}
@@ -165,6 +182,16 @@ judge(Setting, #{rollback := #{min_runs := Min, max_failure_percent := Max}, com
         actor_id => <<"loom">>,
         reason => iolist_to_binary(io_lib:format("rolled back: ~b of ~b ramped runs failed", [F, C + F])),
         rolled_back => (maps:with([build, percent, completed, failed, started_at_unix_ms], R))#{
+            rolled_back_at_unix_ms => Now}};
+%% Too low an average score among the ramp's runs (rollback `score`).
+judge(Setting, #{rollback := #{score := #{min_scores := Min, below := Below}}, scores := #{count := C, sum := S}} = R)
+        when C >= Min, S < Below * C ->
+    Now = loom_clock:now_ms(),
+    Setting#{ramp => null, revision => maps:get(revision, Setting) + 1, changed_at_unix_ms => Now,
+        actor_id => <<"loom">>,
+        reason => iolist_to_binary(io_lib:format("rolled back: average ~s score ~.3f of ~b ramped runs is below ~p",
+            [maps:get(name, maps:get(score, maps:get(rollback, R))), S / C, C, Below])),
+        rolled_back => (maps:with([build, percent, completed, failed, scores, started_at_unix_ms], R))#{
             rolled_back_at_unix_ms => Now}};
 judge(Setting, R) -> Setting#{ramp => R}.
 
@@ -235,19 +262,29 @@ ramp(#{ramp := Old}, Command, Revision, Now) ->
         {ok, #{build := Build, percent := Percent} = New} ->
             Rollback = case maps:get(rollback, New, null) of
                 null -> null;
-                Rule -> maps:with([min_runs, max_failure_percent], Rule)
+                Rule -> maps:with([min_runs, max_failure_percent, score], Rule)
             end,
-            case Old of
-                #{build := Build} = Same ->
-                    {ok, Same#{percent => Percent, rollback => Rollback}};
-                _ ->
-                    {ok, #{id => Revision, build => Build, percent => Percent, rollback => Rollback,
-                        started_at_unix_ms => Now, completed => 0, failed => 0}}
+            %% Failures are judged with both min_runs and max_failure_percent; a
+            %% rule needs that, a score part, or both.
+            Failures = [K || K <- [min_runs, max_failure_percent], is_map(Rollback), maps:is_key(K, Rollback)],
+            case Rollback =:= null orelse (length(Failures) =/= 1 andalso
+                    (length(Failures) =:= 2 orelse maps:is_key(score, Rollback))) of
+                false -> {error, invalid_rollback};
+                true -> ramp_with(Old, Build, Percent, Rollback, Revision, Now)
             end
     end.
 
+ramp_with(Old, Build, Percent, Rollback, Revision, Now) ->
+    case Old of
+        #{build := Build} = Same ->
+            {ok, Same#{percent => Percent, rollback => Rollback}};
+        _ ->
+            {ok, #{id => Revision, build => Build, percent => Percent, rollback => Rollback,
+                started_at_unix_ms => Now, completed => 0, failed => 0}}
+    end.
+
 public_ramp(null) -> null;
-public_ramp(R) -> maps:with([build, percent, rollback, started_at_unix_ms, completed, failed], R).
+public_ramp(R) -> maps:with([build, percent, rollback, started_at_unix_ms, completed, failed, scores], R).
 
 setting(Store, Scope) ->
     Base = #{version => 1, revision => 0, current => null, ramp => null, rolled_back => null, reason => null,
