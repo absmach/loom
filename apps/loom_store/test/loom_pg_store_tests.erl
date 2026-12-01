@@ -34,7 +34,7 @@ postgres()->
         ?assertEqual([],loom_store:list(Other,projects)),
         ?assertError({postgres,incompatible_transaction},loom_store:transaction(H,fun()->loom_store:get(Other,projects,<<"a">>) end)),
         loom_store_pg:close(Other),
-        races(H), writer_admission(H), snapshots(H), counter_order(H), killed_transaction(H), acknowledged_cleanup(Pool), index_plans(H), serialization(H,Admin), authorized_commands(H), deadlock(H,Admin),
+        races(H), writer_admission(H), snapshots(H), counter_order(H), killed_transaction(H), acknowledged_cleanup(Pool), index_plans(H), receipt_index(Admin,<<"shared">>), serialization(H,Admin), authorized_commands(H), deadlock(H,Admin),
         owner_checks(H,Pool,Admin), frozen_owner(Pool,Admin), inflight_fence(Pool,Admin), importing(Pool,Admin), cross_vm(Pool,C,Admin),
         lost_commit(C),
         ?assertError({postgres,explicit_instance_required},loom_store_pg:init())
@@ -375,7 +375,9 @@ index_plans(H)->
             {"EXPLAIN (ANALYZE,BUFFERS) SELECT payload FROM loom.workflows WHERE instance_id=$1 AND status IN ('active','cancelling') AND workflow_id>$2 ORDER BY workflow_id LIMIT 5",[I,<<>>],<<"workflows_recovery">>},
             {"EXPLAIN (ANALYZE,BUFFERS) SELECT count(*) FROM loom.attempts WHERE instance_id=$1 AND capacity_held",[I],<<"attempts_held">>},
             {"EXPLAIN (ANALYZE,BUFFERS) SELECT sum(charge_microunits) FROM loom.attempts WHERE instance_id=$1",[I],<<"attempts_accounting">>},
-            {"EXPLAIN (ANALYZE,BUFFERS) SELECT EXISTS(SELECT 1 FROM loom.usage_correction_refs WHERE instance_id=$1 AND receipt_ref=$2)",[I,<<"ref">>],<<"usage_correction_refs_pkey">>}],
+            %% On an empty table the planner ties this index with correction_refs_attempt;
+            %% receipt_index/2 checks the primary key alone serves the lookup.
+            {"EXPLAIN (ANALYZE,BUFFERS) SELECT EXISTS(SELECT 1 FROM loom.usage_correction_refs WHERE instance_id=$1 AND receipt_ref=$2)",[I,<<"ref">>],[<<"usage_correction_refs_pkey">>,<<"correction_refs_attempt">>]}],
         lists:foreach(fun({SQL,Args,Index})->
             {ok,_,Rows}=loom_pg_tx:query(H,SQL,Args),
             Plan=iolist_to_binary([B||{B}<-Rows]),
@@ -383,6 +385,22 @@ index_plans(H)->
             ?assert(lists:any(fun(Name)->binary:match(Plan,Name)=/=nomatch end,Choices))
         end,Checks)
     end).
+
+%% A receipt lookup is served by the primary key: with the attempt index out of
+%% the way (in a rolled-back admin transaction), the plan still scans no table.
+receipt_index(Admin,I)->
+    {ok,A}=loom_pg_connection:open(Admin),
+    try
+        {ok,_,_}=q(A,"BEGIN",[]),
+        {ok,_,_}=q(A,"SET LOCAL enable_seqscan=off",[]),
+        {ok,_,_}=q(A,"DROP INDEX loom.correction_refs_attempt",[]),
+        {ok,_,Rows}=q(A,"EXPLAIN SELECT EXISTS(SELECT 1 FROM loom.usage_correction_refs WHERE instance_id=$1 AND receipt_ref=$2)",
+            [I,<<"ref">>]),
+        Plan=iolist_to_binary([B||{B}<-Rows]),
+        ?assertNotEqual(nomatch,binary:match(Plan,<<"usage_correction_refs_pkey">>))
+    after
+        _=q(A,"ROLLBACK",[]),epgsql:close(A)
+    end.
 
 serialization(H,Admin)->
     {ok,A}=loom_pg_connection:open(Admin),

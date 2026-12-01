@@ -37,7 +37,7 @@ profile; rehearse them separately in the intended deployment.
 6. Check host readiness, a scoped read and one appropriate workflow. Preserve the
    revision and evidence without launching every qualification suite.
 
-Current core schema is 18; schema 16 adds `journal_entries` for journaled operations, schema 17 adds `stream_entries` for run output streams and schema 18 adds `memory_entries` for durable memory, so reapply runtime grants after migrating. Older binaries may reject a newer schema. Recover forward
+Current core schema is 18; schema 16 adds `journal_entries` for journaled operations, schema 17 adds `stream_entries` for run output streams and schema 18 adds `memory_entries` for durable memory (moving memory written by schema 17 hosts into it, revisions kept), so reapply runtime grants after migrating. Older binaries may reject a newer schema. Recover forward
 with a compatible binary; do not silently switch to another backend or regenerate
 keys to make startup succeed. The [database reference](../examples/postgres/README.md)
 and [configuration guide](configuration.md) describe connection and schema checks.

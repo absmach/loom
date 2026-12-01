@@ -102,7 +102,9 @@ upgrade(Admin,P) ->
     {ok,1}=q(P,"DELETE FROM loom.attempts WHERE instance_id=$1 AND attempt_id=$2",[I,<<"zz-broken">>]),
     ?assertEqual({ok,#{schema_version=>8}},loom_pg_migrations:migrate(Admin,8)),
     ?assertEqual({error,incompatible_schema},loom_pg_migrations:check(Admin)),
+    Memory=memory_v17(P,I),
     ?assertEqual({ok,#{schema_version=>18}},loom_pg_migrations:migrate(Admin)),
+    memory_v18(P,I,Memory),
     {ok,_,[{0}]}=q(P,"SELECT count(*) FROM loom.workflows WHERE query_payload IS NOT NULL",[]),
     {ok,_,[{0}]}=q(P,"SELECT count(*) FROM loom.attempts WHERE query_payload IS NOT NULL",[]),
     {ok,_,[{65}]}=q(P,"SELECT count(*) FROM loom.workflows WHERE instance_id=$1 AND next_due_at_ms IS NOT NULL",[I]),
@@ -114,6 +116,28 @@ upgrade(Admin,P) ->
         ?assertEqual({ok,[{Id,B}]},read_bytes(P,"attempts","attempt_id",I,Id))
     end,EBs),
     ?assertError(badarg,binary_to_existing_atom(<<"unloaded_host_pending_v6_2985729">>,utf8)).
+%% Durable memory written before schema 18 lived in capacity_controls; the
+%% upgrade moves it into memory_entries (loom_pg_memory_v18) and leaves other
+%% controls alone.
+memory_v17(P,I)->
+    Scope=#{application=><<"app">>,tenant=><<"t">>,resource=><<"r">>},
+    Value=#{version=>1,value=>#{<<"visits">>=>3},revision=>7,updated_at_unix_ms=>5,
+        updated_by=>#{actor_id=><<"user">>}},
+    Seq=#{version=>1,next=>8,keys=>1},
+    Other=#{version=>1,revision=>2,current=><<"v1">>},
+    Rows=[{{memory,Scope,<<"profiles">>,<<"u/1">>},Value},{{memory_seq,Scope,<<"profiles">>},Seq},
+        {{worker_build,Scope},Other}],
+    [{ok,1}=q(P,"INSERT INTO loom.capacity_controls(instance_id,control_key,payload) VALUES ($1,$2,$3)",
+        [I,loom_pg_records:encode(K),loom_pg_records:encode(#capacity_control{id=K,data=D})])||{K,D}<-Rows],
+    {Scope,Value,Seq,Other}.
+memory_v18(P,I,{Scope,Value,Seq,Other})->
+    {ok,_,Moved}=q(P,"SELECT store,memory_key,expires_at_ms,payload FROM loom.memory_entries WHERE instance_id=$1 AND scope=$2 ORDER BY memory_key",
+        [I,loom_pg_records:encode(Scope)]),
+    ?assertEqual([{<<"profiles">>,<<>>,null,loom_pg_records:encode(#memory_entry{id={Scope,<<"profiles">>,<<>>},data=Seq})},
+        {<<"profiles">>,<<"u/1">>,null,loom_pg_records:encode(#memory_entry{id={Scope,<<"profiles">>,<<"u/1">>},
+            data=Value#{expires_at_unix_ms=>null}})}],Moved),
+    {ok,_,Left}=q(P,"SELECT payload FROM loom.capacity_controls WHERE instance_id=$1",[I]),
+    ?assertEqual([loom_pg_records:encode(#capacity_control{id={worker_build,Scope},data=Other})],[B||{B}<-Left]).
 read_bytes(P,Table,Key,I,Id)->
     {ok,_,Rows}=q(P,["SELECT ",Key,",payload FROM loom.",Table," WHERE instance_id=$1 AND ",Key,"=$2"],[I,Id]),{ok,Rows}.
 host_bytes(R)->binary:replace(loom_pg_records:encode(R),<<"fixture_atom">>,<<"unloaded_host_pending_v6_2985729">>).

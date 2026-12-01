@@ -36,6 +36,7 @@ migrate(Config,Target) when is_integer(Target),Target>0,Target=<18 ->
                             6 -> ok = loom_pg_pending_v6:migrate(P);
                             10 -> ok = loom_pg_remote_v10:migrate(P);
                             13 -> ok = loom_pg_lifecycle_v13:migrate(P);
+                            18 -> ok = loom_pg_memory_v18:migrate(P);
                             _ -> ok
                         end,
                         {ok,1} = loom_pg_connection:query(P,"INSERT INTO loom.schema_migrations(version,checksum,catalog_checksum) VALUES ($1,$2,$3)",[V,Hash,catalog_hash(P)])
