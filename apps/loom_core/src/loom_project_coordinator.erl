@@ -54,7 +54,7 @@ init({Sup, P, Tasks, O}) ->
 %% tried again rather than refused. A refused save committed nothing.
 handle_call({workflow_command, Type, Context, Command}, From, State = #state{options = #{profile := embedded}})
         when (Type =:= pause orelse Type =:= unpause orelse Type =:= resolve_step orelse Type =:= reschedule_timer
-                 orelse Type =:= answer),
+                 orelse Type =:= set_breakpoints orelse Type =:= answer),
              not is_map_key(expected_revision, Command) ->
     unrevised({workflow_command_once, Type, Context, Command}, From, State, 5);
 handle_call({Tag, Type, Context, Command}, _, State = #state{options = #{profile := embedded}})
@@ -82,6 +82,13 @@ handle_call({Tag, Type, Context, Command}, _, State = #state{options = #{profile
                         {ok, Updated} -> {reply, {ok, Reply}, workflow_status(Updated, Statuses, State)};
                         Error -> {reply, Error, State}
                     catch error:stale_revision -> {reply, loom_workflow:error_result(stale_revision), State} end;
+                {breakpoints, List} ->
+                    W = loom_workflow:metadata(Project),
+                    Audit = (command_audit(Context, Command))#{<<"breakpoints">> => length(List)},
+                    paused_reply(Reply, State, fun() ->
+                        loom_workflow:save(Project#project{planning_context = #{workflow => W#{breakpoints => List}}},
+                            maps:get(statuses, W), State#state.options, workflow_breakpoints_set, Audit, [])
+                    end);
                 {reschedule, Id, Deadline} ->
                     Statuses = maps:get(statuses, loom_workflow:metadata(Project)),
                     Audit = (command_audit(Context, Command))#{<<"step_id">> => maps:get(step_id, Command),

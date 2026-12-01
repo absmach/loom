@@ -315,6 +315,7 @@ JSON-safe integers. Each route checks its corresponding native action, also on r
 | `schedule_retry` / `/schedule-retry` | `step_id`, `attempt_id`, `not_before_unix_ms` | Record one delayed retry intent; absolute positive JSON-safe UTC milliseconds |
 | `cancel_retry` / `/cancel-retry` | `schedule_command_id` | Cancel the referenced delayed retry intent |
 | `pause` / `/pause` | `reason` (`expected_revision` optional) | [Pause the run](../../docs/execution-primitives.md#pausing-a-run): no new attempt starts and a running journaled step stops at its next call; `409 run_paused` if it already is |
+| `set_breakpoints` / `/breakpoints` | `command_id`, `breakpoints` (0–16 of `{step_id, key_prefix?}`; `expected_revision` optional) | Replace [the run's breakpoints](../../docs/execution-primitives.md#breakpoints), where it pauses by itself; `422 unknown_step` for a step not in the run. Submissions take `breakpoints` too |
 | `unpause` / `/unpause` | `reason` (`expected_revision` optional) | Resume a paused run; `409 run_not_paused` otherwise |
 
 Inspect `get` and its `continuation` projection to discover eligibility and the

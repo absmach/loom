@@ -128,7 +128,7 @@ class Client:
         The ``command_id`` makes it idempotent: the same command returns the same
         run. ``options``: ``priority``, ``tags``, ``session``, ``ttl_ms``,
         ``idempotency_window_ms``, ``start_at_unix_ms`` or ``delay_ms``,
-        ``expected_definition_digest``."""
+        ``expected_definition_digest``, ``breakpoints``."""
         return self.post("/v1/runs", self._submission(command_id, workflow, version, input,
                                                       host_run_id, options))["workflow_id"]
 
@@ -408,6 +408,13 @@ class Client:
         if outcome == "completed":
             body["output"] = self._encode(output)
         return self.post(f"/v1/runs/{self._id(run_id)}/resolve-step", body)
+
+    def set_breakpoints(self, run_id: str, breakpoints: list, command_id: str) -> Any:
+        """Replace the run's breakpoints, where it pauses by itself:
+        ``[{"step_id": "publish"}, {"step_id": "agent", "key_prefix": "tool/refund/"}]``
+        (``[]`` clears them). ``submit(..., breakpoints=[...])`` sets them from the start."""
+        return self.post(f"/v1/runs/{self._id(run_id)}/breakpoints",
+                         {"command_id": command_id, "breakpoints": breakpoints})
 
     def reschedule_timer(self, run_id: str, step_id: str, reason: str, command_id: str,
                          wake_at_unix_ms: Optional[int] = None, delay_ms: Optional[int] = None) -> Any:

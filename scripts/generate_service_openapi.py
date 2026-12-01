@@ -54,9 +54,11 @@ SUBMIT = obj({"command_id": ID, "workflow": ID, "version": ID, "host_run_id": ID
               "priority": enum("low", "normal", "high", "critical"),
               "tags": array(string(64), 1, 16), "ttl_ms": integer(1000, 2592000000),
               "idempotency_window_ms": integer(1000, 31536000000),
-              "start_at_unix_ms": integer(), "delay_ms": integer(1, 31536000000)},
+              "start_at_unix_ms": integer(), "delay_ms": integer(1, 31536000000),
+              # Where the run pauses by itself (set_breakpoints replaces them later).
+              "breakpoints": array(obj({"step_id": ID, "key_prefix": string(256)}, ["key_prefix"]), 0, 16)},
              ["session", "expected_definition_digest", "priority", "tags", "ttl_ms", "idempotency_window_ms",
-              "start_at_unix_ms", "delay_ms"])
+              "start_at_unix_ms", "delay_ms", "breakpoints"])
 STATUS = enum("running", "waiting_for_approval", "paused", "cancelling", "completed", "failed", "rejected", "cancelled", "suspended", "held")
 PAGE = {"limit": integer(1, 100), "cursor": string(1024)}
 # A path and one operator, or an any_of / all_of group (components/schemas/Condition).
@@ -192,6 +194,9 @@ def generate():
     add("resolve_step", "post", run + "/resolve-step", body=obj({**REV, "step_id": ID,
         "outcome": enum("completed", "skipped"), "output": JSON_VALUE, "reason": string(4096)},
         optional=("expected_revision", "output")))
+    # Where a run pauses by itself: before an operation step, or a journaled call by key prefix.
+    add("set_breakpoints", "post", run + "/breakpoints", body=obj({**REV, "breakpoints": SUBMIT["properties"]["breakpoints"]},
+        optional=("expected_revision",)))
     # Move a sleeping or waiting step's timer: exactly one of wake_at_unix_ms and delay_ms.
     add("reschedule_timer", "post", run + "/reschedule", body=obj({**REV, "step_id": ID,
         "wake_at_unix_ms": integer(), "delay_ms": integer(0, 31536000000), "reason": string(4096)},

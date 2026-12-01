@@ -365,6 +365,42 @@ defmodule LoomCrashRecoveryTest do
     assert count(c, "either") == 3
   end
 
+  test "a run paused at a breakpoint stays paused across a restart, then runs the step once", c do
+    d = new("breakpoint") |> work("a") |> work("b", ["a"])
+
+    {:ok, %{workflow_id: run}} =
+      Loom.submit(
+        c.i,
+        @context,
+        Loom.Workflow.submission(d, "bp", "bp", %{}, breakpoints: [%{step_id: "b"}])
+      )
+
+    eventually(fn -> match?({:ok, %{status: :paused}}, Loom.get(c.i, @context, run)) end)
+
+    i = restart(c.spec)
+    Process.sleep(500)
+
+    assert {:ok, %{status: :paused, pause: %{breakpoint: %{step_id: "b"}}}} =
+             Loom.get(i, @context, run)
+
+    assert count(c, "b") == 0
+
+    eventually(fn ->
+      match?(
+        {:ok, _},
+        Loom.unpause(i, @context, %{
+          schema_version: 1,
+          command_id: "go",
+          workflow_id: run,
+          reason: "ok"
+        })
+      )
+    end)
+
+    {:ok, _} = await(i, run, :completed)
+    assert {count(c, "a"), count(c, "b")} == {1, 1}
+  end
+
   test "a sleep moved earlier wakes at its new time after a restart", c do
     d = new("moved-sleep") |> Loom.Workflow.sleep("pause", 600_000) |> work("b", ["pause"])
     run = submit(c.i, d, "moved-sleep")

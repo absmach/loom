@@ -544,7 +544,12 @@ schema(submission) -> object(#{schema_version => version, command_id => id,
     start_at_unix_ms => {optional, {integer, 0, ?MAX_INTEGER}},
     delay_ms => {optional, {integer, 1, 31536000000}},
     parent_run => {optional, object(#{workflow_id => id, step_id => id, attempt_id => id,
-        span_id => {optional, id}})}});
+        span_id => {optional, id}})},
+    %% Pause by itself at these points (loom_breakpoint).
+    breakpoints => {optional, breakpoints}});
+%% Replace a live run's breakpoints (loom_breakpoint); [] clears them.
+schema(set_breakpoints) -> object(#{schema_version => version, command_id => id, workflow_id => id,
+    expected_revision => {optional, revision}, breakpoints => breakpoints});
 schema(question_answer) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, question_id => id,
     question_revision => revision, answer => json});
@@ -712,6 +717,8 @@ check(digest, Value, Path) ->
 check({text, Max}, Value, Path) ->
     require(is_binary(Value) andalso byte_size(Value) =< Max, Path, invalid_text),
     require(unicode:characters_to_binary(Value, utf8, utf8) =:= Value, Path, invalid_utf8);
+check(breakpoints, Value, Path) ->
+    check({list, object(#{step_id => id, key_prefix => {optional, {text, 256}}}), 0, 16}, Value, Path);
 check(ramp, null, _) -> ok;
 check(ramp, Value, Path) ->
     check(object(#{build => id, percent => {integer, 1, 99},

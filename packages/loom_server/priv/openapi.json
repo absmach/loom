@@ -2434,6 +2434,32 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 31536000000
+                  },
+                  "breakpoints": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "step_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "x-max-utf8-bytes": 256
+                        },
+                        "key_prefix": {
+                          "type": "string",
+                          "minLength": 0,
+                          "maxLength": 256,
+                          "x-max-utf8-bytes": 256
+                        }
+                      },
+                      "required": [
+                        "step_id"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0,
+                    "maxItems": 16
                   }
                 },
                 "required": [
@@ -2998,6 +3024,32 @@
                           "type": "integer",
                           "minimum": 1,
                           "maximum": 31536000000
+                        },
+                        "breakpoints": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "step_id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "x-max-utf8-bytes": 256
+                              },
+                              "key_prefix": {
+                                "type": "string",
+                                "minLength": 0,
+                                "maxLength": 256,
+                                "x-max-utf8-bytes": 256
+                              }
+                            },
+                            "required": [
+                              "step_id"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "minItems": 0,
+                          "maxItems": 16
                         }
                       },
                       "required": [
@@ -3229,6 +3281,32 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 31536000000
+                  },
+                  "breakpoints": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "step_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "x-max-utf8-bytes": 256
+                        },
+                        "key_prefix": {
+                          "type": "string",
+                          "minLength": 0,
+                          "maxLength": 256,
+                          "x-max-utf8-bytes": 256
+                        }
+                      },
+                      "required": [
+                        "step_id"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0,
+                    "maxItems": 16
                   },
                   "key": {
                     "type": "string",
@@ -5903,6 +5981,32 @@
                     "minimum": 1,
                     "maximum": 31536000000
                   },
+                  "breakpoints": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "step_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "x-max-utf8-bytes": 256
+                        },
+                        "key_prefix": {
+                          "type": "string",
+                          "minLength": 0,
+                          "maxLength": 256,
+                          "x-max-utf8-bytes": 256
+                        }
+                      },
+                      "required": [
+                        "step_id"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0,
+                    "maxItems": 16
+                  },
                   "span_id": {
                     "type": "string",
                     "minLength": 1,
@@ -6571,6 +6675,185 @@
                   "step_id",
                   "outcome",
                   "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "x-max-bytes": 131072
+        }
+      }
+    },
+    "/v1/runs/{run}/breakpoints": {
+      "post": {
+        "operationId": "set_breakpoints",
+        "summary": "Set breakpoints",
+        "parameters": [
+          {
+            "name": "run",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "x-max-utf8-bytes": 256
+            }
+          }
+        ],
+        "x-reject-unknown-query-fields": true,
+        "x-service-role": "authenticated application/operator principal (worker-only credentials excluded)",
+        "x-native-authorization": "Required in addition to service roles, including replay",
+        "responses": {
+          "200": {
+            "description": "Success or recorded command receipt; acceptance is not completion.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Projection"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "command_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "x-max-utf8-bytes": 256
+                  },
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "breakpoints": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "step_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256,
+                          "x-max-utf8-bytes": 256
+                        },
+                        "key_prefix": {
+                          "type": "string",
+                          "minLength": 0,
+                          "maxLength": 256,
+                          "x-max-utf8-bytes": 256
+                        }
+                      },
+                      "required": [
+                        "step_id"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 0,
+                    "maxItems": 16
+                  }
+                },
+                "required": [
+                  "command_id",
+                  "breakpoints"
                 ],
                 "additionalProperties": false
               }

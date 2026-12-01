@@ -461,6 +461,15 @@ export class Client {
   }
 
   /**
+   * Replace a run's breakpoints, where it pauses by itself: { command_id,
+   * breakpoints: [{ step_id, key_prefix? }] } ([] clears them). Submissions take
+   * `breakpoints` too.
+   */
+  async setBreakpoints(runId, body) {
+    return this.post(`/v1/runs/${encodeURIComponent(runId)}/breakpoints`, body);
+  }
+
+  /**
    * Move the timer of a step that sleeps or waits: { command_id, step_id,
    * wake_at_unix_ms or delay_ms (0: now), reason }. Clamped to between now
    * and the run's deadline; resolves { deadline_unix_ms }.

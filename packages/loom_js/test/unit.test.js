@@ -298,6 +298,14 @@ test("resolveStep posts the outcome, output and reason", async () => {
   assert.deepEqual(calls[0].body, { command_id: "c", step_id: "hold", outcome: "completed", output: { ok: 1 }, reason: "lost" });
 });
 
+test("setBreakpoints posts the breakpoints", async () => {
+  const { impl, calls } = fakeFetch([{ body: { accepted: true } }]);
+  const client = new Client({ url: "http://loom", token: "t", fetch: impl });
+  await client.setBreakpoints("r/1", { command_id: "c", breakpoints: [{ step_id: "agent", key_prefix: "tool/refund/" }] });
+  assert.equal(calls[0].url, "http://loom/v1/runs/r%2F1/breakpoints");
+  assert.deepEqual(calls[0].body.breakpoints, [{ step_id: "agent", key_prefix: "tool/refund/" }]);
+});
+
 test("rescheduleTimer posts the new time and reason", async () => {
   const { impl, calls } = fakeFetch([{ body: { accepted: true, deadline_unix_ms: 5 } }]);
   const client = new Client({ url: "http://loom", token: "t", fetch: impl });

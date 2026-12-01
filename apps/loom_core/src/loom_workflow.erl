@@ -392,6 +392,7 @@ summary(Project) ->
         compensates => maps:get(compensates, W, null),
         compensation => maps:get(compensation, W, null),
         pause => maps:get(pause, W, null),
+        breakpoints => loom_breakpoint:current(W),
         replayed_from => maps:get(replayed_from, W, null),
         rewound_from => maps:get(rewound_from, W, null),
         schedule => maps:get(schedule, W, null),
@@ -456,7 +457,7 @@ prepare_fresh(Type, Project, Command, Digest, Options) ->
         loom_admission_hold:cancellable(Project, loom_store:workflow_records(loom_services:store(Options), executions, Project#project.id)))),
     %% Pause and unpause may omit the revision: an operator stopping an agent
     %% should not race the run's own progress.
-    Expected = case lists:member(Type, [pause, unpause, resolve_step, reschedule_timer, answer]) of
+    Expected = case lists:member(Type, [pause, unpause, resolve_step, reschedule_timer, set_breakpoints, answer]) of
         true -> maps:get(expected_revision, Command, maps:get(revision, W));
         false -> maps:get(expected_revision, Command)
     end,
@@ -539,6 +540,11 @@ command_action(reschedule_timer, Project, #{step_id := StepId} = Command, _) ->
                     {ok, {reschedule, TaskId, max(Now, min(Wanted, maps:get(deadline, W)))}};
                 _ -> error_result(step_not_waiting)
             end
+    end;
+command_action(set_breakpoints, Project, #{breakpoints := Bs}, _) ->
+    case loom_breakpoint:set(Project, Bs) of
+        {ok, List} -> {ok, {breakpoints, List}};
+        Error -> Error
     end;
 command_action(unpause, Project, _, _) ->
     case maps:is_key(pause, metadata(Project)) of true -> {ok, unpause}; false -> error_result(run_not_paused) end;

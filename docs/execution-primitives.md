@@ -1275,6 +1275,38 @@ refused with `run_paused`, unpausing a running one with `run_not_paused`; policy
 actions `pause` and `unpause`. The signal name `loom:unpause` is reserved for the
 engine.
 
+### Breakpoints
+
+A breakpoint pauses a run by itself where you want to look: before a step starts,
+or before an agent's next call to a tool. Give them with the submission, or set
+them on a live run:
+
+```elixir
+Loom.Workflow.submission(d, id, id, input,
+  breakpoints: [%{step_id: "publish"}, %{step_id: "agent", key_prefix: "tool/refund/"}])
+
+Loom.set_breakpoints(i, context, %{command_id: "bp-1", workflow_id: run,
+  breakpoints: [%{step_id: "agent", key_prefix: "tool/"}]})
+```
+
+`breakpoints` on `POST /v1/runs` (and `submit` in every client), and
+`POST /v1/runs/:id/breakpoints` (`setBreakpoints`, `set_breakpoints`,
+`SetBreakpoints`) to replace them; `[]` clears them.
+
+- **`step_id` alone** pauses the run before that operation step starts an attempt.
+- **With `key_prefix`** it pauses the run when journaled code in that step begins a
+  call or `spawn` whose journal key starts with it, such as an AI adapter's
+  `tool/refund/<call_id>`. The step stops at that call as at any pause: earlier
+  calls are recorded, this one has not run.
+- **A hit** is the run's pause: status `paused`, `pause.breakpoint` with the step
+  (and `key`), `actor_id` `loom`, event `workflow_breakpoint_hit`. It uses the
+  breakpoint up, so **unpause** goes on from there (making the call it stopped at)
+  until the next one; set it again to stop there again. Inspect the run, answer or
+  signal it, or [rewind](#rewind-from-a-step) it with a corrected input instead.
+- **Limits:** at most 16 per run, each naming a step of the run (`unknown_step`
+  otherwise when set on a live run); the run reports those left as `breakpoints`.
+  Hits survive restarts like any pause. Policy action `set_breakpoints`.
+
 ## Completing or skipping a stuck step
 
 A step can wait for something that will never come: a lost approval message, a

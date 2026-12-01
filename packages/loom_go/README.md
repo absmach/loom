@@ -129,6 +129,7 @@ run, err := app.WaitFor(ctx, id) // until it finishes, or ctx ends
 | `Pause`, `Unpause`, `Rewind`, `Fork`, `Replay` | Control a run; `Fork` rewinds a run that is still active ([forking](../../docs/execution-primitives.md#forking-a-run-that-is-still-active)) |
 | `Answer` | [Answer a question](../../docs/execution-primitives.md#asking-a-person-from-agent-code) a step asked |
 | `RescheduleTimer` | [Move a sleeping or waiting step's timer](../../docs/execution-primitives.md#moving-a-steps-timer); the zero time wakes it now |
+| `SetBreakpoints` | [Where the run pauses by itself](../../docs/execution-primitives.md#breakpoints); `Submission.Breakpoints` sets them from the start |
 | `ResolveStep` | [Complete or skip a stuck step](../../docs/execution-primitives.md#completing-or-skipping-a-stuck-step) |
 | `SendMessage`, `MessageWithStart`, `Query`, `SendRequest`, `UpdateMetadata` | Talk to a running run |
 | `BulkSelect`, `BulkPreview`, `BulkResult` | Act on the runs a search selects |

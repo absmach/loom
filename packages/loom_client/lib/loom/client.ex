@@ -274,6 +274,10 @@ defmodule Loom.Client do
   def resolve_step(client, id, command),
     do: request(client, :post, path(id) <> "/resolve-step", command)
 
+  @doc "Replace a run's breakpoints, where it pauses by itself. See `Loom.set_breakpoints/3`."
+  def set_breakpoints(client, id, command),
+    do: request(client, :post, path(id) <> "/breakpoints", command)
+
   @doc "Move the timer of a step that sleeps or waits. See `Loom.reschedule_timer/3`."
   def reschedule_timer(client, id, command),
     do: request(client, :post, path(id) <> "/reschedule", command)

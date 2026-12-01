@@ -793,6 +793,64 @@ defmodule Loom.Server.RemoteJournalTest do
     assert {:error, %{status: 422}} = W.journal_begin(c.worker, bad)
   end
 
+  test "a breakpoint set over HTTP pauses a remote worker before a matching call", c do
+    bps = %{
+      "command_id" => "bp",
+      "breakpoints" => [%{"step_id" => "draft", "key_prefix" => "tool/refund/"}]
+    }
+
+    assert {:ok, %{"accepted" => true}} = Loom.Client.set_breakpoints(c.app, c.id, bps)
+
+    assert {:error, %{status: 422, response: %{"error" => %{"code" => "unknown_step"}}}} =
+             Loom.Client.set_breakpoints(c.app, c.id, %{
+               bps
+               | "command_id" => "bad",
+                 "breakpoints" => [%{"step_id" => "x"}]
+             })
+
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+
+    call = fn attempt, key ->
+      Map.merge(attempt, %{"key" => key, "effect" => "read_only", "input" => %{}})
+    end
+
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, call.(first, "tool/search/1"))
+
+    assert {:ok, _} =
+             W.journal_commit(
+               c.worker,
+               Map.merge(first, %{
+                 "key" => "tool/search/1",
+                 "outcome" => "completed",
+                 "result" => 1
+               })
+             )
+
+    # The refund call hits the breakpoint: the run pauses and the worker yields.
+    assert {:ok, %{"state" => "yield"}} = W.journal_begin(c.worker, call.(first, "tool/refund/1"))
+    assert {:ok, _} = W.complete(c.worker, yielded(first, "tool/refund/1#pause:x"))
+
+    {:ok, run} = Loom.Client.get(c.app, c.id)
+
+    assert %{
+             "status" => "paused",
+             "pause" => %{"breakpoint" => %{"key" => "tool/refund/1"}},
+             "breakpoints" => []
+           } = run
+
+    assert {:ok, _} =
+             Loom.Client.unpause(c.app, c.id, %{"command_id" => "go", "reason" => "checked"})
+
+    second = claim(c, 2)
+    assert {:ok, _} = W.start(c.worker, second)
+
+    assert {:ok, %{"state" => "completed"}} =
+             W.journal_begin(c.worker, call.(second, "tool/search/1"))
+
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, call.(second, "tool/refund/1"))
+  end
+
   test "an operator wakes a remote worker's sleep now over HTTP", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)

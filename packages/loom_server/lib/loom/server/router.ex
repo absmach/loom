@@ -46,6 +46,7 @@ defmodule Loom.Server.Router do
     "unpause" => :unpause,
     "resolve-step" => :resolve_step,
     "reschedule" => :reschedule_timer,
+    "breakpoints" => :set_breakpoints,
     "answers" => :answer
   }
 
@@ -1363,7 +1364,8 @@ defmodule Loom.Server.Router do
              "ttl_ms",
              "idempotency_window_ms",
              "start_at_unix_ms",
-             "delay_ms"
+             "delay_ms",
+             "breakpoints"
            ]),
          key = {body["workflow"], body["version"]},
          true <- key in p.workflows,
@@ -1375,14 +1377,15 @@ defmodule Loom.Server.Router do
          {:ok, tags} <- tags(body),
          {:ok, ttl} <- ttl(body),
          {:ok, window} <- window(body),
-         {:ok, delay} <- delay(body) do
+         {:ok, delay} <- delay(body),
+         {:ok, breakpoints} <- breakpoints(body) do
       command =
         Loom.Workflow.submission(
           definition,
           body["command_id"],
           body["host_run_id"],
           input,
-          priority ++ tags ++ ttl ++ window ++ delay
+          priority ++ tags ++ ttl ++ window ++ delay ++ breakpoints
         )
 
       command = if session, do: Map.put(command, :session, session), else: command
@@ -1394,6 +1397,18 @@ defmodule Loom.Server.Router do
       {:error, code} -> {:error, %{code: code}}
     end
   end
+
+  # Where the run pauses by itself (loom_breakpoint).
+  defp breakpoints(%{"breakpoints" => list}) do
+    case Command.object(%{"breakpoints" => list}, [
+           {:breakpoints, {:objects, [:step_id, {:key_prefix, :optional}], 0, 16}}
+         ]) do
+      {:ok, %{breakpoints: bps}} -> {:ok, [breakpoints: bps]}
+      _ -> {:error, :invalid_request}
+    end
+  end
+
+  defp breakpoints(_), do: {:ok, []}
 
   defp priority(%{"priority" => p}) when p in ~w(low normal high critical),
     do: {:ok, [priority: String.to_existing_atom(p)]}

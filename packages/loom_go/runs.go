@@ -29,6 +29,8 @@ type Submission struct {
 	// StartAtUnixMs or DelayMs start the run later.
 	StartAtUnixMs int64 `json:"start_at_unix_ms,omitempty"`
 	DelayMs       int64 `json:"delay_ms,omitempty"`
+	// Breakpoints pause the run by itself (see SetBreakpoints).
+	Breakpoints []Breakpoint `json:"breakpoints,omitempty"`
 }
 
 // Run is a run projection as the service returns it: status, steps, outputs and
@@ -298,6 +300,22 @@ func (c *Client) Answer(ctx context.Context, id, stepID, key string, answer any,
 		body["key"] = key
 	}
 	return c.command(ctx, "/v1/runs/"+escape(id)+"/answers", body)
+}
+
+// Breakpoint is where a run pauses by itself: before operation step StepID
+// starts, or with KeyPrefix when journaled code in it begins a call whose key
+// starts with KeyPrefix. A hit is used up.
+type Breakpoint struct {
+	StepID    string `json:"step_id"`
+	KeyPrefix string `json:"key_prefix,omitempty"`
+}
+
+// SetBreakpoints replaces a run's breakpoints (none clears them).
+func (c *Client) SetBreakpoints(ctx context.Context, id string, breakpoints []Breakpoint, commandID string) (map[string]any, error) {
+	if breakpoints == nil {
+		breakpoints = []Breakpoint{}
+	}
+	return c.command(ctx, "/v1/runs/"+escape(id)+"/breakpoints", map[string]any{"command_id": commandID, "breakpoints": breakpoints})
 }
 
 // RescheduleTimer moves the timer of a step that sleeps or waits to wakeAt

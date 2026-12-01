@@ -121,31 +121,37 @@ enqueue(T, Plan, S) ->
     loom_store:transaction(store(S), fun() ->
         case loom_store:get(store(S), projects, T#task.project_id) of
             {ok, P = #project{status = active}} ->
-                case loom_continuation:admission(P, T, store(S)) of
-                    {error, Reason} -> {limit, Reason};
-                    {ok, Number} ->
-                        case loom_progress_guard:admit(P, T, store(S), Plan) of
-                            {ok, Repair} ->
-                                %% An open circuit breaker holds the step before it
-                                %% takes any rate-limit units.
-                                case loom_circuit_breaker:admit(S#state.options, P, T, store(S)) of
-                                    ok ->
-                                        Closed = cleared(P, T, circuit_waits),
-                                        case loom_rate_limit:admit(S#state.options, Closed, T, store(S)) of
-                                            ok -> enqueue_admitted(cleared(Closed, T, rate_waits), T, Number, Repair, S);
-                                            {wait, At, Names} -> held(P, Closed, T, At, Names, rate_waits, S);
-                                            {error, _} -> {limit, rate_limiter_not_configured}
-                                        end;
-                                    {wait, At, Names} -> held(P, P, T, At, Names, circuit_waits, S);
-                                    {fail, _} -> {limit, circuit_open};
-                                    {error, _} -> {limit, circuit_breaker_not_configured}
-                                end;
-                            Other -> Other
-                        end
+                %% A breakpoint on this step pauses the run before it starts.
+                case loom_breakpoint:at_step(P, T, S#state.options) of
+                    paused -> inactive;
+                    none -> enqueue_open(P, T, Plan, S)
                 end;
             _ -> inactive
         end
     end).
+enqueue_open(P, T, Plan, S) ->
+    case loom_continuation:admission(P, T, store(S)) of
+        {error, Reason} -> {limit, Reason};
+        {ok, Number} ->
+            case loom_progress_guard:admit(P, T, store(S), Plan) of
+                {ok, Repair} ->
+                    %% An open circuit breaker holds the step before it
+                    %% takes any rate-limit units.
+                    case loom_circuit_breaker:admit(S#state.options, P, T, store(S)) of
+                        ok ->
+                            Closed = cleared(P, T, circuit_waits),
+                            case loom_rate_limit:admit(S#state.options, Closed, T, store(S)) of
+                                ok -> enqueue_admitted(cleared(Closed, T, rate_waits), T, Number, Repair, S);
+                                {wait, At, Names} -> held(P, Closed, T, At, Names, rate_waits, S);
+                                {error, _} -> {limit, rate_limiter_not_configured}
+                            end;
+                        {wait, At, Names} -> held(P, P, T, At, Names, circuit_waits, S);
+                        {fail, _} -> {limit, circuit_open};
+                        {error, _} -> {limit, circuit_breaker_not_configured}
+                    end;
+                Other -> Other
+            end
+    end.
 enqueue_admitted(P, T, Number, Repair, S) ->
     EId = loom_store:next_id(store(S), "execution"),
     Now = loom_clock:now_ms(),

@@ -669,6 +669,28 @@ defmodule Loom do
       end)
 
   @doc """
+  Replaces a live run's breakpoints, for an operator debugging it: the run
+  pauses by itself when it reaches one (see `Loom.Workflow.submission/5`'s
+  `breakpoints:` to set them from the start).
+
+      Loom.set_breakpoints(i, ctx, %{command_id: "bp-1", workflow_id: run,
+        breakpoints: [%{step_id: "publish"}, %{step_id: "agent", key_prefix: "tool/refund/"}]})
+
+  `%{step_id: s}` pauses before operation step `s` starts; with `key_prefix:`, when
+  journaled code in step `s` begins a call or spawn whose key starts with it. A hit
+  pauses the run (`pause.breakpoint` names it, event `workflow_breakpoint_hit`)
+  and uses the breakpoint up; `unpause/3` goes on. At most 16; `[]` clears them;
+  a step not in the run is `unknown_step`. `expected_revision` is optional.
+  Policy action `set_breakpoints`.
+  """
+  @spec set_breakpoints(instance(), context(), map()) :: result()
+  def set_breakpoints(instance, context, command),
+    do:
+      call(fn ->
+        :loom_control.set_breakpoints(instance, context, Map.put_new(command, :schema_version, 1))
+      end)
+
+  @doc """
   Moves the timer of a step that sleeps or waits, for an operator: wake a sleep
   now or later, or give a wait more (or less) time before its timeout. Covers
   sleep and wait steps and journaled steps that yielded at a sleep, wait,

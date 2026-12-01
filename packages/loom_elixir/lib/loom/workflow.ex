@@ -292,7 +292,8 @@ defmodule Loom.Workflow do
           :ttl_ms,
           :idempotency_window_ms,
           :start_at_unix_ms,
-          :delay_ms
+          :delay_ms,
+          :breakpoints
         ])
       )
     )

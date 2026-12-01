@@ -158,7 +158,7 @@ begin_call(Options, Envelope, #{key := Key} = Request) ->
                         case current(Store, Options, Envelope) of
                             {ok, E} ->
                                 Spec = {Kind, Effect, Digest, Pause}, Policy = recovery(Options, Envelope),
-                                Reply = case run_pause(Store, Envelope, Key, Kind) of
+                                Reply = case run_pause(Options, Store, Envelope, Key, Kind) of
                                     {paused, Command} -> pause_entry(Store, Envelope, E, Key, Command);
                                     running when Breaker =:= none -> begin_current(Store, Envelope, E, Key, Spec, Policy);
                                     running -> guarded(Options, Store, Envelope, E, Key, Spec, Policy, Breaker, Wait)
@@ -212,17 +212,19 @@ answer_signal() -> <<"loom:answer">>.
 
 %% A paused run (loom_workflow pause): a call or spawn that would run now
 %% yields instead; a recorded result is still returned.
-run_pause(Store, #{workflow_id := W} = Envelope, Key, Kind) when Kind =:= call; Kind =:= spawn ->
+run_pause(Options, Store, #{workflow_id := W, task_id := T} = Envelope, Key, Kind) when Kind =:= call; Kind =:= spawn ->
     {ok, P} = loom_store:get(Store, projects, W),
-    case loom_workflow:metadata(P) of
-        #{pause := #{command_id := Command}} ->
-            case loom_store:get(Store, journal_entries, id(Envelope, Key)) of
-                {ok, #journal_entry{data = #{status := S}}} when S =/= open -> running;
-                _ -> {paused, Command}
-            end;
-        _ -> running
+    Recorded = case loom_store:get(Store, journal_entries, id(Envelope, Key)) of
+        {ok, #journal_entry{data = #{status := S}}} when S =/= open -> true;
+        _ -> false
+    end,
+    case {loom_workflow:metadata(P), Recorded} of
+        {_, true} -> running;
+        {#{pause := #{command_id := Command}}, false} -> {paused, Command};
+        %% A breakpoint on this call (loom_breakpoint) pauses the run here.
+        _ -> loom_breakpoint:at_call(P, T, Key, Options)
     end;
-run_pause(_, _, _, _) -> running.
+run_pause(_, _, _, _, _) -> running.
 
 %% The step waits for the unpause under `<key>#pause:<command>`, like a sleep.
 pause_entry(Store, Envelope, E, Key, Command) ->

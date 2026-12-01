@@ -85,6 +85,11 @@ defmodule Loom.Server.Command do
       {:output, {:optional, :json}},
       :reason
     ],
+    set_breakpoints: [
+      :command_id,
+      {:expected_revision, :optional},
+      {:breakpoints, {:objects, [:step_id, {:key_prefix, :optional}], 0, 16}}
+    ],
     reschedule_timer: [
       :command_id,
       {:expected_revision, :optional},

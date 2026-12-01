@@ -928,6 +928,9 @@ class RunClientTest(unittest.TestCase):
         self.assertEqual(calls[-1], ("POST", "/v1/runs/w1/resolve-step",
                                      {"command_id": "r1", "step_id": "hold", "outcome": "skipped",
                                       "reason": "not needed"}))
+        c.set_breakpoints("w1", [{"step_id": "agent", "key_prefix": "tool/refund/"}], "b1")
+        self.assertEqual(calls[-1], ("POST", "/v1/runs/w1/breakpoints",
+                                     {"command_id": "b1", "breakpoints": [{"step_id": "agent", "key_prefix": "tool/refund/"}]}))
         c.reschedule_timer("w1", "nap", "wake now", "m1", delay_ms=0)
         self.assertEqual(calls[-1], ("POST", "/v1/runs/w1/reschedule",
                                      {"command_id": "m1", "step_id": "nap", "reason": "wake now", "delay_ms": 0}))
