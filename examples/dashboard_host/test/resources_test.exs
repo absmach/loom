@@ -52,7 +52,14 @@ defmodule DashboardHost.ResourcesTest do
     assert has_element?(view, ".loom-workflow-description", "Draft a product brief")
     assert has_element?(view, ".loom-workflow-card footer", "3 steps · 1 gate")
     assert has_element?(view, ".loom-workflow-activity", "Linked sample · last 24 hours")
-    assert has_element?(view, "#service-identity", "Environment: Demo")
+
+    assert has_element?(
+             view,
+             "#service-identity",
+             "Environment: " <>
+               Application.fetch_env!(:dashboard_host, :service_identity).environment
+           )
+
     assert has_element?(view, ".loom-registry-entry a[href='/loom/runs/#{id}?workspace=studio']")
     assert has_element?(view, ".loom-resource-schema", "Definition identity")
     refute has_element?(view, "#run-filters")

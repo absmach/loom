@@ -108,7 +108,7 @@ defmodule DashboardHost.CapacityTest do
   defp filter_cohort(view, query) do
     view |> element("#execution-back-runs") |> render_click()
     view |> form("#run-filters", filters: %{q: query}) |> render_change()
-    view |> element("#runs-view-execution") |> render_click()
+    open_view(view, "execution")
   end
 
   test "reservation panel observes runtime outstanding limit independently of worker controls" do
@@ -397,5 +397,16 @@ defmodule DashboardHost.CapacityTest do
                DashboardHost.Demo.context(),
                command.command_id
              )
+  end
+
+  # The Usage and Execution views left the Runs tabs (they are their own pages);
+  # their Runs links keep working and carry the current cohort.
+  defp open_view(view, name) do
+    params = :sys.get_state(view.pid).socket.assigns.params
+
+    render_patch(
+      view,
+      Loom.Dashboard.Live.path("/loom", params |> Map.delete("id") |> Map.put("view", name))
+    )
   end
 end

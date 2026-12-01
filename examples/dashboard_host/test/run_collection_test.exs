@@ -133,7 +133,7 @@ defmodule DashboardHost.RunCollectionTest do
     assert state(view).params["columns"] == "updated,revision"
     assert has_element?(view, "#runs-table th[data-column=updated]")
     refute has_element?(view, "#runs-table th[data-column=created]")
-    view |> element("#runs-view-usage") |> render_click()
+    open_view(view, "usage")
     assert state(view).params["columns"] == "updated,revision"
 
     view
@@ -146,7 +146,7 @@ defmodule DashboardHost.RunCollectionTest do
     render_change(view, "run_columns", %{"columns" => %{"_none" => "1"}})
     assert state(view).params["columns"] == "none"
     refute has_element?(view, "#runs-table th[data-column]")
-    view |> element("#runs-view-usage") |> render_click()
+    open_view(view, "usage")
 
     view
     |> element(
@@ -194,5 +194,16 @@ defmodule DashboardHost.RunCollectionTest do
            ]
 
     refute state(view).next_cursor == boundary
+  end
+
+  # The Usage and Execution views left the Runs tabs (they are their own pages);
+  # their Runs links keep working and carry the current cohort.
+  defp open_view(view, name) do
+    params = :sys.get_state(view.pid).socket.assigns.params
+
+    render_patch(
+      view,
+      Loom.Dashboard.Live.path("/loom", params |> Map.delete("id") |> Map.put("view", name))
+    )
   end
 end

@@ -105,9 +105,12 @@ defmodule Loom.Dashboard.Live do
 
   @impl true
   def handle_params(params, _, socket) do
+    # An old Runs link with view=execution opens Capacity and limits with its
+    # cohort. A patch (same LiveView and session) keeps what the operator has in
+    # progress there, such as a draft or a frozen preview, as the back link does.
     if socket.assigns.live_action == :index and RunsView.resolve(params) == "execution" do
       {:noreply,
-       push_navigate(socket,
+       push_patch(socket,
          to:
            Resources.execution_path(
              socket.assigns.base_path,

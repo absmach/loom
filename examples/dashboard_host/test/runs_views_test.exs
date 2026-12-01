@@ -35,11 +35,11 @@ defmodule DashboardHost.RunsViewsTest do
       assert_receive {:trace, ^pid, :call, {Loom, :history, _}}
       assert has_element?(view, "#finish-history")
       refute has_element?(view, "#runs-table")
-      view |> element("#runs-view-usage") |> render_click()
+      open_view(view, "usage")
       assert has_element?(view, "#cohort-usage")
       refute has_element?(view, "#finish-history")
       view |> element("#usage-runs-back") |> render_click()
-      view |> element("#runs-view-execution") |> render_click()
+      open_view(view, "execution")
       assert_receive {:trace, ^pid, :call, {Loom, :telemetry, _}}
       assert has_element?(view, "#execution-capacity")
       assert has_element?(view, "#capacity-control")
@@ -114,5 +114,16 @@ defmodule DashboardHost.RunsViewsTest do
     assert params["view"] == "usage"
     assert params["budget"] == "unknown-receipt"
     assert params["q"] == "changed"
+  end
+
+  # The Usage and Execution views left the Runs tabs (they are their own pages);
+  # their Runs links keep working and carry the current cohort.
+  defp open_view(view, name) do
+    params = :sys.get_state(view.pid).socket.assigns.params
+
+    render_patch(
+      view,
+      Loom.Dashboard.Live.path("/loom", params |> Map.delete("id") |> Map.put("view", name))
+    )
   end
 end

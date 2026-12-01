@@ -26,7 +26,7 @@ defmodule DashboardHost.Layouts do
   def sample_run(assigns) do
     ~H"""
     <.form
-      :if={@access.workspace == "studio" && @access.context.actor.id == "demo-operator"}
+      :if={Map.get(@access, :workspace) == "studio" && @access.context.actor.id == "demo-operator"}
       for={%{}}
       action="/demo/runs"
       method="post"

@@ -299,7 +299,7 @@ defmodule DashboardHost.BudgetTest do
   test "worker and admission drafts and receipt bookmarks remain independent of budget changes" do
     view = open()
     view |> element("#usage-runs-back") |> render_click()
-    view |> element("#runs-view-execution") |> render_click()
+    open_view(view, "execution")
     workers = :sys.get_state(view.pid).socket.assigns.capacity.snapshot
     view |> element("#capacity-edit") |> render_click()
 
@@ -370,7 +370,7 @@ defmodule DashboardHost.BudgetTest do
     assert state(view).command == nil
     refute has_element?(view, "#budget-confirm")
     view |> element("#usage-runs-back") |> render_click()
-    view |> element("#runs-view-execution") |> render_click()
+    open_view(view, "execution")
     assert has_element?(view, "#capacity-current")
     assert has_element?(view, "#outstanding-current")
   end
@@ -508,5 +508,16 @@ defmodule DashboardHost.BudgetTest do
     assert html =~ "original mode is restored"
     assert html =~ "unknown accounting history"
     assert snapshot().budget_microunits == 20
+  end
+
+  # The Usage and Execution views left the Runs tabs (they are their own pages);
+  # their Runs links keep working and carry the current cohort.
+  defp open_view(view, name) do
+    params = :sys.get_state(view.pid).socket.assigns.params
+
+    render_patch(
+      view,
+      Loom.Dashboard.Live.path("/loom", params |> Map.delete("id") |> Map.put("view", name))
+    )
   end
 end

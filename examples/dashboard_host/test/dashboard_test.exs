@@ -69,7 +69,7 @@ defmodule DashboardHostTest do
     end
 
     view |> element("#usage-runs-back") |> render_click()
-    view |> element("#runs-view-execution") |> render_click()
+    open_view(view, "execution")
     Application.put_env(:dashboard_host, :allow_capacity, false)
     on_exit(fn -> Application.delete_env(:dashboard_host, :allow_capacity) end)
     send(view.pid, :refresh)
@@ -682,7 +682,7 @@ defmodule DashboardHostTest do
     Enum.each(ids, &ready/1)
     {:ok, view, _} = live(build_conn(), "/loom?q=#{title}")
     assert has_element?(view, "#aggregate-total strong", "21")
-    view |> element("#runs-view-usage") |> render_click()
+    open_view(view, "usage")
     assert_patch(view)
     assert has_element?(view, "#usage-coverage", "42 stored attempts")
 
@@ -1120,5 +1120,16 @@ defmodule DashboardHostTest do
       Process.sleep(20)
       eventually(fun, remaining - 1)
     end
+  end
+
+  # The Usage and Execution views left the Runs tabs (they are their own pages);
+  # their Runs links keep working and carry the current cohort.
+  defp open_view(view, name) do
+    params = :sys.get_state(view.pid).socket.assigns.params
+
+    render_patch(
+      view,
+      Loom.Dashboard.Live.path("/loom", params |> Map.delete("id") |> Map.put("view", name))
+    )
   end
 end
