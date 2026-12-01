@@ -276,9 +276,10 @@ def support(ctx):
   tool runs once with the approved (or edited) arguments, or the model gets
   `{"loom_outcome": "rejected", ...}` (`on_rejected` replaces it). The SDK's own
   `needs_approval` is turned off for them ([approving tool calls](../../docs/execution-primitives.md#approving-tool-calls)).
-- `JournaledMCPServer(ctx, server, effect=..., effects={})` journals MCP tool calls
+- `JournaledMCPServer(ctx, server, effect=..., effects={}, approval={...})` journals MCP tool calls
   under `mcp/<server>/<call_id>`. MCP annotations are hints, so mark read-only tools
-  in `effects` yourself.
+  in `effects` yourself. `approval` asks a person before MCP tools run, as for
+  `journaled_tools`; the server's own `require_approval` is turned off for those tools.
 
 - `rate_limits=[RateLimit(limiter, units=1, limit_key=None, wait_ms=10000, settle=None)]`
   on `JournaledModelProvider` or `JournaledModel` makes every model call take units

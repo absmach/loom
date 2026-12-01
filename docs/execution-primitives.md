@@ -1460,7 +1460,9 @@ tools: journaledTools(ctx, { issueRefund, sendEmail, search }, {
 ```
 
 `journaled_tools(ctx, tools, approval={...})` does the same for the OpenAI Agents
-SDK. When the model calls such a tool, the step asks under
+SDK, and `JournaledMCPServer(ctx, server, approval={...})` for its MCP tools (asked
+under `mcp/<server>/<call_id>/approval` with the `server` in the question). MCP tools
+from the AI SDK's MCP client are ordinary tools, so `journaledTools` covers them. When the model calls such a tool, the step asks under
 `tool/<name>/<call_id>/approval` with `{ tool, input, tool_call_id }` and pauses
 without holding a worker. The person answers `{ approved, input?, reason? }` (the
 answer schema is checked): approved, the tool runs once with the model's input or

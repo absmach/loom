@@ -288,6 +288,48 @@ class OpenAIAgentsTest(unittest.TestCase):
         self.assertEqual(self.journal.entries["mcp/orders/call_m"]["result"]["content"][0]["text"],
                          "order A-1 shipped")
 
+    def test_an_mcp_tool_needing_approval_runs_once_with_the_approved_arguments(self):
+        server = FakeServer()
+        seen = []
+        orig = server.call_tool
+
+        async def recording(tool_name, arguments, meta=None):
+            seen.append(arguments)
+            return await orig(tool_name, arguments, meta)
+
+        server.call_tool = recording
+
+        def run(ctx, model):
+            wrapped = JournaledMCPServer(ctx, server, approval={"lookup": True})
+            self.assertFalse(wrapped._get_needs_approval_for_tool(Tool(name="lookup", inputSchema={}), None))
+            agent = Agent(name="support", instructions="Help.", model="fake", mcp_servers=[wrapped])
+            return Runner.run_sync(agent, "Where is A-1?", run_config=self.config(ctx, model)).final_output
+
+        model = Scripted([call("lookup", {"id": "A-1"}, "call_m"), say("Shipped.")])
+        with self.assertRaises(Yield):
+            run(Context(self.journal, IDENTITY, {}), model)
+        self.assertEqual(server.calls, 0)
+        self.assertEqual(self.journal.asked[0][:2], ("mcp/orders/call_m/approval",
+                                                     {"server": "orders", "tool": "lookup", "input": {"id": "A-1"},
+                                                      "tool_call_id": "call_m"}))
+
+        self.journal.answers["mcp/orders/call_m/approval"] = {"approved": True, "input": {"id": "A-2"}}
+        self.assertEqual(run(Context(self.journal, IDENTITY, {}), model), "Shipped.")
+        self.assertEqual(run(Context(self.journal, IDENTITY, {}), Scripted([])), "Shipped.")
+        self.assertEqual((server.calls, seen), (1, [{"id": "A-2"}]))
+
+    def test_a_declined_mcp_call_never_reaches_the_server(self):
+        server = FakeServer()
+        self.journal.answers["mcp/orders/call_m/approval"] = {"approved": False, "reason": "not that one"}
+        ctx = Context(self.journal, IDENTITY, {})
+        wrapped = JournaledMCPServer(ctx, server, approval={"lookup": lambda args: args.get("id") == "A-1"})
+        agent = Agent(name="support", instructions="Help.", model="fake", mcp_servers=[wrapped])
+        model = Scripted([call("lookup", {"id": "A-1"}, "call_m"), say("Declined.")])
+        result = Runner.run_sync(agent, "Where is A-1?", run_config=self.config(ctx, model))
+        self.assertEqual((result.final_output, server.calls), ("Declined.", 0))
+        # Tools Loom does not approve keep the server's own policy.
+        self.assertFalse(wrapped._get_needs_approval_for_tool(Tool(name="other", inputSchema={}), None))
+
     def test_a_call_that_may_have_happened_is_reported_to_the_model_not_repeated(self):
         unsure = {"reason": "outcome_unknown", "idempotency_key": "loom_k"}
         self.journal.entries["tool/add/call_1"] = {"input": {"tool": "add", "arguments": json.dumps({"a": 1, "b": 2})},

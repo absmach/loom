@@ -412,16 +412,36 @@ class JournaledMCPServer(MCPServer):
     ``Agent(mcp_servers=[JournaledMCPServer(ctx, server)])``. Connect and clean up the
     wrapped server as usual. ``effect`` and ``effects`` (per tool name) are the journal
     effects, default ``uncertain_mutation``; MCP tool annotations are hints only, so
-    mark read-only tools yourself. Listing tools and prompts is not journaled."""
+    mark read-only tools yourself. Listing tools and prompts is not journaled.
+
+    ``approval`` asks a person before tools run, as for ``journaled_tools``:
+    ``{"delete_file": True}`` or a test on the parsed arguments. The step asks under
+    ``mcp/<server>/<call_id>/approval`` with ``{"server", "tool", "input",
+    "tool_call_id"}``; the tool then runs once with the approved (or edited) arguments,
+    or the model gets ``on_rejected(answer, tool, arguments)`` as the tool's error
+    result. The server's own ``require_approval`` is turned off for those tools."""
 
     def __init__(self, ctx: Context, server: MCPServer, *, effect: str = "uncertain_mutation",
-                 effects: Optional[Dict[str, str]] = None):
+                 effects: Optional[Dict[str, str]] = None,
+                 approval: Optional[Dict[str, Union[bool, Callable[[Any], bool]]]] = None,
+                 approval_timeout_ms: int = 604_800_000,
+                 on_rejected: Callable[[Dict[str, Any], str, Any], Any] = lambda answer, tool, args: rejected_tool_result(answer)):
         # Not calling MCPServer.__init__: every other attribute reads through to the
-        # wrapped server, so its approval, guardrail and output settings apply.
+        # wrapped server, so its guardrail and output settings (and approval for the
+        # tools Loom does not approve) apply.
         self._loom_ctx = ctx
         self._loom_server = server
         self._loom_effect = effect
         self._loom_effects = effects or {}
+        self._loom_approval = approval or {}
+        self._loom_approval_timeout_ms = approval_timeout_ms
+        self._loom_on_rejected = on_rejected
+
+    def _get_needs_approval_for_tool(self, tool, agent):
+        # Loom asks for these itself; the SDK's approval would interrupt the run.
+        if self._loom_approval.get(getattr(tool, "name", None)):
+            return False
+        return self._loom_server._get_needs_approval_for_tool(tool, agent)
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("_loom_"):
@@ -479,6 +499,20 @@ class JournaledMCPServer(MCPServer):
 
         if call_id is None:  # Called outside an agent run: nothing stable to key on.
             return CallToolResult.model_validate(await call())
+        rule = self._loom_approval.get(tool_name)
+        if rule and (rule is True or rule(arguments or {})):
+            answered, answer = await asyncio.to_thread(
+                self._loom_ctx.ask, f"mcp/{self.name}/{call_id}/approval",
+                {"server": self.name, "tool": tool_name, "input": arguments or {}, "tool_call_id": call_id},
+                TOOL_APPROVAL_SCHEMA, self._loom_approval_timeout_ms)
+            declined = None if answered and answer.get("approved") else (
+                answer if answered else {"approved": False, "reason": "no answer in time"})
+            if declined is not None:
+                result = self._loom_on_rejected(declined, tool_name, arguments)
+                return CallToolResult.model_validate(
+                    {"isError": True, "content": [{"type": "text", "text": result if isinstance(result, str) else json.dumps(result)}]})
+            if answer.get("input") is not None:
+                arguments = answer["input"]
         try:
             recorded = await self._loom_ctx.step_async(
                 f"mcp/{self.name}/{call_id}", self._loom_effects.get(tool_name, self._loom_effect), call,
