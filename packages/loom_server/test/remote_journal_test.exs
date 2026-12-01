@@ -358,6 +358,31 @@ defmodule Loom.Server.RemoteJournalTest do
             }} =
              Loom.Client.get_memory(c.app, "profiles", "u/1")
 
+    # Listed from code (recorded) and over HTTP; a put may expire.
+    assert {:ok, _} =
+             Loom.Client.put_memory(c.app, "profiles", "u/2", %{"visits" => 7}, ttl_ms: 60_000)
+
+    list =
+      entry.(%{
+        "key" => "list",
+        "kind" => "memory_list",
+        "store" => "profiles",
+        "prefix" => "u/",
+        "limit" => 1
+      })
+
+    assert {:ok,
+            %{
+              "state" => "completed",
+              "result" => %{"entries" => [%{"key" => "u/1"}], "next" => "u/1"}
+            }} =
+             W.journal_begin(c.worker, list)
+
+    assert {:ok, %{"entries" => [%{"key" => "u/2", "expires_at_unix_ms" => at}], "next" => nil}} =
+             Loom.Client.list_memory(c.app, "profiles", prefix: "u/", after: "u/1")
+
+    assert is_integer(at)
+
     assert {:ok, %{"deleted" => true}} = Loom.Client.delete_memory(c.app, "profiles", "u/1")
 
     assert {:ok, %{"value" => nil, "revision" => 0}} =

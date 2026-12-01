@@ -416,7 +416,9 @@ schema(worker_build_query) -> object(#{schema_version => version});
 %% Keyed durable state (loom_memory): one key of a named store.
 schema(memory_query) -> object(#{schema_version => version, store => id, key => id});
 schema(put_memory) -> object(#{schema_version => version, store => id, key => id, value => json,
-    expected_revision => {optional, revision}});
+    expected_revision => {optional, revision}, ttl_ms => {optional, {integer, 1000, 315360000000}}});
+schema(memory_list) -> object(#{schema_version => version, store => id, prefix => {optional, {text, 256}},
+    'after' => {optional, {text, 256}}, limit => {optional, {integer, 1, 100}}});
 schema(delete_memory) -> object(#{schema_version => version, store => id, key => id,
     expected_revision => {optional, revision}});
 %% Add, change or remove one shared rate limiter (loom_rate_limit).

@@ -217,7 +217,7 @@ workflows can opt into reattachment of their original attempts after restart. Se
 presence, trace propagation, bounded composition, stable-call accounting and resource
 fencing, named-pool fairness and the Airlock integration are implemented. Storage
 lifecycle and service recovery are also shipped; production use still needs
-deployment-specific operating and provider evidence. Deploy schema 17 explicitly before starting this version.
+deployment-specific operating and provider evidence. Deploy schema 18 explicitly before starting this version.
 
 ## Packaged durable host
 

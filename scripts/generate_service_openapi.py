@@ -278,9 +278,12 @@ def generate():
     add("clear_step_cache", "post", "/v1/step-cache/clear", body=obj({"namespace": ID}))
     # Keyed durable state (agent memory): one key of a store in the caller's scope
     # (native read_memory / write_memory). expected_revision 0: the key must not exist.
+    add("list_memory", "get", "/v1/memory/{store}", {"prefix": string(256), "after": string(256),
+                                                       "limit": integer(1, 100)})
     add("get_memory", "get", "/v1/memory/{store}/{key}")
     add("put_memory", "post", "/v1/memory/{store}/{key}",
-        body=obj({"value": JSON_VALUE, "expected_revision": integer(0)}, ["expected_revision"]))
+        body=obj({"value": JSON_VALUE, "expected_revision": integer(0), "ttl_ms": integer(1000, 315360000000)},
+                 ["expected_revision", "ttl_ms"]))
     add("delete_memory", "post", "/v1/memory/{store}/{key}/delete",
         body=obj({"expected_revision": integer(0)}, ["expected_revision"]))
     add("measurements", "get", run + "/measurements", {"metrics": array(METRIC, 1, 16), "attempt_scan_limit": integer(1, 10000), "include_contributors": BOOL, "contributor_cursor": string(1024), "contributor_limit": integer(1, 100)}, ["metrics"])
@@ -458,7 +461,7 @@ def generate():
         body=obj({**worker_identity, "key": ID,
                   "kind": enum("call", "sleep", "wait", "spawn", "join", "respond", "event", "continue", "token",
                                "receive", "rate_limit", "rate_limit_settle", "patch", "ask",
-                               "memory_get", "memory_put", "memory_delete", "wait_any"), "effect": effects,
+                               "memory_get", "memory_list", "memory_put", "memory_delete", "wait_any"), "effect": effects,
                   "input": JSON_VALUE, "duration_ms": integer(1, 604800000), "until_unix_ms": integer(),
                   "signal_name": ID, "timeout_ms": integer(0, 604800000), "child": ID, "detached": BOOL, "output_schema": JSON_VALUE, "keys": array(ID, 1, 64),
                   # ask: a question for a person, answered with POST /v1/runs/{run}/answers.
@@ -471,6 +474,9 @@ def generate():
                   "wait_ms": integer(0, 60000), "acquired_key": ID,
                   # memory_get/put/delete: one key of a durable memory store in the run's scope.
                   "store": ID, "memory_key": ID, "value": JSON_VALUE, "expected_revision": integer(0),
+                  # memory_put: keep the key for ttl_ms; memory_list: keys after `after` starting with `prefix`.
+                  "ttl_ms": integer(1000, 315360000000), "prefix": string(256), "after": string(256),
+                  "limit": integer(1, 100),
                   # wait_any: the first of these named branches (with timeout_ms): each a signal
                   # (with an optional schema), message: true, or an event (with an optional filter).
                   "branches": array(obj({"name": ID, "signal": ID, "schema": JSON_VALUE, "message": {"const": True},
@@ -488,7 +494,7 @@ def generate():
                                 "backoff_factor": integer(1, 10), "max_delay_ms": integer(0, 86400000)},
                                ["initial_delay_ms", "backoff_factor", "max_delay_ms"])},
                  ["kind", "effect", "input", "duration_ms", "until_unix_ms", "signal_name", "timeout_ms", "child", "detached", "output_schema",
-                  "question", "answer_schema", "signal_schema", "keys", "event_type", "filter", "limiter", "limit_key", "units", "wait_ms", "acquired_key", "store", "memory_key", "value", "expected_revision", "branches", "cache",
+                  "question", "answer_schema", "signal_schema", "keys", "event_type", "filter", "limiter", "limit_key", "units", "wait_ms", "acquired_key", "store", "memory_key", "value", "expected_revision", "ttl_ms", "prefix", "after", "limit", "branches", "cache",
                   "circuit_breaker", "compensate", "retry"]), role="worker")
     paths["/v1/worker/journal_begin"]["post"]["x-client-module"] = "Loom.Client.Worker"
     add("worker_journal_commit", "post", "/v1/worker/journal_commit",

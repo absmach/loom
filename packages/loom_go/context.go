@@ -737,6 +737,38 @@ type MemoryWrite struct {
 // must not exist, N that its current revision is N.
 type MemoryOptions struct {
 	ExpectedRevision *int64
+	// TTL lets a written key expire (at least a second); zero keeps it.
+	TTL time.Duration
+}
+
+// MemoryEntry is one key of a durable memory store in a listing.
+type MemoryEntry struct {
+	Key             string          `json:"key"`
+	Value           json.RawMessage `json:"value"`
+	Revision        int64           `json:"revision"`
+	UpdatedAtUnixMs int64           `json:"updated_at_unix_ms"`
+	ExpiresAtUnixMs *int64          `json:"expires_at_unix_ms"`
+}
+
+// MemoryPage is one page of a listing; Next continues it (nil at the end).
+type MemoryPage struct {
+	Entries []MemoryEntry `json:"entries"`
+	Next    *string       `json:"next"`
+}
+
+// ListMemory lists keys of the durable memory store that start with prefix,
+// after the after cursor, at most limit (20 when 0, up to 100), with values
+// within 64 KiB, recorded under key.
+func (c *Context) ListMemory(key, store, prefix, after string, limit int) (MemoryPage, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	r, err := c.begin(map[string]any{"key": key, "kind": "memory_list", "store": store, "prefix": prefix,
+		"after": after, "limit": limit})
+	if err != nil {
+		return MemoryPage{}, err
+	}
+	return decode[MemoryPage](r.Result)
 }
 
 // GetMemory reads memoryKey of the durable memory store (keyed JSON state in
@@ -761,6 +793,9 @@ func (c *Context) PutMemory(key, store, memoryKey string, value any, opts *Memor
 	fields := map[string]any{"key": key, "kind": "memory_put", "store": store, "memory_key": memoryKey, "value": encoded}
 	if opts != nil && opts.ExpectedRevision != nil {
 		fields["expected_revision"] = *opts.ExpectedRevision
+	}
+	if opts != nil && opts.TTL > 0 {
+		fields["ttl_ms"] = opts.TTL.Milliseconds()
 	}
 	r, err := c.begin(fields)
 	if err != nil {

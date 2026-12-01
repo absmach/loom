@@ -106,7 +106,7 @@ begin_record(Options, Envelope, #{key := Key, kind := rate_limit_settle, acquire
 %% attempt gets the recorded value or result back; a failed `expected_revision`
 %% is a result (`written`/`deleted` false with the current revision).
 begin_record(Options, Envelope, #{key := Key, kind := Kind} = Request)
-        when Kind =:= memory_get; Kind =:= memory_put; Kind =:= memory_delete ->
+        when Kind =:= memory_get; Kind =:= memory_list; Kind =:= memory_put; Kind =:= memory_delete ->
     case {valid_key(Key), memory_input(Kind, Request)} of
         {true, {ok, Input}} ->
             case digest(Input) of
@@ -185,7 +185,7 @@ replay_spec(#{kind := rate_limit, limiter := Name} = R) ->
         <<"units">> => maps:get(units, R, 1)});
 replay_spec(#{kind := rate_limit_settle, acquired_key := Of, units := Used}) ->
     spec(rate_limit_settle, read_only, #{<<"acquired_key">> => Of, <<"units">> => Used});
-replay_spec(#{kind := Kind} = R) when Kind =:= memory_get; Kind =:= memory_put; Kind =:= memory_delete ->
+replay_spec(#{kind := Kind} = R) when Kind =:= memory_get; Kind =:= memory_list; Kind =:= memory_put; Kind =:= memory_delete ->
     case memory_input(Kind, R) of
         {ok, Input} -> spec(Kind, memory_effect(Kind), Input);
         error -> err(invalid_request)
@@ -777,20 +777,36 @@ settle_current(Options, Store, Envelope, E, Key, Digest, Of, Used) ->
         {ok, _} -> err(journal_divergence)
     end.
 
+%% A listing: up to `limit` (20, at most 100) keys starting with `prefix` after
+%% the `after` cursor, recorded with their values within the journal's 64 KiB.
+memory_input(memory_list, R) ->
+    Name = maps:get(store, R, undefined), Prefix = maps:get(prefix, R, <<>>),
+    After = maps:get('after', R, <<>>), Limit = maps:get(limit, R, 20),
+    Text = fun(T) -> T =:= <<>> orelse valid_key(T) end,
+    case valid_key(Name) andalso Text(Prefix) andalso Text(After)
+            andalso is_integer(Limit) andalso Limit >= 1 andalso Limit =< 100 of
+        true -> {ok, #{<<"store">> => Name, <<"prefix">> => Prefix, <<"after">> => After, <<"limit">> => Limit}};
+        false -> error
+    end;
 memory_input(Kind, R) ->
     Name = maps:get(store, R, undefined), MemoryKey = maps:get(memory_key, R, undefined),
-    Expected = maps:get(expected_revision, R, null),
+    Expected = maps:get(expected_revision, R, null), Ttl = maps:get(ttl_ms, R, null),
     case valid_key(Name) andalso valid_key(MemoryKey)
-            andalso (Expected =:= null orelse is_integer(Expected) andalso Expected >= 0 andalso Expected =< 9007199254740991) of
+            andalso (Expected =:= null orelse is_integer(Expected) andalso Expected >= 0 andalso Expected =< 9007199254740991)
+            andalso (Ttl =:= null orelse Kind =:= memory_put andalso is_integer(Ttl) andalso Ttl >= 1000 andalso Ttl =< 315360000000) of
         false -> error;
         true when Kind =:= memory_get -> {ok, #{<<"store">> => Name, <<"key">> => MemoryKey}};
-        true when Kind =:= memory_put ->
+        true when Kind =:= memory_put, Ttl =:= null ->
             {ok, #{<<"store">> => Name, <<"key">> => MemoryKey, <<"value">> => maps:get(value, R, null),
                 <<"expected_revision">> => Expected}};
+        true when Kind =:= memory_put ->
+            {ok, #{<<"store">> => Name, <<"key">> => MemoryKey, <<"value">> => maps:get(value, R, null),
+                <<"expected_revision">> => Expected, <<"ttl_ms">> => Ttl}};
         true -> {ok, #{<<"store">> => Name, <<"key">> => MemoryKey, <<"expected_revision">> => Expected}}
     end.
 
 memory_effect(memory_get) -> read_only;
+memory_effect(memory_list) -> read_only;
 memory_effect(_) -> idempotent_mutation.
 
 %% A run rewound from another reads memory afresh (it may have changed since);
@@ -798,7 +814,8 @@ memory_effect(_) -> idempotent_mutation.
 memory_current(Store, Envelope, E, Key, Kind, Digest, Request) ->
     Id = id(Envelope, Key), Attempt = E#execution.id, Effect = memory_effect(Kind),
     Found = case loom_store:get(Store, journal_entries, Id) of
-        {ok, #journal_entry{data = #{rewound := true, kind := memory_get}}} -> {error, not_found};
+        {ok, #journal_entry{data = #{rewound := true, kind := Read}}} when Read =:= memory_get; Read =:= memory_list ->
+            {error, not_found};
         Other -> rewound(Other, Kind, Effect, Digest)
     end,
     case Found of
@@ -810,7 +827,7 @@ memory_current(Store, Envelope, E, Key, Kind, Digest, Request) ->
                     Base = #{version => 1, key => Key, kind => Kind, effect => Effect, input_digest => Digest,
                         attempt_id => Attempt, generation => E#execution.attempt, began_at_unix_ms => Now,
                         finished_at_unix_ms => null, result => null, receipt_ref => null, reused_count => 0,
-                        store => maps:get(store, Request), memory_key => maps:get(memory_key, Request)},
+                        store => maps:get(store, Request), memory_key => maps:get(memory_key, Request, null)},
                     case memory_apply(Store, Envelope, Kind, Request) of
                         {ok, Result} -> completed_entry(Store, Id, Base, Result);
                         {error, Code} -> err(Code)
@@ -821,6 +838,16 @@ memory_current(Store, Envelope, E, Key, Kind, Digest, Request) ->
         {ok, _} -> err(journal_divergence)
     end.
 
+memory_apply(Store, Envelope, memory_list, #{store := Name} = R) ->
+    Used = lists:sum([value_size(maps:get(result, D)) || #journal_entry{data = D} <- entries(Store, Envelope)]),
+    Budget = min(?MAX_VALUE_BYTES, ?MAX_STEP_BYTES - Used) - 64,
+    case Budget > 0 of
+        false -> {error, journal_limit_reached};
+        true ->
+            {Entries, Next} = loom_memory:page(Store, maps:get(scope, Envelope), Name, maps:get(prefix, R, <<>>),
+                maps:get('after', R, <<>>), maps:get(limit, R, 20), Budget),
+            {ok, #{<<"entries">> => Entries, <<"next">> => Next}}
+    end;
 memory_apply(Store, Envelope, Kind, #{store := Name, memory_key := MemoryKey} = R) ->
     Scope = maps:get(scope, Envelope), Expected = maps:get(expected_revision, R, null),
     {ok, P} = loom_store:get(Store, projects, maps:get(workflow_id, Envelope)),
@@ -837,7 +864,8 @@ memory_apply(Store, Envelope, Kind, #{store := Name, memory_key := MemoryKey} = 
                     end
             end;
         memory_put ->
-            case loom_memory:write(Store, Scope, Name, MemoryKey, maps:get(value, R, null), Expected, By) of
+            case loom_memory:write(Store, Scope, Name, MemoryKey, maps:get(value, R, null), Expected, By,
+                    maps:get(ttl_ms, R, null)) of
                 {ok, Rev} -> {ok, #{<<"written">> => true, <<"revision">> => Rev}};
                 {conflict, Rev} -> {ok, #{<<"written">> => false, <<"revision">> => Rev}};
                 {error, _} = Error -> Error

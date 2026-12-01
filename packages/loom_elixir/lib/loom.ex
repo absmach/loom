@@ -885,8 +885,9 @@ defmodule Loom do
   @doc """
   Write one key of the caller's scope's durable memory (`:write_memory`).
   `expected_revision:` makes it conditional (0: the key must not exist); a
-  mismatch is `stale_revision`. Returns `%{written: true, revision}`. Values are
-  JSON of at most 64 KiB.
+  mismatch is `stale_revision`. `ttl_ms:` (1 s to 10 years) lets the key expire:
+  it then reads as absent and is swept; a write without it keeps the key. Returns
+  `%{written: true, revision}`. Values are JSON of at most 64 KiB.
   """
   @spec put_memory(instance(), context(), binary(), binary(), term(), keyword()) :: result()
   def put_memory(instance, context, store, key, value, opts \\ []),
@@ -900,19 +901,39 @@ defmodule Loom do
         )
       end)
 
+  @doc """
+  List keys of one store of the caller's scope's durable memory (`:read_memory`),
+  with their values, in key order: `prefix:` keeps those starting with it,
+  `after:` continues from a page's `next`, `limit:` (at most 100) caps the page,
+  which also stops at about 1 MiB of values. Returns `%{entries, next}`; each
+  entry has `key`, `value`, `revision`, `updated_at_unix_ms` and
+  `expires_at_unix_ms`, and `next` is nil after the last page.
+  """
+  @spec list_memory(instance(), context(), binary(), keyword()) :: result()
+  def list_memory(instance, context, store, opts \\ []),
+    do:
+      call(fn ->
+        :loom_memory.list(
+          instance,
+          context,
+          Map.merge(
+            %{schema_version: 1, store: store},
+            Map.new(Keyword.take(opts, [:prefix, :after, :limit]))
+          )
+        )
+      end)
+
   @doc "Delete one key of the caller's scope's durable memory (`:write_memory`). Returns `%{deleted}`."
   @spec delete_memory(instance(), context(), binary(), binary(), keyword()) :: result()
   def delete_memory(instance, context, store, key, opts \\ []),
     do: call(fn -> :loom_memory.delete(instance, context, memory_command(store, key, opts)) end)
 
-  defp memory_command(store, key, opts) do
-    command = %{schema_version: 1, store: store, key: key}
-
-    case Keyword.fetch(opts, :expected_revision) do
-      {:ok, revision} -> Map.put(command, :expected_revision, revision)
-      :error -> command
-    end
-  end
+  defp memory_command(store, key, opts),
+    do:
+      Map.merge(
+        %{schema_version: 1, store: store, key: key},
+        Map.new(Keyword.take(opts, [:expected_revision, :ttl_ms]))
+      )
 
   @doc "The creating actor's receipt for one `set_rate_limit/3` command (`:observe_rate_limits`)."
   @spec rate_limit_result(instance(), context(), binary()) :: result()

@@ -406,7 +406,33 @@ func (c *Client) PutMemory(ctx context.Context, store, key string, value any, op
 	if opts != nil && opts.ExpectedRevision != nil {
 		body["expected_revision"] = *opts.ExpectedRevision
 	}
+	if opts != nil && opts.TTL > 0 {
+		body["ttl_ms"] = opts.TTL.Milliseconds()
+	}
 	return c.command(ctx, "/v1/memory/"+escape(store)+"/"+escape(key), body)
+}
+
+// ListMemory lists keys of one store of the caller's scope's durable memory,
+// in key order: those starting with prefix, after the after cursor, at most
+// limit (100 when 0).
+func (c *Client) ListMemory(ctx context.Context, store, prefix, after string, limit int) (MemoryPage, error) {
+	q := url.Values{}
+	if prefix != "" {
+		q.Set("prefix", prefix)
+	}
+	if after != "" {
+		q.Set("after", after)
+	}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	path := "/v1/memory/" + escape(store)
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	var page MemoryPage
+	err := c.read(ctx, path, &page)
+	return page, err
 }
 
 // DeleteMemory deletes one key of the caller's scope's durable memory.

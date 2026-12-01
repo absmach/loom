@@ -32,6 +32,8 @@ expire({loom_store_pg,#{instance:=I}}=S,Sc,Cmd)->
     Ps=[loom_pg_collections:hydrate(S,loom_pg_records:decode(B))||{B}<-Rows],
     lists:foreach(fun(P)->expire_one(S,Sc,P) end,Ps),
     Counts=loom_store_lifecycle:counts(S,Sc),
+    %% The scope's durable memory goes with its last workflow.
+    case maps:get(workflows,Counts) of 0->loom_memory:forget(S,Sc); _->ok end,
     D=#{schema_version=>1,state=>expired,workflow_ids=>[P#project.id||P<-Ps],remaining=>maps:get(workflows,Counts)},
     loom_store_lifecycle:put(S,Sc,expiry,maps:get(command_id,Cmd),D),{ok,D};
 expire(_,_,_)->err(unsupported_profile).

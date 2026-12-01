@@ -292,9 +292,9 @@ def support(ctx):
   `ctx.step(..., cache={"ttl_ms": ms})` does the same for any read-only or billable
   call.
 - `ctx.get_memory(key, store, k)`, `ctx.put_memory(key, store, k, value,
-  expected_revision=r)`, `ctx.delete_memory` and `ctx.update_memory(key, store, k, fn)`
+  expected_revision=r, ttl_ms=...)`, `ctx.list_memory(key, store, prefix=...)`, `ctx.delete_memory` and `ctx.update_memory(key, store, k, fn)`
   read and write [durable memory](../../docs/execution-primitives.md#durable-memory): keyed JSON state per scope that outlives runs, read and
-  written once per entry. `client.get_memory`/`put_memory`/`delete_memory` use it
+  written once per entry. `client.get_memory`/`list_memory`/`put_memory`/`delete_memory` use it
   from outside a run.
 - `circuit_breaker="openai"` on `JournaledModelProvider` or `JournaledModel` guards
   every model call with the instance's [circuit

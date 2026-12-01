@@ -181,10 +181,23 @@ export class Client {
    * (0: the key must not exist) a mismatch rejects with stale_revision.
    * Resolves { written, revision }.
    */
-  async putMemory(store, key, value, { expectedRevision } = {}) {
+  async putMemory(store, key, value, { expectedRevision, ttlMs } = {}) {
     const body = { value: await this.codec.encode(value ?? null) };
     if (expectedRevision !== undefined && expectedRevision !== null) body.expected_revision = expectedRevision;
+    if (ttlMs !== undefined && ttlMs !== null) body.ttl_ms = ttlMs;
     return this.post(`/v1/memory/${encodeURIComponent(store)}/${encodeURIComponent(key)}`, body);
+  }
+
+  /**
+   * List keys of one store of the caller's scope's durable memory, in key order:
+   * { prefix, after, limit } (at most 100). Resolves { entries, next }.
+   */
+  async listMemory(store, { prefix, after, limit } = {}) {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries({ prefix, after, limit })) if (v !== undefined && v !== null) params.append(k, String(v));
+    const qs = params.toString();
+    const reply = await this.get(`/v1/memory/${encodeURIComponent(store)}${qs ? `?${qs}` : ""}`);
+    return { ...reply, entries: await Promise.all(reply.entries.map(async (e) => ({ ...e, value: await this.codec.decode(e.value) }))) };
   }
 
   /** Delete one key of the caller's scope's durable memory. Resolves { deleted }. */

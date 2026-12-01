@@ -765,7 +765,7 @@ Cancellation grace is 0–30000 milliseconds, default zero. It allows verified c
 to settle while cancelling and never extends the original lease. No observed result
 means uncertainty. Independent worker supervision and receipt recovery are available
 in [`Loom.Client.Worker.Runtime`](../loom_client/README.md#supervised-runtime).
-The current host requires schema 17. Worker presence, named pools, resource fences
+The current host requires schema 18. Worker presence, named pools, resource fences
 and tracing are implemented; the [original fleet design](../../docs/archive/design/worker-fleet-plan.md)
 records the initial recovery rationale.
 
@@ -810,18 +810,21 @@ and events reach it as they reach single waits. Malformed branches are 422
 `invalid_wait_branches`. See
 [waiting for the first of several things](../../docs/execution-primitives.md#waiting-for-the-first-of-several-things).
 
-`journal_begin` kinds `memory_get`, `memory_put` and `memory_delete` read, write or
-delete one key of a durable memory store in the run's scope: `store`, `memory_key`,
-and for a put `value` (JSON, at most 64 KiB), with an optional `expected_revision`
-(0: the key must not exist). The reply is `completed` with `result` `{value,
-revision}` (revision 0: absent), `{written, revision}` or `{deleted, revision}`;
-a failed `expected_revision` gives `written`/`deleted` false and the current
-revision. Asked again, the recorded result comes back and nothing is written twice.
-Hosts use `GET /v1/memory/{store}/{key}` (`read_memory`), and
-`POST /v1/memory/{store}/{key}` with `value` and optional `expected_revision`, and
+`journal_begin` kinds `memory_get`, `memory_list`, `memory_put` and `memory_delete`
+read, list, write or delete keys of a durable memory store in the run's scope:
+`store`, `memory_key`, and for a put `value` (JSON, at most 64 KiB) with optional
+`expected_revision` (0: the key must not exist) and `ttl_ms` (1,000 to
+315,360,000,000); a list takes `prefix`, `after` and `limit` (1–100, default 20).
+The reply is `completed` with `result` `{value, revision}` (revision 0: absent),
+`{entries, next}`, `{written, revision}` or `{deleted, revision}`; a failed
+`expected_revision` gives `written`/`deleted` false and the current revision.
+Asked again, the recorded result comes back and nothing is written twice. Hosts
+use `GET /v1/memory/{store}/{key}` and `GET /v1/memory/{store}` (`prefix`, `after`,
+`limit` up to 100) with `read_memory`, and `POST /v1/memory/{store}/{key}` with
+`value` and optional `expected_revision` and `ttl_ms`, and
 `POST /v1/memory/{store}/{key}/delete` (`write_memory`); a mismatch there is 409
 `stale_revision`, a full store 409 `memory_store_full`, and an oversized value 422
-`memory_value_too_large`. See
+`memory_value_too_large`. An expired key reads as absent. See
 [durable memory](../../docs/execution-primitives.md#durable-memory).
 
 ### Push attempt tokens

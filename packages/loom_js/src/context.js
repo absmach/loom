@@ -471,10 +471,22 @@ export class Context {
    * `expectedRevision` (0: the key must not exist) a mismatch is not an error but
    * { written: false, revision: current }; otherwise { written: true, revision }.
    */
-  async putMemory(key, store, memoryKey, value, { expectedRevision } = {}) {
+  async putMemory(key, store, memoryKey, value, { expectedRevision, ttlMs } = {}) {
     const fields = { key, kind: "memory_put", store, memory_key: memoryKey, value: await this.codec.encode(value ?? null) };
     if (expectedRevision !== undefined && expectedRevision !== null) fields.expected_revision = expectedRevision;
+    if (ttlMs !== undefined && ttlMs !== null) fields.ttl_ms = ttlMs;
     return (await this.#begin(fields)).result;
+  }
+
+  /**
+   * List keys of the durable memory `store`, recorded under `key`: those starting
+   * with `prefix`, after the `after` cursor, at most `limit` (20, up to 100), with
+   * values within 64 KiB. Resolves { entries: [{ key, value, revision,
+   * updated_at_unix_ms, expires_at_unix_ms }], next } (next: null at the end).
+   */
+  async listMemory(key, store, { prefix = "", after = "", limit = 20 } = {}) {
+    const reply = await this.#begin({ key, kind: "memory_list", store, prefix, after, limit });
+    return reply.result;
   }
 
   /** Delete `memoryKey` of the durable memory `store`, once. Resolves { deleted, revision }. */

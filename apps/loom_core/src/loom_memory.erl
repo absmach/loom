@@ -2,12 +2,12 @@
 %% scope in named stores and addressed by key, for example a user's preferences or
 %% what an agent learned about a customer.
 %%
-%% Journaled code reads and writes them through journal entries (loom_journal
-%% kinds `memory_get`, `memory_put` and `memory_delete`), applied in the same
-%% commit that records the entry: a later attempt of the step gets the recorded
-%% value or write result back, so a read never changes under replay and a write
-%% happens once. Hosts and operators read and write the same keys with
-%% `read_memory` / `write_memory` authority.
+%% Journaled code reads, lists and writes them through journal entries
+%% (loom_journal kinds `memory_get`, `memory_list`, `memory_put` and
+%% `memory_delete`), applied in the same commit that records the entry: a later
+%% attempt of the step gets the recorded value or write result back, so a read
+%% never changes under replay and a write happens once. Hosts and operators use
+%% the same keys with `read_memory` / `write_memory` authority.
 %%
 %% Every write takes the store's next revision, so a revision is never reused,
 %% even after a delete. `expected_revision` makes a write conditional: 0 means the
@@ -16,36 +16,57 @@
 %% which code can act on deterministically; through the API it is
 %% `stale_revision`. Values are bounded like journal values (64 KiB of JSON) and
 %% a store holds at most 100,000 keys per scope.
+%%
+%% A write may set `ttl_ms`: the key then reads as absent once its deadline
+%% passes, and the notification service's sweep (sweep/1) deletes it. A write
+%% without `ttl_ms` keeps the key until it is deleted. Keys are listed by prefix
+%% in key (byte) order with a cursor. Values live in the store's memory_entries
+%% table; key <<>> of each store holds its revision counter and key count.
 -module(loom_memory).
 -include_lib("loom_store/include/loom_store.hrl").
--export([read/4, write/7, remove/6, get/3, put/3, delete/3]).
+-export([read/4, write/8, remove/6, page/7, sweep/1, forget/2, get/3, put/3, delete/3, list/3]).
 
 -define(MAX_KEYS, 100000).
 -define(MAX_REVISION, 9007199254740991).
 -define(MAX_VALUE_BYTES, 65536).
+-define(API_PAGE_BYTES, 1048576).
+-define(SWEEP_BATCH, 500).
 
-%% #{value, revision, updated_at_unix_ms, updated_by} or none.
+%% #{value, revision, updated_at_unix_ms, updated_by, expires_at_unix_ms} or
+%% none; an expired key is none.
 read(Store, Scope, Name, Key) ->
-    case loom_store:get(Store, capacity_controls, {memory, Scope, Name, Key}) of
-        {ok, #capacity_control{data = #{version := 1} = D}} -> D;
+    case raw(Store, Scope, Name, Key) of
+        none -> none;
+        D -> case live(D, loom_clock:now_ms()) of true -> D; false -> none end
+    end.
+
+raw(Store, Scope, Name, Key) ->
+    case loom_store:get(Store, memory_entries, {Scope, Name, Key}) of
+        {ok, #memory_entry{data = #{version := 1} = D}} -> D;
         _ -> none
     end.
 
-%% Inside the caller's transaction. {ok, Revision} or {conflict, Current} (0:
-%% absent) or {error, memory_store_full}.
-write(Store, Scope, Name, Key, Value, Expected, By) ->
-    Old = read(Store, Scope, Name, Key),
+live(#{expires_at_unix_ms := X}, Now) when is_integer(X) -> X > Now;
+live(_, _) -> true.
+
+%% Inside the caller's transaction. `Ttl` is null or milliseconds. {ok, Revision}
+%% or {conflict, Current} (0: absent) or {error, memory_store_full}.
+write(Store, Scope, Name, Key, Value, Expected, By, Ttl) ->
+    Stored = raw(Store, Scope, Name, Key),
+    Now = loom_clock:now_ms(),
+    Old = case Stored =/= none andalso live(Stored, Now) of true -> Stored; false -> none end,
     case matches(Old, Expected) of
         false -> {conflict, revision(Old)};
         true ->
             #{next := Next, keys := Keys} = Seq = seq(Store, Scope, Name),
-            Count = case Old of none -> Keys + 1; _ -> Keys end,
+            Count = case Stored of none -> Keys + 1; _ -> Keys end,
             case Count =< ?MAX_KEYS andalso Next =< ?MAX_REVISION of
                 false -> {error, memory_store_full};
                 true ->
-                    ok = loom_store:put(Store, capacity_controls, #capacity_control{id = {memory, Scope, Name, Key},
-                        data = #{version => 1, value => Value, revision => Next,
-                            updated_at_unix_ms => loom_clock:now_ms(), updated_by => By}}),
+                    Expires = case Ttl of null -> null; Ms -> Now + Ms end,
+                    ok = loom_store:put(Store, memory_entries, #memory_entry{id = {Scope, Name, Key},
+                        data = #{version => 1, value => Value, revision => Next, updated_at_unix_ms => Now,
+                            updated_by => By, expires_at_unix_ms => Expires}}),
                     ok = put_seq(Store, Scope, Name, Seq#{next => Next + 1, keys => Count}),
                     {ok, Next}
             end
@@ -53,16 +74,22 @@ write(Store, Scope, Name, Key, Value, Expected, By) ->
 
 %% Inside the caller's transaction. {ok, Deleted} or {conflict, Current}.
 remove(Store, Scope, Name, Key, Expected, _By) ->
-    Old = read(Store, Scope, Name, Key),
-    case {matches(Old, Expected), Old} of
-        {false, _} -> {conflict, revision(Old)};
-        {true, none} -> {ok, false};
-        {true, _} ->
-            ok = loom_store:delete(Store, capacity_controls, {memory, Scope, Name, Key}),
-            #{keys := Keys} = Seq = seq(Store, Scope, Name),
-            ok = put_seq(Store, Scope, Name, Seq#{keys => max(Keys - 1, 0)}),
-            {ok, true}
+    Stored = raw(Store, Scope, Name, Key),
+    Old = case Stored =/= none andalso live(Stored, loom_clock:now_ms()) of true -> Stored; false -> none end,
+    case matches(Old, Expected) of
+        false -> {conflict, revision(Old)};
+        true ->
+            case Stored of
+                none -> ok;
+                _ -> drop(Store, Scope, Name, Key)
+            end,
+            {ok, Old =/= none}
     end.
+
+drop(Store, Scope, Name, Key) ->
+    ok = loom_store:delete(Store, memory_entries, {Scope, Name, Key}),
+    #{keys := Keys} = Seq = seq(Store, Scope, Name),
+    ok = put_seq(Store, Scope, Name, Seq#{keys => max(Keys - 1, 0)}).
 
 matches(_, null) -> true;
 matches(Old, Expected) -> revision(Old) =:= Expected.
@@ -71,33 +98,91 @@ revision(none) -> 0;
 revision(#{revision := R}) -> R.
 
 seq(Store, Scope, Name) ->
-    case loom_store:get(Store, capacity_controls, {memory_seq, Scope, Name}) of
-        {ok, #capacity_control{data = #{version := 1} = S}} -> S;
+    case loom_store:get(Store, memory_entries, {Scope, Name, <<>>}) of
+        {ok, #memory_entry{data = #{version := 1} = S}} -> S;
         _ -> #{version => 1, next => 1, keys => 0}
     end.
 
 put_seq(Store, Scope, Name, S) ->
-    loom_store:put(Store, capacity_controls, #capacity_control{id = {memory_seq, Scope, Name}, data = S}).
+    loom_store:put(Store, memory_entries, #memory_entry{id = {Scope, Name, <<>>}, data = S}).
+
+%% Up to `Limit` live keys of a store after `After` that start with `Prefix`, in
+%% key order, with their values, stopping before `MaxBytes` of values. Returns
+%% {Entries, Next}: Next is the cursor to continue from, or null at the end.
+page(Store, Scope, Name, Prefix, After, Limit, MaxBytes) ->
+    Rows = loom_store:memory_page(Store, Scope, Name, Prefix, After, Limit + 1),
+    Now = loom_clock:now_ms(),
+    take(Rows, Limit, MaxBytes, Now, []).
+
+take([], _, _, _, Acc) -> {lists:reverse(Acc), null};
+take([#memory_entry{id = {_, _, Key}} | _], 0, _, _, [Last | _] = Acc) when Key =/= <<>> ->
+    {lists:reverse(Acc), maps:get(<<"key">>, Last)};
+take([#memory_entry{id = {_, _, Key}, data = D} | Rest], Left, Budget, Now, Acc) ->
+    case live(D, Now) of
+        false -> take(Rest, Left, Budget, Now, Acc);
+        true ->
+            Size = iolist_size(json:encode(maps:get(value, D))) + byte_size(Key) + 96,
+            case Size =< Budget of
+                true -> take(Rest, Left - 1, Budget - Size, Now, [entry(Key, D) | Acc]);
+                false when Acc =:= [] -> {[], Key};
+                false -> {lists:reverse(Acc), maps:get(<<"key">>, hd(Acc))}
+            end
+    end.
+
+entry(Key, D) ->
+    #{<<"key">> => Key, <<"value">> => maps:get(value, D), <<"revision">> => maps:get(revision, D),
+      <<"updated_at_unix_ms">> => maps:get(updated_at_unix_ms, D),
+      <<"expires_at_unix_ms">> => maps:get(expires_at_unix_ms, D, null)}.
+
+%% Delete keys whose deadline passed, a batch at a time; returns how many.
+sweep(Options) ->
+    Store = loom_services:store(Options),
+    Due = loom_store:memory_expired(Store, loom_clock:now_ms(), ?SWEEP_BATCH),
+    length([ok || #memory_entry{id = {Scope, Name, Key}} <- Due,
+        loom_store:transaction(Store, fun() ->
+            case raw(Store, Scope, Name, Key) of
+                none -> false;
+                D -> case live(D, loom_clock:now_ms()) of
+                    true -> false;
+                    false -> drop(Store, Scope, Name, Key), true
+                end
+            end
+        end)]).
+
+%% Every store of a scope, when the scope expires (loom_retirement).
+forget(Store, Scope) -> loom_store:memory_forget(Store, Scope).
 
 %% One key of the caller's scope (`read_memory`): absent keys answer
 %% `revision: 0` and `value: null`.
 get(Instance, Context, Query) ->
-    case loom_workflow:boundary(memory_query, Context, Query) of
+    read_call(Instance, Context, Query, memory_query, fun(Store, Scope, #{store := Name, key := Key}) ->
+        {ok, projection(Name, Key, read(Store, Scope, Name, Key))}
+    end).
+
+%% Keys of one store of the caller's scope (`read_memory`), with values: those
+%% starting with `prefix`, after the `after` cursor, at most `limit` (100) and
+%% about 1 MiB of values per page; `next` continues the listing (null: done).
+list(Instance, Context, Query) ->
+    read_call(Instance, Context, Query, memory_list, fun(Store, Scope, #{store := Name} = Q) ->
+        {Entries, Next} = page(Store, Scope, Name, maps:get(prefix, Q, <<>>), maps:get('after', Q, <<>>),
+            maps:get(limit, Q, 100), ?API_PAGE_BYTES),
+        {ok, #{schema_version => 1, store => Name, entries => Entries, next => Next}}
+    end).
+
+read_call(Instance, Context, Query, Schema, Read) ->
+    case loom_workflow:boundary(Schema, Context, Query) of
         ok ->
             loom_api:call(fun() ->
                 Options = loom_instance:options(Instance),
-                #{store := Name, key := Key} = Query,
                 case loom_authorization:check(Options, read_memory, Context, resource(Options, Context, Query)) of
-                    ok ->
-                        D = read(loom_services:store(Options), maps:get(scope, Context), Name, Key),
-                        {ok, projection(Name, Key, D)};
+                    ok -> Read(loom_services:store(Options), maps:get(scope, Context), Query);
                     Error -> Error
                 end
             end);
         Error -> Error
     end.
 
-%% Write one key of the caller's scope (`write_memory`).
+%% Write one key of the caller's scope (`write_memory`), optionally for `ttl_ms`.
 put(Instance, Context, Command) ->
     case sized(maps:get(value, Command, null)) of
         ok -> change(Instance, Context, Command, put_memory, put_fun(Command));
@@ -106,7 +191,7 @@ put(Instance, Context, Command) ->
 
 put_fun(Command) ->
     fun(Store, Scope, Name, Key, Expected, By) ->
-        case write(Store, Scope, Name, Key, maps:get(value, Command), Expected, By) of
+        case write(Store, Scope, Name, Key, maps:get(value, Command), Expected, By, maps:get(ttl_ms, Command, null)) of
             {ok, Revision} -> {ok, #{schema_version => 1, store => Name, key => Key, written => true, revision => Revision}};
             {conflict, _} -> loom_workflow:error_result(stale_revision);
             {error, Code} -> loom_workflow:error_result(Code)
@@ -152,10 +237,11 @@ change(Instance, Context, Command, Schema, Apply) ->
 
 projection(Name, Key, none) ->
     #{schema_version => 1, store => Name, key => Key, value => null, revision => 0,
-        updated_at_unix_ms => null, updated_by => null};
+        updated_at_unix_ms => null, updated_by => null, expires_at_unix_ms => null};
 projection(Name, Key, D) ->
-    (maps:with([value, revision, updated_at_unix_ms, updated_by], D))#{schema_version => 1, store => Name, key => Key}.
+    (maps:with([value, revision, updated_at_unix_ms, updated_by], D))#{schema_version => 1, store => Name,
+        key => Key, expires_at_unix_ms => maps:get(expires_at_unix_ms, D, null)}.
 
 resource(Options, Context, Request) ->
-    #{instance_id => maps:get(instance_id, Options), scope => maps:get(scope, Context),
-        store => maps:get(store, Request), key => maps:get(key, Request)}.
+    (maps:with([store, key, prefix], Request))#{instance_id => maps:get(instance_id, Options),
+        scope => maps:get(scope, Context)}.

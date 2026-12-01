@@ -38,7 +38,7 @@ handle_cast(nudge, State) -> {noreply, schedule(0, State)};
 handle_cast(_, State) -> {noreply, State}.
 
 handle_info(poll, State) ->
-    {_, Next} = run(stalls(State#{timer => undefined})),
+    {_, Next} = run(stalls(memory(State#{timer => undefined}))),
     {noreply, schedule(poll_ms(Next), Next)};
 handle_info(_, State) -> {noreply, State}.
 
@@ -46,6 +46,16 @@ handle_info(_, State) -> {noreply, State}.
 schedule(Delay, State = #{timer := Timer}) ->
     case Timer of undefined -> ok; _ -> erlang:cancel_timer(Timer) end,
     State#{timer => erlang:send_after(Delay, self(), poll)}.
+
+%% Durable memory past its deadline (loom_memory) is swept once a minute.
+memory(State = #{options := Options}) ->
+    Now = loom_clock:now_ms(),
+    case Now - maps:get(memory_swept, State, 0) >= 60000 andalso maps:is_key(project_options, Options) of
+        true ->
+            _ = try loom_memory:sweep(maps:get(project_options, Options)) catch _:_ -> 0 end,
+            State#{memory_swept => Now};
+        false -> State
+    end.
 
 %% Stalled runs (loom_stall) are checked every `check_ms` when run_stalled is wanted.
 stalls(State = #{options := #{stalled := Stalled, types := Types} = Options, stall_checked := Last}) ->

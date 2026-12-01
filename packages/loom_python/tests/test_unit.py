@@ -350,6 +350,16 @@ class ContextTest(unittest.TestCase):
                                                             "filter": [{"path": ["order"], "equals": "o1"}]}]})
         self.assertEqual(ctx.wait_any("again", branches, 10), ("timeout", None))
 
+    def test_list_memory_and_a_put_with_a_ttl_send_their_fields(self):
+        client = FakeClient([{"state": "completed", "result": {"entries": [], "next": None}},
+                             {"state": "completed", "result": {"written": True, "revision": 3}}])
+        ctx = Context(client, IDENTITY, {})
+        self.assertEqual(ctx.list_memory("page", "notes", prefix="u1/"), {"entries": [], "next": None})
+        self.assertEqual(client.calls[0][1], {**IDENTITY, "key": "page", "kind": "memory_list", "store": "notes",
+                                              "prefix": "u1/", "after": "", "limit": 20})
+        ctx.put_memory("save", "session", "s1", 1, ttl_ms=60_000)
+        self.assertEqual(client.calls[1][1]["ttl_ms"], 60_000)
+
     def test_update_memory_reads_again_after_a_competing_write(self):
         client = FakeClient([{"state": "completed", "result": {"value": {"visits": 1}, "revision": 4}},
                              {"state": "completed", "result": {"written": False, "revision": 7}},

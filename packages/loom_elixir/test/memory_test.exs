@@ -45,6 +45,21 @@ defmodule LoomMemoryTest do
     end
   end
 
+  # Lists a store, waits for a signal, and returns the listing it recorded.
+  defmodule Lister do
+    @behaviour Loom.Operation
+    def execute(envelope, options) do
+      {:ok, page} = Loom.Journal.list_memory(options, "page", "notes", prefix: "u1/", limit: 10)
+      {:ok, _} = Loom.Journal.wait(options, "hold", "go", 60_000)
+      keys = for %{"key" => k} <- page["entries"], do: k
+
+      Loom.Operation.result(envelope, :completed, %{
+        "keys" => keys,
+        "next" => page["next"] || "none"
+      })
+    end
+  end
+
   @context %{
     schema_version: 1,
     scope: %{application: "sdk", tenant: "t", resource: "memory"},
@@ -64,14 +79,15 @@ defmodule LoomMemoryTest do
          storage: Loom.PostgresTestStorage.storage(),
          authorization: %{module: Policy, options: %{}},
          operations: %{
-           {"agent", "1"} => %{module: Agent, options: %{}, effect: :read_only, journaled: true}
+           {"agent", "1"} => %{module: Agent, options: %{}, effect: :read_only, journaled: true},
+           {"lister", "1"} => %{module: Lister, options: %{}, effect: :read_only, journaled: true}
          }}
       )
 
     %{i: i}
   end
 
-  defp run(i, id) do
+  defp run(i, id, op \\ "agent") do
     d =
       Loom.Workflow.new("memory",
         definition_version: "1",
@@ -84,10 +100,12 @@ defmodule LoomMemoryTest do
           max_cost_microunits: 0
         }
       )
-      |> Loom.Workflow.operation("agent", "agent", "1")
+      |> Loom.Workflow.operation("agent", op, "1")
 
     {:ok, %{workflow_id: run}} =
       Loom.submit(i, @context, Loom.Workflow.submission(d, id, id, %{}))
+
+    if op == "lister", do: hold_then_go(i, run)
 
     case Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000) do
       {:ok, done} ->
@@ -185,5 +203,75 @@ defmodule LoomMemoryTest do
 
     assert {:error, %{code: :memory_value_too_large}} =
              Loom.put_memory(i, @context, "notes", "k", big)
+  end
+
+  defp hold_then_go(i, run) do
+    s =
+      Enum.find_value(1..400, fn _ ->
+        {:ok, s} = Loom.get(i, @context, run)
+        (hd(s.steps).status == :waiting_signal && s) || (Process.sleep(25) && nil)
+      end)
+
+    # Written while the step waits: the recorded listing does not change.
+    {:ok, _} = Loom.put_memory(i, @context, "notes", "u1/0-late", 0)
+
+    {:ok, _} =
+      Loom.signal(i, @context, %{
+        schema_version: 1,
+        command_id: "go-#{run}",
+        workflow_id: run,
+        expected_revision: s.revision,
+        step_id: "agent",
+        signal_name: "go",
+        value: :null
+      })
+  end
+
+  test "keys list by prefix in key order, a page at a time", %{i: i} do
+    for k <- ["u1/c", "u1/a", "u2/a", "u1/b"],
+        do: {:ok, _} = Loom.put_memory(i, @context, "notes", k, k)
+
+    assert {:ok,
+            %{entries: [%{"key" => "u1/a", "value" => "u1/a"}, %{"key" => "u1/b"}], next: "u1/b"}} =
+             Loom.list_memory(i, @context, "notes", prefix: "u1/", limit: 2)
+
+    assert {:ok, %{entries: [%{"key" => "u1/c"}], next: :null}} =
+             Loom.list_memory(i, @context, "notes", prefix: "u1/", after: "u1/b", limit: 2)
+
+    assert {:ok, %{entries: all}} = Loom.list_memory(i, @context, "notes")
+    assert Enum.map(all, & &1["key"]) == ["u1/a", "u1/b", "u1/c", "u2/a"]
+
+    # In code, the listing is recorded: the key written while the step waited is
+    # not in it, though it sorts first.
+    {_, output} = run(i, "lister", "lister")
+    assert output == %{"keys" => ["u1/a", "u1/b", "u1/c"], "next" => "none"}
+  end
+
+  test "a key with a ttl reads as absent once due, and the sweep removes it", %{i: i} do
+    {:ok, _} = Loom.put_memory(i, @context, "session", "s1", %{"turns" => 3}, ttl_ms: 1_000)
+    {:ok, _} = Loom.put_memory(i, @context, "session", "keep", 1)
+
+    assert {:ok, %{value: %{"turns" => 3}, expires_at_unix_ms: at}} =
+             Loom.get_memory(i, @context, "session", "s1")
+
+    assert is_integer(at)
+    Process.sleep(1_100)
+    assert {:ok, %{revision: 0, value: :null}} = Loom.get_memory(i, @context, "session", "s1")
+    assert {:ok, %{entries: [%{"key" => "keep"}]}} = Loom.list_memory(i, @context, "session")
+
+    assert :loom_memory.sweep(:loom_instance.options(i)) >= 1
+    assert :loom_memory.sweep(:loom_instance.options(i)) == 0
+
+    # Written again without a ttl, it stays; an expired key counts as absent.
+    assert {:ok, %{written: true}} =
+             Loom.put_memory(i, @context, "session", "s1", 2, expected_revision: 0)
+
+    assert {:ok, %{expires_at_unix_ms: :null}} = Loom.get_memory(i, @context, "session", "s1")
+
+    # An expired scope's memory goes with it (loom_retirement), counters included.
+    assert :loom_memory.forget(:loom_services.store(:loom_instance.options(i)), @context.scope) >=
+             3
+
+    assert {:ok, %{entries: []}} = Loom.list_memory(i, @context, "session")
   end
 end

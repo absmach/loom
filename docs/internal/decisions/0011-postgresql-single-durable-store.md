@@ -6,7 +6,7 @@
 **Implementation plan:** [PostgreSQL transition](../../archive/design/postgresql-transition.md)
 
 
-> Status update, 8 October 2026: PostgreSQL is the only durable runtime, currently schema 17 (journal entries and run streams added 22 November 2026). Legacy import/export is isolated offline tooling. See [Configuration](../../configuration.md).
+> Status update, 8 October 2026: PostgreSQL is the only durable runtime, currently schema 18 (journal entries and run streams added 22 November 2026, durable memory 1 December 2026). Legacy import/export is isolated offline tooling. See [Configuration](../../configuration.md).
 > The original decision context and acceptance criteria below are retained as history.
 
 ## Context

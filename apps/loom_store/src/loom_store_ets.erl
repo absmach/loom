@@ -26,7 +26,7 @@
 %% ETS keeps its existing instance transaction lock and ephemeral semantics.
 read_transaction(Handle, Fun) -> transaction(Handle, Fun).
 
--define(TABLES, [projects, tasks, notifications, executions, cost_ledger, activity, bulk_commands, capacity_controls, workflow_schedules, schedule_commands, schedule_occurrences, usage_calls, resource_leases, lease_commands, lifecycle, journal_entries, stream_entries]).
+-define(TABLES, [projects, tasks, notifications, executions, cost_ledger, activity, bulk_commands, capacity_controls, workflow_schedules, schedule_commands, schedule_occurrences, usage_calls, resource_leases, lease_commands, lifecycle, journal_entries, stream_entries, memory_entries]).
 -define(EVENTS_TABLE, events).
 
 %% This backend is explicitly "no durability, no crash recovery" (see module

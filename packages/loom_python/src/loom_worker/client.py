@@ -466,12 +466,26 @@ class Client:
             reply = {**reply, "value": self.codec.decode(reply.get("value"))}
         return reply
 
-    def put_memory(self, store: str, key: str, value: Any, expected_revision: Optional[int] = None) -> dict:
+    def list_memory(self, store: str, prefix: Optional[str] = None, after: Optional[str] = None,
+                    limit: Optional[int] = None) -> dict:
+        """Keys of one store of the caller's scope's durable memory, in key order:
+        ``{"entries": [...], "next"}`` (at most 100 per page)."""
+        query = urllib.parse.urlencode({k: v for k, v in {"prefix": prefix, "after": after, "limit": limit}.items()
+                                        if v is not None})
+        reply = self.get(f"/v1/memory/{urllib.parse.quote(store, safe='')}" + (f"?{query}" if query else ""))
+        if self.codec is not None:
+            reply = {**reply, "entries": [{**e, "value": self.codec.decode(e.get("value"))} for e in reply["entries"]]}
+        return reply
+
+    def put_memory(self, store: str, key: str, value: Any, expected_revision: Optional[int] = None,
+                   ttl_ms: Optional[int] = None) -> dict:
         """Write one key of the caller's scope's durable memory: ``{"written", "revision"}``.
         With ``expected_revision`` (0: the key must not exist) a mismatch raises stale_revision."""
         body: Dict[str, Any] = {"value": self.codec.encode(value) if self.codec is not None else value}
         if expected_revision is not None:
             body["expected_revision"] = expected_revision
+        if ttl_ms is not None:
+            body["ttl_ms"] = ttl_ms
         return self.post(f"/v1/memory/{urllib.parse.quote(store, safe='')}/{urllib.parse.quote(key, safe='')}", body)
 
     def delete_memory(self, store: str, key: str, expected_revision: Optional[int] = None) -> dict:

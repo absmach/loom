@@ -606,6 +606,18 @@ test("rateLimit waits in the worker for a short retry, yields for a long one and
   assert.deepEqual(settle.calls[0][1], { ...IDENTITY, key: "tokens:settle", kind: "rate_limit_settle", acquired_key: "tokens", units: 1 });
 });
 
+test("listMemory and a put with a ttl send their fields", async () => {
+  const client = new FakeClient([
+    { state: "completed", result: { entries: [{ key: "u1/a", value: 1 }], next: null } },
+    { state: "completed", result: { written: true, revision: 3 } },
+  ]);
+  const ctx = new Context(client, IDENTITY, {});
+  assert.deepEqual(await ctx.listMemory("page", "notes", { prefix: "u1/" }), { entries: [{ key: "u1/a", value: 1 }], next: null });
+  assert.deepEqual(client.calls[0][1], { ...IDENTITY, key: "page", kind: "memory_list", store: "notes", prefix: "u1/", after: "", limit: 20 });
+  await ctx.putMemory("save", "session", "s1", { turns: 1 }, { ttlMs: 60_000 });
+  assert.equal(client.calls[1][1].ttl_ms, 60_000);
+});
+
 test("updateMemory reads again when another writer got there first", async () => {
   const client = new FakeClient([
     { state: "completed", result: { value: { visits: 1 }, revision: 4 } },

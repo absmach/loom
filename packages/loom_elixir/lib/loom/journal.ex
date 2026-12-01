@@ -577,7 +577,7 @@ defmodule Loom.Journal do
   once: a later attempt gets the recorded result instead of writing again. With
   `expected_revision:` (0: the key must not exist) a mismatch is not an error but
   `{:ok, %{"written" => false, "revision" => current}}`; otherwise
-  `{:ok, %{"written" => true, "revision" => new}}`.
+  `{:ok, %{"written" => true, "revision" => new}}`. `ttl_ms:` lets the key expire.
   """
   def put_memory(options, entry, store, key, value, opts \\ []),
     do:
@@ -622,11 +622,24 @@ defmodule Loom.Journal do
     end
   end
 
-  defp expected(request, opts) do
-    case Keyword.fetch(opts, :expected_revision) do
-      {:ok, revision} -> Map.put(request, :expected_revision, revision)
-      :error -> request
-    end
+  defp expected(request, opts),
+    do: Map.merge(request, Map.new(Keyword.take(opts, [:expected_revision, :ttl_ms])))
+
+  @doc """
+  List keys of the durable memory `store`, recorded under the journal key
+  `entry`: those starting with `prefix:`, after the `after:` cursor, at most
+  `limit:` (20, up to 100), with values within the journal's 64 KiB. Returns
+  `{:ok, %{"entries" => [%{"key", "value", "revision", ...}], "next" => cursor | nil}}`.
+  """
+  def list_memory(options, entry, store, opts \\ []) do
+    request =
+      Map.merge(
+        %{key: entry, kind: :memory_list, store: store},
+        Map.new(Keyword.take(opts, [:prefix, :after, :limit]))
+      )
+
+    with {:ok, %{"next" => next} = page} <- memory(options, request),
+         do: {:ok, %{page | "next" => if(next == :null, do: nil, else: next)}}
   end
 
   defp memory(options, request) do

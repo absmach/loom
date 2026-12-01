@@ -1112,6 +1112,13 @@ defmodule Loom.Server.Router do
   end
 
   # Keyed durable state (agent memory): one key of a named store in the caller's scope.
+  defp dispatch(%{method: "GET", path_info: ["v1", "memory", store]} = conn, config, p, _) do
+    query(conn, :memory, fn options ->
+      with :ok <- Access.check(p, :list_memory),
+           do: Loom.list_memory(config.instance, p.context, store, options)
+    end)
+  end
+
   defp dispatch(%{method: "GET", path_info: ["v1", "memory", store, key]} = conn, config, p, _) do
     query(conn, :none, fn _ ->
       with :ok <- Access.check(p, :get_memory),
@@ -1134,7 +1141,7 @@ defmodule Loom.Server.Router do
             store,
             key,
             command.value,
-            Map.take(command, [:expected_revision]) |> Keyword.new()
+            Map.take(command, [:expected_revision, :ttl_ms]) |> Keyword.new()
           )
         end)
 

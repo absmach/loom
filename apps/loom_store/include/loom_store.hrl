@@ -78,6 +78,9 @@
 -record(journal_entry, {id, data = #{}}).
 %% One entry of a run's output stream, keyed {WorkflowId, Sequence}.
 -record(stream_entry, {id, data = #{}}).
+%% One key of a durable memory store, keyed {Scope, Store, Key}; Key <<>> holds
+%% the store's revision counter and key count.
+-record(memory_entry, {id, data = #{}}).
 -record(resource_lease, {id, data = #{}}).
 -record(lease_command, {id, data = #{}}).
 

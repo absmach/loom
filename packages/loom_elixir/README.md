@@ -79,7 +79,7 @@ Start a migrated PostgreSQL pool before supervising the instance:
 
 ```elixir
 # Maintenance only, using separately configured migration credentials:
-{:ok, %{schema_version: 17}} = Loom.Postgres.migrate(migration_config)
+{:ok, %{schema_version: 18}} = Loom.Postgres.migrate(migration_config)
 :ok = Loom.Postgres.grant_runtime(migration_config, "loom_runtime")
 
 # Runtime: the host owns pool lifetime and starts it before its instances.
@@ -1140,7 +1140,7 @@ ranges return `:query_limit_exceeded`. `Loom.list/3` supports `order: :created_d
 and `cursor: page.next_cursor`; changing cursor scope/range/filters returns
 `:invalid_cursor`. Original `after_id` ordering remains the default SDK behavior.
 
-The PostgreSQL runtime requires schema 17. Apply migrations and runtime grants
+The PostgreSQL runtime requires schema 18. Apply migrations and runtime grants
 explicitly before startup; opening an instance does not migrate or create a backup.
 Back up the entire engine schema, host tables and external evidence together.
 See [Configuration](../../docs/configuration.md#durable-storage) and
@@ -1415,8 +1415,10 @@ namespace. See [cross-run cache](../../docs/execution-primitives.md#cross-run-ca
 
 Keyed JSON state per scope that outlives runs, read and written once per journal
 entry; `put_memory/6` with `expected_revision:` is a compare-and-set whose
-mismatch is a result (`"written" => false`). Hosts use `Loom.get_memory/4`,
-`Loom.put_memory/6` and `Loom.delete_memory/5` (`:read_memory`, `:write_memory`).
+mismatch is a result (`"written" => false`). `list_memory/4` lists keys by `prefix:`
+with a cursor and `ttl_ms:` lets a key expire. Hosts use `Loom.get_memory/4`,
+`Loom.list_memory/4`, `Loom.put_memory/6` and `Loom.delete_memory/5`
+(`:read_memory`, `:write_memory`).
 See [durable memory](../../docs/execution-primitives.md#durable-memory).
 
 ## Runtime outstanding-operation admission
@@ -1588,7 +1590,7 @@ and `attempt_report` revision/history. These reports do not settle financial usa
 The contract retains up to 32 audited revisions per attempt, independently of rolling
 activity. Attribution accepts generic kind/name/source identities from any deployer.
 See the [historical complete command example, lifecycle and testing guide](../../docs/archive/design/attempt-reports.md).
-The current PostgreSQL schema 17 is installed through explicit host administration.
+The current PostgreSQL schema 18 is installed through explicit host administration.
 
 ### PostgreSQL host effect receipts
 

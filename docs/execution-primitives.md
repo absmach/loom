@@ -777,19 +777,34 @@ journal key, as for every journaled call.
   `maxTries`, 10). Its entries are `<key>:get:<n>` and `<key>:put:<n>`, so the
   function must be deterministic. Use `putMemory` with `expectedRevision: 0` to
   claim something exactly once across runs.
-- **Rewind and fork.** A rewound or forked run reads memory afresh (it may have
-  changed since); a write it repeats unchanged is reused rather than applied again.
-- **From outside a run.** `GET /v1/memory/:store/:key`, `POST /v1/memory/:store/:key`
-  (`value`, optional `expected_revision`; a mismatch is `stale_revision`) and
-  `POST /v1/memory/:store/:key/delete`, with `read_memory` / `write_memory`
-  authority; `getMemory`/`putMemory`/`deleteMemory` on every client and
-  `Loom.get_memory/4`, `Loom.put_memory/6`, `Loom.delete_memory/5`. A read shows
-  `updated_by`: the run and step, or the actor, that wrote last.
+- **Listing.** `listMemory(key, store, { prefix, after, limit })` (`list_memory`,
+  `ListMemory`, `Loom.Journal.list_memory/4`) returns a store's keys starting with
+  `prefix`, in key (byte) order, with their values, revisions and expiry: at most
+  `limit` (20, up to 100) and 64 KiB of values per page, recorded like a read.
+  `next` is the cursor to pass as `after` for the next page, or null at the end. Use
+  key prefixes as a hierarchy: `user-42/preferences`, `user-42/facts/…`.
+- **Expiry.** `putMemory(..., { ttlMs })` (1 s to 10 years) keeps a key until its
+  deadline: then it reads as absent, drops out of listings, counts as absent for
+  `expectedRevision`, and is deleted by a sweep within about a minute. A write
+  without `ttlMs` keeps the key until deleted, so writing a key again renews or
+  removes its deadline. Use it for session state and caches of what an agent saw.
+- **Rewind and fork.** A rewound or forked run reads and lists memory afresh (it
+  may have changed since); a write it repeats unchanged is reused rather than
+  applied again.
+- **From outside a run.** `GET /v1/memory/:store/:key`, `GET /v1/memory/:store`
+  (`prefix`, `after`, `limit` up to 100; a page also stops at about 1 MiB of values),
+  `POST /v1/memory/:store/:key` (`value`, optional `expected_revision` and `ttl_ms`;
+  a mismatch is `stale_revision`) and `POST /v1/memory/:store/:key/delete`, with
+  `read_memory` / `write_memory` authority; `getMemory`/`listMemory`/`putMemory`/
+  `deleteMemory` on every client and `Loom.get_memory/4`, `Loom.list_memory/4`,
+  `Loom.put_memory/6`, `Loom.delete_memory/5`. A read shows `updated_by`: the run
+  and step, or the actor, that wrote last, and `expires_at_unix_ms`.
 
 Values are JSON of at most 64 KiB and go through the payload codec, so they are
-encrypted, or offloaded, like run inputs. A store holds at most 100,000 keys per
-scope; keys are addressed directly (there is no listing). Each scope sees only its
-own memory. To keep runs of one key from racing at all, give their definition
+encrypted, or offloaded, like run inputs (encrypted values cannot be searched,
+but keys and prefixes can). A store holds at most 100,000 keys per scope. Each
+scope sees only its own memory, and expiring a retired scope deletes it. Memory
+lives in PostgreSQL schema 18 (`memory_entries`). To keep runs of one key from racing at all, give their definition
 [flow control](concepts.md#capacity-budgets-and-measurements) keyed on the same
 value with `max_running: 1`.
 

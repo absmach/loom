@@ -42,6 +42,7 @@ defmodule Loom.Server.Query do
       attempt_scan_limit: {:integer, 1, 10_000}
     ],
     evidence: [after_sequence: {:integer, 0, @max_integer}, limit: {:integer, 1, 64}],
+    memory: [prefix: {:text, 256}, after: {:text, 256}, limit: {:integer, 1, 100}],
     stream: [
       after: {:integer, 0, @max_integer},
       limit: {:integer, 1, 500},

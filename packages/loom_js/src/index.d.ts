@@ -77,6 +77,15 @@ export interface RunSelection {
   created_before_unix_ms?: number;
   scan_limit?: number;
 }
+/** One key of a durable memory store in a listing. */
+export interface MemoryEntry<T = Json> {
+  key: string;
+  value: T;
+  revision: number;
+  updated_at_unix_ms: number;
+  expires_at_unix_ms: number | null;
+}
+
 export type SearchCondition = ({ path: string[] } & { [operator: string]: Json })
   | { any_of: SearchCondition[] } | { all_of: SearchCondition[] };
 
@@ -145,7 +154,9 @@ export class Client {
   /** One key of the caller's scope's durable memory (revision 0: absent). */
   getMemory<T = Json>(store: string, key: string): Promise<{ store: string; key: string; value: T | null; revision: number; updated_at_unix_ms: number | null; updated_by: Json }>;
   /** Write one key; expectedRevision (0: must not exist) rejects with stale_revision on a mismatch. */
-  putMemory(store: string, key: string, value: Json, options?: { expectedRevision?: number }): Promise<{ written: true; revision: number }>;
+  putMemory(store: string, key: string, value: Json, options?: { expectedRevision?: number; ttlMs?: number }): Promise<{ written: true; revision: number }>;
+  /** List a store's keys by prefix (at most 100 and about 1 MiB of values per page). */
+  listMemory<T = Json>(store: string, options?: { prefix?: string; after?: string; limit?: number }): Promise<{ store: string; entries: MemoryEntry<T>[]; next: string | null }>;
   deleteMemory(store: string, key: string, options?: { expectedRevision?: number }): Promise<{ deleted: boolean }>;
   circuitBreakers(): Promise<{ circuit_breakers: CircuitBreaker[] }>;
   /** A run read token for a browser; call it on your backend. */
@@ -297,7 +308,9 @@ export class Context {
   /** Read one key of a durable memory store in the run's scope, recorded so replays see the same value (revision 0: absent). */
   getMemory<T = Json>(key: string, store: string, memoryKey: string): Promise<{ value: T | null; revision: number }>;
   /** Write one key of a durable memory store once; a failed expectedRevision (0: must not exist) resolves written: false. */
-  putMemory(key: string, store: string, memoryKey: string, value: Json, options?: { expectedRevision?: number }): Promise<{ written: boolean; revision: number }>;
+  putMemory(key: string, store: string, memoryKey: string, value: Json, options?: { expectedRevision?: number; ttlMs?: number }): Promise<{ written: boolean; revision: number }>;
+  /** List a store's keys by prefix, recorded; next continues (null: done). */
+  listMemory<T = Json>(key: string, store: string, options?: { prefix?: string; after?: string; limit?: number }): Promise<{ entries: MemoryEntry<T>[]; next: string | null }>;
   deleteMemory(key: string, store: string, memoryKey: string, options?: { expectedRevision?: number }): Promise<{ deleted: boolean; revision: number }>;
   /** Read-modify-write with optimistic retries (entries key:get:n / key:put:n); fn must be deterministic. */
   updateMemory<T = Json>(key: string, store: string, memoryKey: string, fn: (value: T | null) => T | Promise<T>, options?: { maxTries?: number }): Promise<{ value: T; revision: number }>;

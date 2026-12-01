@@ -8,6 +8,7 @@ table(projects)->{"workflows",["workflow_id"]};
 table(usage_calls)->{"usage_calls",["scope","call_id"]};
 table(journal_entries)->{"journal_entries",["workflow_id","task_id","entry_key"]};
 table(stream_entries)->{"stream_entries",["workflow_id","sequence"]};
+table(memory_entries)->{"memory_entries",["scope","store","memory_key"]};
 table(resource_leases)->{"resource_leases",["scope","resource_id"]};
 table(lease_commands)->{"lease_commands",["scope","command_id"]};
 table(tasks)->{"tasks",["task_id"]};
@@ -28,6 +29,7 @@ key(capacity_controls,K)->[encode(K)];
 key(usage_calls,{Scope,Id})->[encode(Scope),Id];
 key(journal_entries,{W,T,K})->[W,T,K];
 key(stream_entries,{W,N})->[W,N];
+key(memory_entries,{Scope,S,K})->[encode(Scope),S,K];
 key(resource_leases,{Scope,Id})->[encode(Scope),Id];
 key(lease_commands,{Scope,Id})->[encode(Scope),Id];
 key(workflow_schedules,{Scope,Id})->[encode(Scope),Id];
@@ -48,6 +50,8 @@ row(_,usage_calls,#usage_call{id={Scope,Id},data=D}) ->
     {["scope","call_id","workflow_id","attempt_id","token_charge"],
         [encode(Scope),Id,maps:get(workflow_id,D),maps:get(attempt_id,D),
             maps:get(tokens,maps:get(settlement,D,#{}),maps:get(max_tokens,D))]};
+row(_,memory_entries,#memory_entry{id={Scope,S,K},data=D}) ->
+    {["scope","store","memory_key","expires_at_ms"],[encode(Scope),S,K,time(maps:get(expires_at_unix_ms,D,null))]};
 row(_,stream_entries,#stream_entry{id={W,N}}) ->
     {["workflow_id","sequence"],[W,N]};
 row(_,journal_entries,#journal_entry{id={W,T,K},data=D}) ->

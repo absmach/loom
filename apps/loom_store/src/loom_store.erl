@@ -26,7 +26,7 @@
 -export([budget_totals/2, held_count/1, correction_receipt_used/2, fold_costs/3]).
 
 -export([due_retries/3, due_runs/4, reconciliation_page/3, pending_notifications/2, journal_entries/3,
-    stream_page/4, stream_stats/2]).
+    stream_page/4, stream_stats/2, memory_page/6, memory_expired/3, memory_forget/2]).
 
 -export([workflow_attempt_timings/3]).
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
@@ -74,6 +74,28 @@ stream_stats(H, W) ->
     Rows = list_by(H, stream_entries, fun(#stream_entry{id = {Id, _}}) -> Id =:= W end),
     {length(Rows), lists:max([0 | [N || #stream_entry{id = {_, N}} <- Rows]]),
         lists:sum([byte_size(term_to_binary(D)) || #stream_entry{data = D} <- Rows])}.
+
+%% Durable memory (loom_memory): one store's keys after `After` starting with
+%% `Prefix`, in key order; entries whose deadline passed; and a scope's removal.
+memory_page({loom_store_pg, _} = H, Scope, Store, Prefix, After, Limit) ->
+    loom_store_pg:memory_page(H, Scope, Store, Prefix, After, Limit);
+memory_page(H, Scope, Store, Prefix, After, Limit) ->
+    N = byte_size(Prefix),
+    lists:sublist(lists:keysort(#memory_entry.id, list_by(H, memory_entries,
+        fun(#memory_entry{id = {Sc, St, K}}) ->
+            Sc =:= Scope andalso St =:= Store andalso K > After
+                andalso byte_size(K) >= N andalso binary:part(K, 0, N) =:= Prefix
+        end)), Limit).
+memory_expired({loom_store_pg, _} = H, Now, Limit) -> loom_store_pg:memory_expired(H, Now, Limit);
+memory_expired(H, Now, Limit) ->
+    Due = [{X, R} || R = #memory_entry{data = #{expires_at_unix_ms := X}} <- list(H, memory_entries),
+        is_integer(X), X =< Now],
+    [R || {_, R} <- lists:sublist(lists:sort(Due), Limit)].
+memory_forget({loom_store_pg, _} = H, Scope) -> loom_store_pg:memory_forget(H, Scope);
+memory_forget(H, Scope) ->
+    Rows = list_by(H, memory_entries, fun(#memory_entry{id = {Sc, _, _}}) -> Sc =:= Scope end),
+    [ok = delete(H, memory_entries, Id) || #memory_entry{id = Id} <- Rows],
+    length(Rows).
 
 %% One step's journal in key order, bounded to 257 rows so callers can detect
 %% an overfull journal without loading an unbounded set.

@@ -512,6 +512,25 @@ func TestRateLimitGrantsYieldsAndSettles(t *testing.T) {
 	}
 }
 
+func TestListMemoryAndATTLPut(t *testing.T) {
+	f, client := setup(t)
+	f.pauses["page"] = map[string]any{"state": "completed", "result": map[string]any{
+		"entries": []any{map[string]any{"key": "u1/a", "value": 1, "revision": 2}}, "next": "u1/a"}}
+	f.pauses["save"] = map[string]any{"state": "completed", "result": map[string]any{"written": true, "revision": 3}}
+	c := attempt(t, client, "a1")
+	page, err := c.ListMemory("page", "notes", "u1/", "", 0)
+	if err != nil || len(page.Entries) != 1 || page.Entries[0].Key != "u1/a" || page.Next == nil || *page.Next != "u1/a" {
+		t.Fatalf("got %+v, %v", page, err)
+	}
+	if body := f.bodies["journal_begin"]; body["kind"] != "memory_list" || body["prefix"] != "u1/" || body["limit"] != float64(20) {
+		t.Fatalf("sent %v", body)
+	}
+	if _, err := c.PutMemory("save", "session", "s1", 1, &MemoryOptions{TTL: time.Minute}); err != nil ||
+		f.bodies["journal_begin"]["ttl_ms"] != float64(60000) {
+		t.Fatalf("sent %v, %v", f.bodies["journal_begin"], err)
+	}
+}
+
 func TestWaitAnySendsNamedBranches(t *testing.T) {
 	f, client := setup(t)
 	f.pauses["turn"] = map[string]any{"state": "completed", "wait_outcome": "signalled",

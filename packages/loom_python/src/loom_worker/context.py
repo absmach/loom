@@ -439,7 +439,7 @@ class Context:
                             "memory_key": memory_key}).get("result")
 
     def put_memory(self, key: str, store: str, memory_key: str, value: Any,
-                   expected_revision: Optional[int] = None) -> Dict[str, Any]:
+                   expected_revision: Optional[int] = None, ttl_ms: Optional[int] = None) -> Dict[str, Any]:
         """Write ``value`` to ``memory_key`` of the durable memory ``store``, once.
 
         A later attempt gets the recorded result instead of writing again. With
@@ -450,7 +450,18 @@ class Context:
                                   "memory_key": memory_key, "value": self.codec.encode(value)}
         if expected_revision is not None:
             fields["expected_revision"] = expected_revision
+        if ttl_ms is not None:
+            fields["ttl_ms"] = ttl_ms
         return self._begin(fields).get("result")
+
+    def list_memory(self, key: str, store: str, prefix: str = "", after: str = "",
+                    limit: int = 20) -> Dict[str, Any]:
+        """List keys of the durable memory ``store``, recorded under ``key``: those
+        starting with ``prefix``, after the ``after`` cursor, at most ``limit`` (up to
+        100), with values within 64 KiB. Returns ``{"entries": [{"key", "value",
+        "revision", "updated_at_unix_ms", "expires_at_unix_ms"}], "next"}``."""
+        return self._begin({"key": key, "kind": "memory_list", "store": store, "prefix": prefix,
+                            "after": after, "limit": limit}).get("result")
 
     def delete_memory(self, key: str, store: str, memory_key: str,
                       expected_revision: Optional[int] = None) -> Dict[str, Any]:

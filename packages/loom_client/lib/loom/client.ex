@@ -92,12 +92,25 @@ defmodule Loom.Client do
         memory_body(opts)
       )
 
-  defp memory_body(opts) do
-    case Keyword.fetch(opts, :expected_revision) do
-      {:ok, revision} -> %{"expected_revision" => revision}
-      :error -> %{}
-    end
+  @doc "List keys of one store of the caller's scope's durable memory (see `Loom.list_memory/4`)."
+  def list_memory(client, store, opts \\ []) do
+    query =
+      URI.encode_query(for {k, v} <- Keyword.take(opts, [:prefix, :after, :limit]), do: {k, v})
+
+    request(
+      client,
+      :get,
+      "/v1/memory/" <> segment(store) <> if(query == "", do: "", else: "?" <> query)
+    )
   end
+
+  defp memory_body(opts),
+    do:
+      for(
+        {k, v} <- Keyword.take(opts, [:expected_revision, :ttl_ms]),
+        into: %{},
+        do: {Atom.to_string(k), v}
+      )
 
   @doc "Add, change or remove one shared rate limiter (see `Loom.set_rate_limit/3`)."
   def set_rate_limit(client, command), do: request(client, :post, "/v1/rate-limits", command)
