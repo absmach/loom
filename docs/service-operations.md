@@ -6,7 +6,7 @@ credentials and schema upgrades; stop every candidate before an administrative
 restore or incompatible upgrade.
 
 Loom's service profile uses one coordinator owner per instance, PostgreSQL schema
-15 and independent application/worker credentials. Schema migrations are an explicit
+18 and independent application/worker credentials. Schema migrations are an explicit
 administrative deployment step. The runtime never migrates or silently takes over a
 lost owner. Use this runbook for operational settlement, retirement and service controls.
 [Storage lifecycle](storage-lifecycle.md) owns archive/restore contracts;

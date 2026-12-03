@@ -1,7 +1,7 @@
 # Storage lifecycle
 
 Loom supports verified archives, account retention quotas, historical accounting
-imports and controlled restore on the current schema **15** runtime. `Loom.Lifecycle` exposes the native contract;
+imports and controlled restore on the current schema **18** runtime. `Loom.Lifecycle` exposes the native contract;
 `Loom.Client.Lifecycle` exposes the same lifecycle contract (27 actions) over HTTP without an engine
 dependency. Each HTTP action is `POST /v1/lifecycle/<action>` with a JSON object.
 The [OpenAPI document](../packages/loom_server/priv/openapi.json) specifies request

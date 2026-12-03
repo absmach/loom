@@ -1,7 +1,7 @@
 # Loom documentation
 
 These guides describe the current checkout. The latest tagged release is
-[v0.1.0](releases/v0.1.0.md); its notes and retained evidence describe that release,
+[v0.2.0](releases/v0.2.0.md); its notes and retained evidence describe that release,
 not later changes on `main`.
 
 ## Learn Loom
@@ -75,6 +75,6 @@ summarized in [Retired interfaces](tools.md#retired-interfaces).
 
 The declared SDK baseline is Elixir 1.17+ / OTP 27+. Recorded release qualification
 uses Elixir 1.20.2, OTP 29 and PostgreSQL 18.6; minimum-version coverage is not a
-separate tested matrix. Current runtime storage requires schema **15**, a writable
+separate tested matrix. Current runtime storage requires schema **18**, a writable
 PostgreSQL 18 primary and direct sessions. Mnesia is absent from runtime packages.
 Optional integrations have their own prerequisites and evidence limits.

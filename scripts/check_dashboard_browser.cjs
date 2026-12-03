@@ -55,7 +55,14 @@ const crypto = require("node:crypto");
       } else {
         await page.locator(`#runs-view-${view}`).click();
       }
-      await page.waitForSelector(view === "execution" ? "#capacity-nav[aria-current='page']" : view === "usage" ? '#runs-collection[data-view="usage"]' : `#runs-view-${view}[aria-current="page"]`);
+      if (view === "execution") {
+        // On narrow screens the sidebar is closed, so its current link is in the
+        // page but hidden; the page's own back link shows the view is open.
+        await page.waitForSelector("#capacity-nav[aria-current='page']", {state: "attached"});
+        await page.waitForSelector("#execution-back-runs");
+      } else {
+        await page.waitForSelector(view === "usage" ? '#runs-collection[data-view="usage"]' : `#runs-view-${view}[aria-current="page"]`);
+      }
     };
     const selectStep = async step => {
       await page.locator(`[data-step="${step}"]`).click();

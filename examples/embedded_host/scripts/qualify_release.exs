@@ -29,7 +29,7 @@ for module <- [
 end
 
 manifest = :loom_pg_migrations.manifest()
-true = Enum.map(manifest, & &1.version) == Enum.to_list(1..15)
+true = Enum.map(manifest, & &1.version) == Enum.to_list(1..18)
 
 for %{sql: sql, checksum: checksum} <- manifest do
   true = byte_size(sql) > 0 and byte_size(checksum) == 64
@@ -76,42 +76,12 @@ case phase do
       {:recovered_submission, {:ok, ^receipt}} =
         {:recovered_submission, Loom.submit(instance, context, command)}
 
-      {:ok, suspended} =
-        Loom.Testing.await_status(instance, context, receipt.workflow_id, :suspended)
-
-      true = Enum.take(suspended.steps, 2) == Enum.take(before_gate.steps, 2)
-      true = suspended.continuation.eligible
-      resume = Loom.Workflow.resumption(suspended, "recover-resume")
-
-      {resume, resumed_receipt} =
-        case Loom.resume(instance, context, resume) do
-          {:ok, resumed_receipt} ->
-            {resume, resumed_receipt}
-
-          {:error, %{code: :stale_revision}} ->
-            # Startup can settle recovery bookkeeping after publishing suspended.
-            # Review the new snapshot; do not replay changed command arguments.
-            {:ok, reviewed} = Loom.get(instance, context, receipt.workflow_id)
-            :suspended = reviewed.status
-            true = reviewed.revision > suspended.revision
-            true = reviewed.steps == suspended.steps
-            true = reviewed.continuation.eligible
-            reviewed_resume = Loom.Workflow.resumption(reviewed, "recover-resume-reviewed")
-
-            {:reviewed_resume, {:ok, resumed_receipt}} =
-              {:reviewed_resume, Loom.resume(instance, context, reviewed_resume)}
-
-            {reviewed_resume, resumed_receipt}
-        end
-
+      # Automatic restart recovery (the default): nothing was in flight, so the
+      # run is still waiting at its gate after the abrupt halt, unchanged.
       {:ok, gate} =
         Loom.Testing.await_status(instance, context, receipt.workflow_id, :waiting_for_approval)
 
-      true = Enum.take(gate.steps, 2) == Enum.take(before_gate.steps, 2)
-      true = List.last(gate.steps).gate == List.last(before_gate.steps).gate
-
-      {:resume_replay, {:ok, ^resumed_receipt}} =
-        {:resume_replay, Loom.resume(instance, context, resume)}
+      true = gate.steps == before_gate.steps
 
       other = if instance == EmbeddedHost.A, do: EmbeddedHost.B, else: EmbeddedHost.A
       {:error, %{code: :not_found}} = Loom.get(other, context, receipt.workflow_id)

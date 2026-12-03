@@ -4,7 +4,7 @@ Embed Loom in an Elixir or Phoenix application's supervision tree. The SDK calls
 the Erlang engine in the same VM. Your product owns its operations, authorization,
 business data and UI; Loom owns workflow scheduling and state.
 
-**Status:** v0.1.0 platform release, with registered local/remote operations,
+**Status:** v0.2.0 platform release, with registered local/remote operations,
 dependencies, bounded loops, signals and child workflows. Effects are
 explicitly classified, recorded before invocation and suspended on ambiguity.
 Atomic commits, outcome inspection, external cancellation, durable budgets and
@@ -34,7 +34,7 @@ For this release, use a tagged Git dependency:
 ```elixir
 {:loom_elixir,
  git: "https://github.com/absmach/loom.git",
- tag: "v0.1.0",
+ tag: "v0.2.0",
  subdir: "packages/loom_elixir"}
 ```
 
@@ -1725,4 +1725,4 @@ Current operation guides: [runtime admission](../../docs/runtime-admission.md),
 [storage lifecycle](../../docs/storage-lifecycle.md),
 [service operations](../../docs/service-operations.md) and
 [coordinator HA](../../docs/high-availability.md). The current runtime requires
-PostgreSQL schema **15**; migrations are explicit administration.
+PostgreSQL schema **18**; migrations are explicit administration.

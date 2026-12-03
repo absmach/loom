@@ -1,7 +1,7 @@
 # Loom Server: application, administration and worker APIs
 
 `loom_server` exposes the public Loom SDK through authenticated HTTP/JSON and
-bounded SSE replay. The v0.1.0 platform includes the packaged host, worker fleet
+bounded SSE replay. The v0.2.0 platform includes the packaged host, worker fleet
 protocol, scoped discovery, restart reattachment, runtime admission, lifecycle
 controls and opt-in coordinator HA. Target-provider acceptance and application
 production migrations remain separate integration work.
@@ -324,4 +324,4 @@ Current operation guides: [runtime admission](../../docs/runtime-admission.md),
 [storage lifecycle](../../docs/storage-lifecycle.md),
 [service operations](../../docs/service-operations.md) and
 [coordinator HA](../../docs/high-availability.md). The current runtime requires
-PostgreSQL schema **15**; migrations are explicit administration.
+PostgreSQL schema **18**; migrations are explicit administration.

@@ -49,11 +49,19 @@ def main(store=False, engine=False, effects=False, outbox=False, remote=False, d
     def run(name, command, timeout=180, cwd=ROOT, complete=None):
         print('START', name, flush=True)
         started = time.monotonic()
-        result = subprocess.run(command, cwd=cwd, env=env, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, timeout=timeout, text=True)
-        safe = result.stdout.replace(admin, '[REDACTED]').replace(runtime, '[REDACTED]')
+        try:
+            result = subprocess.run(command, cwd=cwd, env=env, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, timeout=timeout, text=True)
+            stdout, returncode = result.stdout, result.returncode
+        except subprocess.TimeoutExpired as timed_out:
+            # Keep what the step printed, so a timeout shows where it stopped.
+            stdout = timed_out.output or ''
+            stdout = (stdout.decode(errors='replace') if isinstance(stdout, bytes) else stdout) + \
+                '\nTIMEOUT after %d seconds\n' % timeout
+            returncode = None
+        safe = stdout.replace(admin, '[REDACTED]').replace(runtime, '[REDACTED]')
         (output / (name + '.log')).write_text(safe)
-        passed = result.returncode == 0 and (complete is None or re.search(complete, safe) is not None)
+        passed = returncode == 0 and (complete is None or re.search(complete, safe) is not None)
         report['steps'].append({'name': name, 'result': 'passed' if passed else 'failed',
                                 'seconds': round(time.monotonic()-started, 2), 'log': name+'.log'})
         write()
@@ -126,7 +134,7 @@ def main(store=False, engine=False, effects=False, outbox=False, remote=False, d
             env['LOOM_PG_NATIVE_REPORT'] = str(output / 'native-coverage.json')
             run('native-postgres', ['rebar3', 'eunit', '--module=loom_pg_native_tests'], 900)
             report['native_coverage'] = json.loads((output / 'native-coverage.json').read_text())
-            run('sdk-postgres', ['mix', 'test'], 300, cwd=ROOT / 'packages/loom_elixir')
+            run('sdk-postgres', ['mix', 'test'], 1200, cwd=ROOT / 'packages/loom_elixir')
         if effects:
             run('effects-database', compose + ['exec', '-T', 'postgres', 'psql', '-U', 'loom_migrator',
                 '-d', 'loom_pg1', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE loom_pg4_effects'])

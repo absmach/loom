@@ -95,9 +95,13 @@ module_atoms(Module) ->
 verify(Peer, S) ->
     ?assertEqual({ok, maps:get(snapshot, S)}, remote(Peer, loom_query, get, [context(), query(maps:get(done, S))])),
     ?assertEqual({ok, maps:get(events, S)}, remote(Peer, loom_query, events, [context(), events(maps:get(done, S))])),
-    lists:foreach(fun(Id) ->
-        ?assertMatch({ok, #{status := suspended}}, remote(Peer, loom_query, get, [context(), query(Id)]))
-    end, [maps:get(gate, S), maps:get(running, S)]),
+    %% Automatic restart recovery (the default): a run with nothing in flight keeps
+    %% waiting at its gate; an embedded attempt that is not a journaled step cannot
+    %% be safely repeated, so its run is suspended for an operator.
+    ?assertMatch({ok, #{status := waiting_for_approval}},
+        remote(Peer, loom_query, get, [context(), query(maps:get(gate, S))])),
+    ?assertMatch({ok, #{status := suspended}},
+        remote(Peer, loom_query, get, [context(), query(maps:get(running, S))])),
     {ok, Evidence} = remote(Peer, loom_query, attempt, [context(), maps:get(attempt, S)]),
     ?assertEqual(maps:get(attempt_report, maps:get(evidence, S)), maps:get(attempt_report, Evidence)),
     ?assertEqual(maps:get(measurements, maps:get(evidence, S)), maps:get(measurements, Evidence)),
