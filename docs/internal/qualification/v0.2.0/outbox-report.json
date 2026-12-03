@@ -1,0 +1,138 @@
+{
+  "phase": "PG-4 outbox",
+  "result": "passed",
+  "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+  "steps": [
+    {
+      "name": "database",
+      "result": "passed",
+      "seconds": 1.83,
+      "log": "database.log"
+    },
+    {
+      "name": "version",
+      "result": "passed",
+      "seconds": 0.1,
+      "log": "version.log"
+    },
+    {
+      "name": "tls-ca",
+      "result": "passed",
+      "seconds": 0.02,
+      "log": "tls-ca.log"
+    },
+    {
+      "name": "tls-request",
+      "result": "passed",
+      "seconds": 0.08,
+      "log": "tls-request.log"
+    },
+    {
+      "name": "tls-sign",
+      "result": "passed",
+      "seconds": 0.01,
+      "log": "tls-sign.log"
+    },
+    {
+      "name": "tls-copy-key",
+      "result": "passed",
+      "seconds": 0.06,
+      "log": "tls-copy-key.log"
+    },
+    {
+      "name": "tls-copy-crt",
+      "result": "passed",
+      "seconds": 0.06,
+      "log": "tls-copy-crt.log"
+    },
+    {
+      "name": "tls-install",
+      "result": "passed",
+      "seconds": 0.08,
+      "log": "tls-install.log"
+    },
+    {
+      "name": "tls-enable",
+      "result": "passed",
+      "seconds": 0.11,
+      "log": "tls-enable.log"
+    },
+    {
+      "name": "foundation",
+      "result": "passed",
+      "seconds": 2.93,
+      "log": "foundation.log"
+    },
+    {
+      "name": "store-database",
+      "result": "passed",
+      "seconds": 0.13,
+      "log": "store-database.log"
+    },
+    {
+      "name": "store",
+      "result": "passed",
+      "seconds": 10.06,
+      "log": "store.log"
+    },
+    {
+      "name": "effects-database",
+      "result": "passed",
+      "seconds": 0.12,
+      "log": "effects-database.log"
+    },
+    {
+      "name": "effects",
+      "result": "passed",
+      "seconds": 2.99,
+      "log": "effects.log"
+    },
+    {
+      "name": "sdk-effects",
+      "result": "passed",
+      "seconds": 74.51,
+      "log": "sdk-effects.log"
+    },
+    {
+      "name": "loom_pg4_sender",
+      "result": "passed",
+      "seconds": 0.16,
+      "log": "loom_pg4_sender.log"
+    },
+    {
+      "name": "loom_pg4_receiver",
+      "result": "passed",
+      "seconds": 0.14,
+      "log": "loom_pg4_receiver.log"
+    },
+    {
+      "name": "loom_pg4_identity_upgrade",
+      "result": "passed",
+      "seconds": 0.12,
+      "log": "loom_pg4_identity_upgrade.log"
+    },
+    {
+      "name": "outbox",
+      "result": "passed",
+      "seconds": 11.58,
+      "log": "outbox.log"
+    },
+    {
+      "name": "sdk-outbox",
+      "result": "passed",
+      "seconds": 0.77,
+      "log": "sdk-outbox.log"
+    },
+    {
+      "name": "cleanup",
+      "result": "passed",
+      "seconds": 0.52,
+      "log": "cleanup.log"
+    }
+  ],
+  "revision": "c1ebe97021730998ebe919286375a2faae5cdc83",
+  "source_sha256": "aa23dd7aac7148e5c535c5350374ed8495234dc352a148c56610678813240a40",
+  "lost_commit_replies": 1,
+  "lost_effect_commit_replies": 1,
+  "held_outbox_commit_replies": 5
+}
