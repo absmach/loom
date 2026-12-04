@@ -5,7 +5,7 @@
 -export([questions/2]).
 -export([metadata/1, expires_at/1, id/3, windowed_id/5, build/3, tasks/1, step/2, envelope/3, output/1,
     save/5, save/6, sync/3, snapshot/2, summary/1, gate/3, prepare_command/5, recover/2,
-    boundary/3, lookup/3, error_result/1, terminal/1, attempt_evidence/1]).
+    boundary/3, lookup/3, visible/2, error_result/1, terminal/1, attempt_evidence/1]).
 
 metadata(#project{planning_context = Context}) -> maps:get(workflow, Context, undefined).
 id(InstanceId, Scope, CommandId) ->
@@ -594,13 +594,16 @@ boundary(Type, Context, Command) ->
     end.
 lookup(Options, Context, Id) ->
     case loom_store:get(loom_services:store(Options), projects, Id) of
-        {ok, P} -> case metadata(P) of
-            #{context := #{scope := Scope}} ->
-                case Scope =:= maps:get(scope, Context) of
-                    true -> case maps:is_key(archive_digest,metadata(P)) of true->error_result(archived);false->{ok,P} end;
-                    false -> error_result(not_found) end;
-            _ -> error_result(not_found)
-        end;
+        {ok, P} -> visible(P, Context);
+        _ -> error_result(not_found)
+    end.
+%% A stored run as the caller may see it: in the caller's scope and not archived.
+visible(P, Context) ->
+    case metadata(P) of
+        #{context := #{scope := Scope}} ->
+            case Scope =:= maps:get(scope, Context) of
+                true -> case maps:is_key(archive_digest,metadata(P)) of true->error_result(archived);false->{ok,P} end;
+                false -> error_result(not_found) end;
         _ -> error_result(not_found)
     end.
 error_result(Code) -> {error, #{schema_version => 1, code => Code}}.

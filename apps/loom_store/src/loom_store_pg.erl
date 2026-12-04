@@ -12,6 +12,7 @@
 -export([usage_calls/2,token_charge/2]).
 -export([workflow_attempt_timings/3]).
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
+-export([workflow_projects/2,workflow_events/2]).
 -export([stream_page/4,stream_stats/2,memory_page/6,memory_expired/3,memory_forget/2]).
 -export([due_retries/3,due_runs/4,reconciliation_page/3,pending_notifications/2,journal_entries/3,remote_page/4,remote_held_count/1,pool_attempts/3,runtime_binding/2]).
 
@@ -211,6 +212,13 @@ workflow_query_range(H,Scope,From,Before,Limit)->read_transaction(H,fun()->
     query_bounded(H,"SELECT coalesce(query_payload,payload) FROM loom.workflows WHERE instance_id=$1 AND scope=$2 AND created_at_ms >= $3 "
         "AND created_at_ms < $4 ORDER BY created_at_ms DESC,workflow_id DESC LIMIT $5",
         [instance(H),loom_pg_records:encode(Scope),From,Before,Limit+1],Limit)
+end).
+workflow_projects(H,Ids)->read_transaction(H,fun()->
+    rows(H,"SELECT payload FROM loom.workflows WHERE instance_id=$1 AND workflow_id=ANY($2::bytea[])",[instance(H),Ids])
+end).
+workflow_events(H,Ids)->read_transaction(H,fun()->
+    loom_store:group_events(rows(H,"SELECT payload FROM loom.events WHERE instance_id=$1 "
+        "AND workflow_id=ANY($2::bytea[]) ORDER BY workflow_id,event_id",[instance(H),Ids]))
 end).
 workflow_scope_matches(H,Scope,Ids)->read_transaction(H,fun()->
     Unique=lists:usort(Ids),

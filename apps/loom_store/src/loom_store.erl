@@ -30,6 +30,21 @@
 
 -export([workflow_attempt_timings/3]).
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
+-export([workflow_projects/2,workflow_events/2,group_events/1]).
+%% Full workflow records for supplied IDs, in one read (missing IDs are left out).
+%% Callers check scope and authorization; this internal storage API owns no policy.
+workflow_projects({loom_store_pg,_}=H,Ids)->loom_store_pg:workflow_projects(H,lists:usort(Ids));
+workflow_projects(H,Ids)->[P||Id<-lists:usort(Ids),{ok,P}<-[get(H,projects,Id)]].
+%% Events of supplied workflows in one read, #{Id => [Event]}, each list in
+%% event order (as list_events/2). Callers bound how many IDs they pass.
+workflow_events({loom_store_pg,_}=H,Ids)->loom_store_pg:workflow_events(H,lists:usort(Ids));
+workflow_events(H,Ids)->
+    Wanted=maps:from_keys(Ids,true),
+    group_events(lists:sort(fun(A,B)->A#event.id<B#event.id end,
+        [E||E<-list(H,events),maps:is_key(E#event.project_id,Wanted)])).
+%% Group events by workflow, keeping their order.
+group_events(Events)->
+    lists:foldr(fun(E=#event{project_id=W},Acc)->Acc#{W=>[E|maps:get(W,Acc,[])]} end,#{},Events).
 workflow_query_range({loom_store_pg,_}=H,S,F,B,L)->loom_store_pg:workflow_query_range(H,S,F,B,L);
 workflow_query_range(H,S,F,B,L)->workflow_range(H,S,F,B,L).
 workflow_query_finishes({loom_store_pg,_}=H,S,St,F,B,L)->loom_store_pg:workflow_query_finishes(H,S,St,F,B,L);

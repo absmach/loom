@@ -21,7 +21,7 @@ collect(Kind, Options, Context, Query) ->
         {ok, Candidates} ->
             Ids = [P#project.id || P <- Candidates, readable(Options, Context, P#project.id)],
             Snapshot = loom_store:read_transaction(Store, fun() ->
-                gather(Kind, Ids, Options, Context, maps:get(event_scan_limit, Query, 10000), [], 0)
+                gather(Kind, Ids, Store, Context, maps:get(event_scan_limit, Query, 10000))
             end),
             case Snapshot of
                 {ok, Rows, Expired} ->
@@ -32,25 +32,34 @@ collect(Kind, Options, Context, Query) ->
             end;
         {error, Reason} -> loom_workflow:error_result(Reason)
     end.
-gather(_, [], _, _, _, Acc, Expired) -> {ok, lists:append(lists:reverse(Acc)), Expired};
-gather(Kind, [Id | Rest], Options, Context, Budget, Acc, Expired) ->
-    case loom_workflow:lookup(Options, Context, Id) of
-        {ok, P} ->
-            {Rows, Gone} = rows(Kind, P, Options),
-            case length(Rows) > Budget of
-                true -> {error, query_limit_exceeded};
-                false -> gather(Kind, Rest, Options, Context, Budget - length(Rows), [Rows | Acc], Expired + Gone)
-            end;
-        _ -> gather(Kind, Rest, Options, Context, Budget, Acc, Expired)
+%% The candidates' full records in one store read, then (for the event feed)
+%% their events a chunk of runs per read: a feed over many runs costs a few
+%% reads, not two per run, and stops once its rows pass the budget.
+gather(Kind, Ids, Store, Context, Budget) ->
+    Projects = [P || P0 <- loom_store:workflow_projects(Store, Ids),
+        {ok, P} <- [loom_workflow:visible(P0, Context)]],
+    gather(Kind, Projects, Store, Budget, [], 0).
+gather(_, [], _, _, Acc, Expired) -> {ok, lists:append(lists:reverse(Acc)), Expired};
+gather(Kind, Projects, Store, Budget, Acc, Expired) ->
+    {Chunk, Rest} = lists:split(min(200, length(Projects)), Projects),
+    Events = case Kind of
+        events -> loom_store:workflow_events(Store, [P#project.id || P <- Chunk]);
+        scheduled -> #{}
+    end,
+    Collected = [rows(Kind, P, maps:get(P#project.id, Events, [])) || P <- Chunk],
+    Rows = lists:append([R || {R, _} <- Collected]),
+    case length(Rows) > Budget of
+        true -> {error, query_limit_exceeded};
+        false -> gather(Kind, Rest, Store, Budget - length(Rows), [Rows | Acc],
+            Expired + lists:sum([Gone || {_, Gone} <- Collected]))
     end.
-rows(events, P, Options) ->
+rows(events, P, Events) ->
     W = loom_workflow:metadata(P), Name = maps:get(name, maps:get(definition, W)),
     History = loom_event_history:projection(W),
     Rows = [#{workflow_id => P#project.id, name => Name, sequence => Seq,
               at_unix_ms => E#event.at, type => atom_to_binary(E#event.type),
               actor_id => maps:get(<<"actor_id">>, Data, null), history_truncated => maps:get(truncated, History)} ||
-        E = #event{payload = #{workflow_revision := Seq, data := Data}} <-
-        loom_store:list_events(loom_services:store(Options), P#project.id)],
+        E = #event{payload = #{workflow_revision := Seq, data := Data}} <- Events],
     {Rows, case maps:get(expired_through_sequence, History, 0) of N when is_integer(N), N > 0 -> 1; _ -> 0 end};
 rows(scheduled, P, _) ->
     W = loom_workflow:metadata(P), S = loom_retry_schedule:projection(W),
