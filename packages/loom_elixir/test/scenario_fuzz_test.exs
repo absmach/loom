@@ -370,7 +370,11 @@ defmodule LoomScenarioFuzzTest do
       {:resume, 3},
       {:fault, 3},
       {:tick, 4},
-      {:clear_cache, 1}
+      {:clear_cache, 1},
+      {:fork, 2},
+      {:move_timer, 2},
+      {:breakpoint, 2},
+      {:resolve, 1}
     ]
 
     weighted = if durable?(state.spec), do: [{:restart, 1} | weighted], else: weighted
@@ -540,28 +544,87 @@ defmodule LoomScenarioFuzzTest do
       done ->
         snap = Enum.random(done)
         step = Enum.random(snap.steps)
+        {command, corrections} = again_command(state, snap, step, "rewind-#{n}")
+        result = Loom.rewind(state.i, @context, command)
+        {result, again(state, result, snap.workflow_id, corrections)}
+    end
+  end
 
-        result =
-          Loom.rewind(state.i, @context, %{
-            schema_version: 1,
-            command_id: "rewind-#{n}",
-            workflow_id: snap.workflow_id,
-            step_id: step.id
-          })
+  defp run_action(:fork, state, n) do
+    case live(state) do
+      {:ok, snap} ->
+        step = Enum.random(snap.steps)
+        {command, corrections} = again_command(state, snap, step, "fork-#{n}")
+        result = Loom.fork(state.i, @context, command)
+        {result, again(state, result, snap.workflow_id, corrections)}
 
-        case result do
-          {:ok, %{workflow_id: again}} ->
-            {result,
+      _ ->
+        {:skip, state}
+    end
+  end
+
+  defp run_action(:move_timer, state, n) do
+    case waiting(state, &(&1.status in [:sleeping, :waiting_signal])) do
+      {:ok, snap, step} ->
+        {Loom.reschedule_timer(state.i, @context, %{
+           schema_version: 1,
+           command_id: "timer-#{n}",
+           workflow_id: snap.workflow_id,
+           step_id: step.id,
+           delay_ms: Enum.random([0, 100, 2_000, 60_000]),
+           reason: "fuzz"
+         }), state}
+
+      _ ->
+        {:skip, state}
+    end
+  end
+
+  defp run_action(:breakpoint, state, n) do
+    case live(state) do
+      {:ok, snap} ->
+        ids = for s <- snap.steps, s.kind == :operation, do: s.id
+        stops = Enum.take_random(ids, Enum.random(0..length(ids)))
+
+        {Loom.set_breakpoints(state.i, @context, %{
+           command_id: "bp-#{n}",
+           workflow_id: snap.workflow_id,
+           breakpoints:
+             Enum.map(stops, fn id ->
+               if Enum.random([true, false]),
+                 do: %{step_id: id},
+                 else: %{step_id: id, key_prefix: "charge-"}
+             end)
+         }), state}
+
+      _ ->
+        {:skip, state}
+    end
+  end
+
+  defp run_action(:resolve, state, n) do
+    case waiting(state, &(&1.status in [:sleeping, :waiting_signal])) do
+      {:ok, snap, step} ->
+        outcome = Enum.random([:completed, :skipped])
+
+        {Loom.resolve_step(
+           state.i,
+           @context,
+           Map.merge(
              %{
-               state
-               | runs: Map.put(state.runs, again, true),
-                 defs: copy_definition(state.defs, snap.workflow_id, again),
-                 rewound: MapSet.put(state.rewound, snap.workflow_id)
-             }}
+               schema_version: 1,
+               command_id: "resolve-#{n}",
+               workflow_id: snap.workflow_id,
+               step_id: step.id,
+               outcome: outcome,
+               reason: "fuzz"
+             },
+             if(outcome == :completed, do: %{output: %{"resolved" => n}}, else: %{})
+           )
+         ), state}
 
-          _ ->
-            {result, state}
-        end
+      _ ->
+        {:skip, state}
     end
   end
 
@@ -629,15 +692,73 @@ defmodule LoomScenarioFuzzTest do
     {:skip, %{state | i: start(state.spec)}}
   end
 
+  # A rewind or fork command: random journal mode and, sometimes, a corrected
+  # input for one operation step, which the new run's definition then carries.
+  defp again_command(state, snap, step, id) do
+    d = state.defs[snap.workflow_id]
+
+    correctable =
+      if d, do: for(s <- d.steps, s[:operation] in ["work", "lookup", "charge"], do: s), else: []
+
+    corrections =
+      if correctable != [] and Enum.random([true, false]) do
+        s = Enum.random(correctable)
+
+        input =
+          case s.operation do
+            "work" -> %{s.input | "fail" => 0}
+            "lookup" -> %{s.input | "key" => Enum.random(1..3)}
+            "charge" -> %{s.input | "calls" => Enum.random(1..3)}
+          end
+
+        [%{step_id: s.id, input: input}]
+      else
+        []
+      end
+
+    command =
+      %{
+        schema_version: 1,
+        command_id: id,
+        workflow_id: snap.workflow_id,
+        step_id: step.id,
+        journal: Enum.random([:reuse, :fresh])
+      }
+      |> then(&if corrections == [], do: &1, else: Map.put(&1, :step_inputs, corrections))
+
+    {command, corrections}
+  end
+
+  defp again(state, {:ok, %{workflow_id: new}}, from, corrections) do
+    defs =
+      case state.defs do
+        %{^from => d} ->
+          steps =
+            Enum.map(d.steps, fn s ->
+              case Enum.find(corrections, &(&1.step_id == s.id)) do
+                nil -> s
+                c -> %{s | input: c.input}
+              end
+            end)
+
+          Map.put(state.defs, new, %{d | steps: steps})
+
+        _ ->
+          state.defs
+      end
+
+    %{
+      state
+      | runs: Map.put(state.runs, new, true),
+        defs: defs,
+        rewound: MapSet.put(state.rewound, from)
+    }
+  end
+
+  defp again(state, _, _, _), do: state
+
   defp cancelled(state, run, {:ok, _}), do: %{state | cancelled: MapSet.put(state.cancelled, run)}
   defp cancelled(state, _, _), do: state
-
-  defp copy_definition(defs, from, to) do
-    case defs do
-      %{^from => d} -> Map.put(defs, to, d)
-      _ -> defs
-    end
-  end
 
   ## Observation
 
@@ -903,6 +1024,7 @@ defmodule LoomScenarioFuzzTest do
     check_lookups(state, snaps)
     check_undos(state, snaps)
     check_compensations(state, snaps)
+    check_rewound_compensated(state, snaps)
 
     for snap <- Map.values(snaps),
         snap.status == :completed,
@@ -987,6 +1109,28 @@ defmodule LoomScenarioFuzzTest do
         other ->
           fail!(state, "#{run} ended #{snap.status} with no compensation: #{inspect(other)}")
       end
+    end
+  end
+
+  # A rewind or fork of a compensated run never reuses a step whose work the
+  # compensation undid.
+  defp check_rewound_compensated(state, snaps) do
+    for snap <- Map.values(snaps),
+        %{workflow_id: from} <- [Map.get(snap, :rewound_from)],
+        original = snaps[from],
+        original != nil and Map.get(original, :compensation, :null) != :null,
+        d = state.defs[from],
+        d != nil,
+        step <- snap.steps,
+        Map.get(step, :reused) == true,
+        declared = Enum.find(d.steps, &(&1.id == step.id)),
+        Map.has_key?(declared, :compensate) or
+          (declared[:operation] == "charge" and declared.input["undo"] == true),
+        Enum.any?(original.steps, &(&1.id == step.id and &1.status == :completed)) do
+      fail!(
+        state,
+        "#{snap.workflow_id} reused #{step.id}, which the compensation of #{from} undid"
+      )
     end
   end
 
