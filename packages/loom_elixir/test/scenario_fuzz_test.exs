@@ -161,6 +161,96 @@ defmodule LoomScenarioFuzzTest do
       do: Loom.Operation.result(envelope, :safely_retryable, %{}, receipt_ref: "r")
   end
 
+  # A journaled agent running a random plan of journal calls, as an AI agent
+  # turn does: wait for the first of a signal or a message, ask a person, bump
+  # a shared memory counter, leave a note in memory, score its own run, check a
+  # patch marker, and look at its inbox without waiting. Each op is recorded
+  # under its own key, so its output reports what every op returned.
+  defmodule Agent do
+    @behaviour Loom.Operation
+    def execute(envelope, %{ledger: ledger} = options) do
+      :ets.update_counter(ledger, {:attempt, envelope.attempt_id}, 1, {nil, 0})
+      plan = envelope.input["step"]["plan"]
+      name = envelope.input["step"]["name"]
+
+      results =
+        plan
+        |> Enum.with_index(1)
+        |> Enum.map(fn {op, n} -> op(op, "op-#{n}", name, envelope, options) end)
+
+      Loom.Operation.result(envelope, :completed, %{"plan" => results}, receipt_ref: "r")
+    end
+
+    def inspect(envelope, _),
+      do: Loom.Operation.result(envelope, :safely_retryable, %{}, receipt_ref: "r")
+
+    defp op(%{"op" => "wait"} = op, key, _, _, options) do
+      branches = %{"go" => {:signal, "go"}, "msg" => :message}
+
+      case Loom.Journal.wait_any(options, key, branches, op["timeout_ms"]) do
+        {:ok, "msg", message} ->
+          %{
+            "op" => "wait",
+            "got" => "msg",
+            "message_id" => message["message_id"],
+            "value" => message["value"]
+          }
+
+        {:ok, got, _} ->
+          %{"op" => "wait", "got" => got}
+
+        :timeout ->
+          %{"op" => "wait", "got" => "timeout"}
+      end
+    end
+
+    defp op(%{"op" => "ask"} = op, key, _, _, options) do
+      case Loom.Journal.ask(options, key, %{"question" => key},
+             answer_schema: %{"type" => "object", "required" => ["ok"]},
+             timeout_ms: op["timeout_ms"]
+           ) do
+        {:ok, answer} -> %{"op" => "ask", "answer" => answer}
+        :timeout -> %{"op" => "ask", "answer" => "timeout"}
+      end
+    end
+
+    defp op(%{"op" => "count"}, key, _, _, options) do
+      {:ok, %{"value" => value, "revision" => revision}} =
+        Loom.Journal.update_memory(options, key, "counter", "count", &((&1 || 0) + 1))
+
+      %{"op" => "count", "value" => value, "revision" => revision}
+    end
+
+    defp op(%{"op" => "note"} = op, key, name, envelope, options) do
+      note = "note/#{envelope.workflow_id}/#{name}/#{key}"
+      ttl = if op["ttl_ms"], do: [ttl_ms: op["ttl_ms"]], else: []
+
+      {:ok, %{"written" => true}} =
+        Loom.Journal.put_memory(options, key, "fuzz", note, %{"by" => envelope.workflow_id}, ttl)
+
+      {:ok, %{"value" => read}} = Loom.Journal.get_memory(options, key <> ":read", "fuzz", note)
+      %{"op" => "note", "key" => note, "read" => read}
+    end
+
+    defp op(%{"op" => "score"} = op, key, _, _, options) do
+      {:ok, _} = Loom.Journal.score(options, key, "quality", op["value"])
+      %{"op" => "score", "value" => op["value"]}
+    end
+
+    defp op(%{"op" => "patch"}, _key, name, _, options),
+      do: %{"op" => "patch", "patched" => Loom.Journal.patched(options, "fuzz-#{name}")}
+
+    defp op(%{"op" => "peek"}, key, _, _, options) do
+      case Loom.Journal.receive_message(options, key, 0) do
+        {:ok, message} ->
+          %{"op" => "peek", "message_id" => message["message_id"], "value" => message["value"]}
+
+        :empty ->
+          %{"op" => "peek", "message_id" => nil}
+      end
+    end
+  end
+
   # Records engine error reports (crashed processes) while a scenario runs.
   defmodule Crashes do
     def log(%{level: level} = event, %{config: %{table: table}})
@@ -231,6 +321,12 @@ defmodule LoomScenarioFuzzTest do
         {"work", "1"} => %{module: Work, options: options, effect: :idempotent_mutation},
         {"lookup", "1"} => %{module: Lookup, options: options, effect: :read_only},
         {"undo", "1"} => %{module: Undo, options: options, effect: :idempotent_mutation},
+        {"agent", "1"} => %{
+          module: Agent,
+          options: options,
+          effect: :idempotent_mutation,
+          journaled: true
+        },
         {"session", "1"} => %{
           module: Session,
           options: options,
@@ -260,6 +356,7 @@ defmodule LoomScenarioFuzzTest do
       runs: %{},
       defs: %{},
       cancelled: MapSet.new(),
+      messages: %{},
       submissions: [],
       decisions: [],
       seen: %{},
@@ -306,7 +403,7 @@ defmodule LoomScenarioFuzzTest do
 
       kinds =
         [:work, :work, :charge, :charge, :sleep, :gate, :wait, :lookup, :child, :session] ++
-          [:timed_wait] ++
+          [:timed_wait, :agent, :agent] ++
           if(lookups == [], do: [], else: [:map, :map])
 
       d =
@@ -350,6 +447,12 @@ defmodule LoomScenarioFuzzTest do
           :child ->
             Loom.Workflow.child(d, id, child_definition(), %{}, deps)
 
+          :agent ->
+            Loom.Workflow.operation(d, id, "agent", "1",
+              input: %{"name" => id, "plan" => agent_plan()},
+              dependencies: deps
+            )
+
           :session ->
             Loom.Workflow.operation(d, id, "session", "1",
               input: %{"turns" => Enum.random(1..3)},
@@ -392,6 +495,38 @@ defmodule LoomScenarioFuzzTest do
     |> elem(0)
   end
 
+  # One to four journal ops for an agent step, in random order.
+  defp agent_plan do
+    for _ <- 1..Enum.random(1..4) do
+      case Enum.random([:wait, :wait, :ask, :ask, :count, :count, :note, :score, :patch, :peek]) do
+        :wait ->
+          %{"op" => "wait", "timeout_ms" => Enum.random([300, 600_000, 600_000])}
+
+        :ask ->
+          %{"op" => "ask", "timeout_ms" => Enum.random([300, 600_000, 600_000])}
+
+        :count ->
+          %{"op" => "count"}
+
+        :note ->
+          Enum.random([
+            %{"op" => "note"},
+            %{"op" => "note"},
+            %{"op" => "note", "ttl_ms" => 1_000}
+          ])
+
+        :score ->
+          %{"op" => "score", "value" => Enum.random(0..10) / 10}
+
+        :patch ->
+          %{"op" => "patch"}
+
+        :peek ->
+          %{"op" => "peek"}
+      end
+    end
+  end
+
   # A small child run: some work, sometimes waiting for a signal first.
   defp child_definition do
     c =
@@ -416,6 +551,8 @@ defmodule LoomScenarioFuzzTest do
       {:decide, 5},
       {:redecide, 1},
       {:signal, 4},
+      {:message, 3},
+      {:answer, 3},
       {:cancel, 1},
       {:pause, 2},
       {:unpause, 3},
@@ -541,6 +678,62 @@ defmodule LoomScenarioFuzzTest do
 
       _ ->
         {:skip, state}
+    end
+  end
+
+  # A message to any run, live or not: a finished run refuses it.
+  defp run_action(:message, state, n) do
+    case Map.keys(state.runs) do
+      [] ->
+        {:skip, state}
+
+      runs ->
+        run = Enum.random(runs)
+        id = "msg-#{n}"
+        value = %{"n" => n}
+
+        result =
+          Loom.send_message(state.i, state.ctx, %{workflow_id: run, message_id: id, value: value})
+
+        messages =
+          if match?({:ok, _}, result),
+            do: Map.put(state.messages, id, {run, value}),
+            else: state.messages
+
+        {result, %{state | messages: messages}}
+    end
+  end
+
+  defp run_action(:answer, state, n) do
+    questions = for snap <- snapshots(state), q <- snap.questions, do: {snap, q}
+
+    case questions do
+      [] ->
+        {:skip, state}
+
+      _ ->
+        {snap, q} = Enum.random(questions)
+        # Sometimes an answer the question's schema refuses.
+        answer = Enum.random([%{"ok" => n}, %{"ok" => n}, %{"other" => n}])
+
+        result =
+          Loom.answer(state.i, state.ctx, %{
+            command_id: "answer-#{n}",
+            workflow_id: snap.workflow_id,
+            step_id: q.step_id,
+            key: q.key,
+            answer: answer
+          })
+
+        case {answer, result} do
+          {%{"other" => _}, {:ok, _}} ->
+            fail!(state, "#{snap.workflow_id} accepted #{inspect(answer)} against its schema")
+
+          _ ->
+            :ok
+        end
+
+        {result, state}
     end
   end
 
@@ -948,6 +1141,37 @@ defmodule LoomScenarioFuzzTest do
 
   ## Settling: give every run what it waits for until all have finished.
 
+  # The run's own records, for a stuck run: step statuses as the run holds
+  # them, child links and every attempt.
+  defp stored(state, run) do
+    store = :loom_services.store(:loom_instance.options(state.i))
+    {:ok, p} = :loom_store.get(store, :projects, run)
+    w = :loom_workflow.metadata(p)
+
+    attempts =
+      for e <- :loom_store.workflow_records(store, :executions, run) do
+        # {:execution, id, project_id, task_id, attempt, status, ..., result}
+        result = elem(e, 12)
+
+        {elem(e, 1), elem(e, 3), elem(e, 5), Map.get(result, :reconciliation),
+         Map.get(result, :remote_worker), :loom_continuation.certificate(e),
+         Map.get(result, :operation_result)}
+      end
+
+    inspect(
+      %{
+        statuses: w.statuses,
+        stop_target: Map.get(w, :stop_target),
+        children: Map.get(w, :children),
+        attempts: attempts
+      },
+      limit: :infinity,
+      printable_limit: 4000
+    )
+  rescue
+    error -> "unavailable: #{Exception.message(error)}"
+  end
+
   defp settle(state), do: settle(state, 1)
 
   defp settle(state, round) when round > 300 do
@@ -973,6 +1197,8 @@ defmodule LoomScenarioFuzzTest do
         "#{run}\n  cancel: #{inspect(cancel)} resume: #{inspect(resume)}\n" <>
           "  attempts: #{inspect(for s <- snap.steps, a <- s.attempts, do: {s.id, a.attempt_id, a.status, a.reconciliation.status, a.reconciliation.outcome, a.retry.status})}\n" <>
           "  continuation: #{inspect(Map.get(snap, :continuation), limit: 40)}\n" <>
+          "  admission_hold: #{inspect(Map.get(snap, :admission_hold))}\n" <>
+          "  stored: #{stored(state, run)}\n" <>
           "  steps: #{inspect(Enum.map(snap.steps, &Map.take(&1, [:id, :status, :attempts])), limit: 60, printable_limit: 500)}\n" <>
           "  events: #{Enum.map_join(events, ", ", &"#{&1.sequence}:#{&1.type}")}"
       end
@@ -1047,15 +1273,27 @@ defmodule LoomScenarioFuzzTest do
               })
 
             :waiting_signal ->
-              Loom.signal(state.i, state.ctx, %{
-                schema_version: 1,
-                command_id: id <> step.id,
-                workflow_id: snap.workflow_id,
-                expected_revision: snap.revision,
-                step_id: step.id,
-                signal_name: "go",
-                value: "settle"
-              })
+              case Enum.find(snap.questions, &(&1.step_id == step.id)) do
+                nil ->
+                  Loom.signal(state.i, state.ctx, %{
+                    schema_version: 1,
+                    command_id: id <> step.id,
+                    workflow_id: snap.workflow_id,
+                    expected_revision: snap.revision,
+                    step_id: step.id,
+                    signal_name: "go",
+                    value: "settle"
+                  })
+
+                q ->
+                  Loom.answer(state.i, state.ctx, %{
+                    command_id: id <> step.id <> "-answer",
+                    workflow_id: snap.workflow_id,
+                    step_id: step.id,
+                    key: q.key,
+                    answer: %{"ok" => "settle"}
+                  })
+              end
 
             _ ->
               :ok
@@ -1071,6 +1309,7 @@ defmodule LoomScenarioFuzzTest do
       for step <- snap.steps,
           step.status == :uncertain,
           attempt <- Enum.take(step.attempts, -1),
+          attempt.status == :uncertain,
           do: {step, attempt}
 
     case uncertain do
@@ -1133,6 +1372,7 @@ defmodule LoomScenarioFuzzTest do
     check_rewound_compensated(state, snaps)
     check_continued(state, snaps)
     check_branches(state, snaps)
+    check_agents(state, snaps)
 
     for snap <- Map.values(snaps),
         snap.status == :completed,
@@ -1253,8 +1493,8 @@ defmodule LoomScenarioFuzzTest do
   end
 
   # A continued run's successors are exactly the runs its own (not reused)
-  # steps name, one per step that continued. An injected failure can end a step after it started
-  # its successor: then that successor is named by nothing.
+  # steps name, one per step that continued; a successor no step names was
+  # started by a step the run stopped before it finished, and is cancelled.
   defp check_continued(state, snaps) do
     successors =
       for snap <- Map.values(snaps),
@@ -1274,18 +1514,17 @@ defmodule LoomScenarioFuzzTest do
             s.output["continued_as"],
             do: s.output["continued_as"]
 
-      faulted =
-        Enum.count(steps, &(is_map(&1.output) and &1.output["reason"] == "fault_injected"))
-
-      # A run cancelled while a step was continuing cancels that successor.
+      # A run that stopped (cancelled, failed, rejected) while a step was
+      # continuing cancels that successor.
       unnamed =
         Enum.reject(runs -- named, fn r ->
-          snaps[from].status == :cancelled and snaps[r].status == :cancelled
+          snaps[from].status in [:cancelled, :failed, :rejected] and
+            snaps[r].status == :cancelled
         end)
 
       missing = named -- runs
 
-      if missing != [] or length(unnamed) > faulted or length(Enum.uniq(named)) != length(named) do
+      if missing != [] or unnamed != [] or length(Enum.uniq(named)) != length(named) do
         {:ok, %{events: events}} = Loom.events(state.i, state.ctx, from, limit: 100)
 
         fail!(
@@ -1299,7 +1538,8 @@ defmodule LoomScenarioFuzzTest do
             "\n  events: #{Enum.map_join(events, ", ", &"#{&1.sequence}:#{&1.type}")}" <>
             "\n  rewound_from: #{inspect(Map.get(snaps[from], :rewound_from))}" <>
             "\n  reused: #{inspect(for s <- steps, Map.get(s, :reused) == true, do: s.id)}" <>
-            "\n  missing: #{inspect(for m <- missing, do: {m, Loom.get(state.i, state.ctx, m) |> elem(0), snaps[m] && snaps[m].continued_from})}"
+            "\n  missing: #{inspect(for m <- missing, do: {m, Loom.get(state.i, state.ctx, m) |> elem(0), snaps[m] && snaps[m].continued_from})}" <>
+            "\n  successors: #{inspect(for r <- runs, do: {r, snaps[r].status})}"
         )
       end
     end
@@ -1328,6 +1568,185 @@ defmodule LoomScenarioFuzzTest do
             state,
             "#{snap.workflow_id}/#{branch.id} is #{branch.status} after wait " <>
               "#{wait.status} #{inspect(wait.output)}"
+          )
+    end
+  end
+
+  # What agent steps did through the journal matches what Loom holds.
+  defp check_agents(state, snaps) do
+    for snap <- Map.values(snaps), snap.status in @terminal, snap.questions != [] do
+      fail!(
+        state,
+        "#{snap.workflow_id} ended #{snap.status} with open questions #{inspect(snap.questions)}"
+      )
+    end
+
+    agents =
+      for {run, d} <- state.defs,
+          def_step <- d.steps,
+          def_step[:operation] == "agent",
+          step <- snaps[run].steps,
+          step.id == def_step.id,
+          step.status == :completed,
+          # A step an operator resolved has the output they gave it.
+          is_map(step.output) and is_list(step.output["plan"]),
+          do: {snaps[run], def_step, step}
+
+    ops =
+      for {snap, def_step, step} <- agents,
+          {op, planned} <- Enum.zip(step.output["plan"], def_step.input["plan"]),
+          do: {snap, step, op, planned}
+
+    check_counter(state, snaps, ops)
+
+    for {snap, step, op, planned} <- ops do
+      where = "#{snap.workflow_id}/#{step.id}"
+
+      unless op["op"] == planned["op"],
+        do: fail!(state, "#{where} ran #{inspect(op)} for planned #{inspect(planned)}")
+
+      case op do
+        %{"op" => "ask", "answer" => answer} when answer != "timeout" ->
+          unless is_map(answer) and Map.has_key?(answer, "ok"),
+            do: fail!(state, "#{where} got answer #{inspect(answer)} outside its schema")
+
+        %{"op" => "note", "key" => key, "read" => read} ->
+          "note/" <> rest = key
+          [writer | _] = String.split(rest, "/")
+
+          unless read == %{"by" => writer},
+            do: fail!(state, "#{where} read back #{inspect(read)} from #{key}")
+
+          # A note kept without a time to live is still there.
+          if planned["ttl_ms"] == nil do
+            {:ok, held} = Loom.get_memory(state.i, state.ctx, "fuzz", key)
+
+            unless held.value == %{"by" => writer},
+              do: fail!(state, "#{where}: memory #{key} holds #{inspect(held)}")
+          end
+
+        %{"message_id" => id} when is_binary(id) ->
+          check_message(state, snap, step, id, op["value"])
+
+        _ ->
+          :ok
+      end
+    end
+
+    check_received_once(state, ops)
+    check_scores(state, agents)
+  end
+
+  # A received message was sent to this run (or, for a reused step, to the run
+  # it was copied from), with the value it was sent with.
+  defp check_message(state, snap, step, id, value) do
+    case state.messages[id] do
+      {to, ^value} ->
+        lineage = lineage(state, snap.workflow_id)
+
+        unless to in lineage,
+          do:
+            fail!(
+              state,
+              "#{snap.workflow_id}/#{step.id} received #{id}, sent to #{to} (lineage #{inspect(lineage)})"
+            )
+
+      other ->
+        fail!(
+          state,
+          "#{snap.workflow_id}/#{step.id} received #{id} = #{inspect(value)}, sent #{inspect(other)}"
+        )
+    end
+  end
+
+  # A run and the runs it was rewound, forked or continued from.
+  defp lineage(state, run), do: lineage(state, run, [])
+
+  defp lineage(_state, nil, acc), do: acc
+
+  defp lineage(state, run, acc) do
+    if run in acc do
+      acc
+    else
+      {:ok, snap} = Loom.get(state.i, state.ctx, run)
+
+      from =
+        case Map.get(snap, :rewound_from) do
+          %{workflow_id: w} -> w
+          _ -> nil
+        end
+
+      lineage(state, from, [run | acc])
+    end
+  end
+
+  # A run's inbox hands each message out once: no two of its own (not reused)
+  # receives got the same message.
+  defp check_received_once(state, ops) do
+    ops
+    |> Enum.filter(fn {_, step, op, _} ->
+      Map.get(step, :reused) != true and is_binary(op["message_id"])
+    end)
+    |> Enum.group_by(fn {snap, _, _, _} -> snap.workflow_id end, fn {_, step, op, _} ->
+      {step.id, op["message_id"]}
+    end)
+    |> Enum.each(fn {run, got} ->
+      ids = Enum.map(got, &elem(&1, 1))
+
+      unless length(Enum.uniq(ids)) == length(ids),
+        do: fail!(state, "#{run} received a message twice: #{inspect(got)}")
+    end)
+  end
+
+  # The shared counter, alone in its store (revisions count a store's writes):
+  # each write bumped the value by one, so the value is its revision; two runs
+  # saw the same value only when they share an ancestor (rewinds or forks
+  # reusing the recorded call).
+  defp check_counter(state, _snaps, ops) do
+    {:ok, held} = Loom.get_memory(state.i, state.ctx, "counter", "count")
+    count = if held.value in [nil, :null], do: 0, else: held.value
+
+    unless count == held.revision,
+      do: fail!(state, "memory count is #{inspect(held.value)} at revision #{held.revision}")
+
+    seen =
+      for {snap, step, %{"op" => "count", "value" => v}, _} <- ops,
+          do: {v, snap.workflow_id, step.id}
+
+    for {v, run, step} <- seen, v > count do
+      fail!(state, "#{run}/#{step} counted #{v}, past the counter's #{count}")
+    end
+
+    for {v, holders} <- Enum.group_by(seen, &elem(&1, 0), &elem(&1, 1)),
+        runs = Enum.uniq(holders),
+        a <- runs,
+        b <- runs,
+        a < b,
+        # Forks and rewinds of one run may all reuse its recorded write.
+        MapSet.disjoint?(MapSet.new(lineage(state, a)), MapSet.new(lineage(state, b))) do
+      fail!(state, "unrelated runs #{a} and #{b} both counted #{v}")
+    end
+  end
+
+  # Journaled scores: a run that is not a copy of another holds one score per
+  # score op of its completed agent steps.
+  defp check_scores(state, agents) do
+    for {snap, def_step, step} <- agents,
+        Map.get(snap, :rewound_from) in [nil, :null],
+        Map.get(step, :reused) != true do
+      planned = Enum.count(def_step.input["plan"], &(&1["op"] == "score"))
+
+      held =
+        Enum.count(Map.get(snap, :scores, []), fn sc ->
+          sc.name == "quality" and get_in(sc, [:source, :step_id]) == step.id
+        end)
+
+      unless held == planned,
+        do:
+          fail!(
+            state,
+            "#{snap.workflow_id}/#{step.id} planned #{planned} scores, run holds #{held}: " <>
+              inspect(Map.get(snap, :scores))
           )
     end
   end
