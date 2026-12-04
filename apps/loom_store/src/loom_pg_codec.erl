@@ -21,7 +21,7 @@ encode(Value) ->
 decode(B) when is_binary(B), byte_size(B) =< ?MAX ->
     try
         %% Bound parser nesting before allocating its result.
-        ok = nesting(B,0,false,false),
+        ok = nesting(B),
         [<<"loom-term-v1">>,Tagged] = json:decode(B),
         {Value,_} = dec(Tagged,0,?MAX_NODES),
         %% Reject duplicate keys, alternative encodings and noncanonical payloads.
@@ -53,14 +53,23 @@ dec([Tag,L],D,N) when is_list(L) ->
 dec_list([],_,N) -> {[],N};
 dec_list([H|T],D,N) -> {A,N1}=dec(H,D,N), {B,N2}=dec_list(T,D,N1), {[A|B],N2}.
 
-nesting(<<>>,0,false,false) -> ok;
-nesting(_,D,_,_) when D > 150 -> error(depth);
-nesting(<<_,T/binary>>,D,true,true) -> nesting(T,D,true,false);
-nesting(<<$\\,T/binary>>,D,true,false) -> nesting(T,D,true,true);
-nesting(<<$",T/binary>>,D,S,false) -> nesting(T,D,not S,false);
-nesting(<<C,T/binary>>,D,false,false) when C =:= $[; C =:= ${ -> nesting(T,D+1,false,false);
-nesting(<<C,T/binary>>,D,false,false) when C =:= $]; C =:= $} -> nesting(T,D-1,false,false);
-nesting(<<_,T/binary>>,D,S,E) -> nesting(T,D,S,E).
+%% JSON nesting depth must stay within 150, outside strings, and the input must
+%% end balanced and outside a string. Only brackets, braces, quotes and
+%% backslashes matter, so walk just those, found by binary:matches (a scan in C):
+%% every read decodes, and a byte-by-byte walk was most of its cost.
+nesting(B) -> nesting(binary:matches(B, [<<"[">>,<<"]">>,<<"{">>,<<"}">>,<<"\"">>,<<"\\">>]), B, 0, false, -1).
+%% Esc: the position of the byte a backslash in a string escapes.
+nesting([], _, 0, false, _) -> ok;
+nesting(_, _, D, _, _) when D > 150 -> error(depth);
+nesting([{P,1}|T], B, D, S, Esc) ->
+    case binary:at(B, P) of
+        _ when P =:= Esc -> nesting(T, B, D, S, -1);
+        $\\ when S -> nesting(T, B, D, S, P + 1);
+        $" -> nesting(T, B, D, not S, Esc);
+        C when not S, (C =:= $[ orelse C =:= ${) -> nesting(T, B, D + 1, S, Esc);
+        C when not S, (C =:= $] orelse C =:= $}) -> nesting(T, B, D - 1, S, Esc);
+        _ -> nesting(T, B, D, S, Esc)
+    end.
 
 size_bound(_,D,N,B) when D > ?MAX_DEPTH; N < 1; B < 0 -> error(limit);
 size_bound(V,_,N,B) when is_binary(V) -> bounded(N-1,B-byte_size(V));

@@ -6,14 +6,22 @@ codec_roundtrip_test() ->
         {project,<<"w">>,#{nested => [#{result => completed},[],{}]}},
         9007199254740991, -9007199254740991],
     lists:foreach(fun(V) -> {ok,B}=loom_pg_codec:encode(V), ?assertEqual({ok,V},loom_pg_codec:decode(B)) end,Values),
-    ?assertEqual(loom_pg_codec:encode(#{a=>1,b=>2}),loom_pg_codec:encode(maps:from_list([{b,2},{a,1}]))).
+    ?assertEqual(loom_pg_codec:encode(#{a=>1,b=>2}),loom_pg_codec:encode(maps:from_list([{b,2},{a,1}]))),
+    %% Brackets, quotes and backslashes inside strings (atom names) never count
+    %% toward nesting, however many there are.
+    Tricky = [list_to_atom(lists:duplicate(200,$[)), list_to_atom("a\\\"]}{[\\"), list_to_atom("\\"),
+        #{list_to_atom(lists:duplicate(200,${)) => [list_to_atom("\"\"")]}],
+    {ok,TB}=loom_pg_codec:encode(Tricky), ?assertEqual({ok,Tricky},loom_pg_codec:decode(TB)).
 codec_reject_test() ->
     lists:foreach(fun(V) -> ?assertEqual({error,invalid_store_value},loom_pg_codec:encode(V)) end,
         [lists:duplicate(10000,binary:copy(<<0>>,1024)),self(),make_ref(),fun()->ok end,[a|b],binary:copy(<<0>>,4194305),9007199254740992]),
     lists:foreach(fun(B) -> ?assertEqual({error,invalid_store_encoding},loom_pg_codec:decode(B)) end,
         [<<"[\"loom-term-v1\",[\"a\",\"never_created_loom_pg1_atom_742\"]]">>,
          <<"[\"loom-term-v1\",[\"m\",[[\"t\",[[\"i\",1],[\"i\",2]]],[\"t\",[[\"i\",1],[\"i\",3]]]]]]">>,
-         <<"[\"loom-term-v2\",[]]">>,binary:copy(<<"[">>,200),term_to_binary({ok,42})]).
+         <<"[\"loom-term-v2\",[]]">>,binary:copy(<<"[">>,200),term_to_binary({ok,42}),
+         %% Unbalanced, or ending inside a string or after an escape.
+         <<"[\"loom-term-v1\",[\"i\",1]">>,<<"[\"loom-term-v1\",[\"i\",1]]]">>,<<"[\"loom-term-v1\"">>,<<"[\"a\\">>,
+         list_to_binary([lists:duplicate(151,$[),lists:duplicate(151,$])])]).
 config_test() ->
     C = #{host => <<"127.0.0.1">>,database => <<"fixture">>,username => <<"u">>,password => <<"secret">>,tls => local},
     {ok,N}=loom_pg_config:validate(C), ?assert(is_function(maps:get(password,N),0)),
