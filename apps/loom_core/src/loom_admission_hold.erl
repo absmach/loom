@@ -69,13 +69,20 @@ cancellable(P, Attempts) ->
         lists:all(fun(Task) -> lists:member(maps:get(Task, maps:get(statuses, W), uncertain),
             [completed, failed, cancelled, rejected]) end, maps:keys(maps:get(children, W, #{}))) andalso
         lists:all(fun(E) ->
-            lists:member(E#execution.status, [completed, failed, cancelled, denied, superseded, yielded]) andalso
+            settled(E) andalso
             case maps:get(runtime_session, maps:get(remote_worker, E#execution.result, #{}), none) of
                 none -> true;
                 #{state := stopped} -> true;
                 _ -> false
             end
         end, Attempts).
+
+%% An attempt is settled when it ended, or when inspection found it safe to
+%% repeat: its effect is then known not to matter, whether or not it is ever
+%% retried. Without this a run whose other step failed for good (so it can be
+%% neither resumed nor retried) could never be cancelled either.
+settled(#execution{status = uncertain} = E) -> is_map(loom_continuation:certificate(E));
+settled(E) -> lists:member(E#execution.status, [completed, failed, cancelled, denied, superseded, yielded]).
 
 cancel(Project, Options, Audit) ->
     Store = loom_services:store(Options),

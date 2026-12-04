@@ -49,7 +49,8 @@ the host then resumes the parent, which joins the child's output. A cancelling o
 terminal ancestor, or a passed ancestor deadline, stops descendant execution and
 budget admission; an attempt refused for that reason ends `cancelled` with reason
 `parent_stopped`, never `failed`, so a cancelled parent's children end cancelled. A suspended run cannot itself be cancelled; settle its uncertain
-effects first. Existing diagnostic child links are
+effects first (inspection that finds an attempt safe to repeat settles it too, even
+when another failed step means it will never be retried). Existing diagnostic child links are
 separate and do not retroactively create a budget tree. Opt-in remote reattachment
 covers compatible loops, waits and child steps. Local effects retain the existing
 explicit reconciliation rules.

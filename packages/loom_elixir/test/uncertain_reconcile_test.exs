@@ -14,7 +14,8 @@ defmodule LoomUncertainReconcileTest do
   # finished attempt as it ended, and an unfinished one as safe to retry.
   defmodule Flaky do
     @behaviour Loom.Operation
-    def execute(envelope, %{ledger: ledger}) do
+    def execute(envelope, %{ledger: ledger} = options) do
+      Process.sleep(Map.get(options, :delay, 0))
       runs = :ets.update_counter(ledger, :runs, 1, {:runs, 0})
       outcome = if runs == 1, do: :failed, else: :completed
       :ets.insert(ledger, {envelope.attempt_id, outcome})
@@ -33,6 +34,17 @@ defmodule LoomUncertainReconcileTest do
 
     defp report(envelope, outcome),
       do: Loom.Operation.result(envelope, outcome, %{"reason" => "flaky"}, receipt_ref: "r")
+  end
+
+  # Fails for good: a step the run cannot get past.
+  defmodule Decline do
+    @behaviour Loom.Operation
+    def execute(envelope, _),
+      do:
+        Loom.Operation.result(envelope, :failed, %{"reason" => "declined"},
+          retryable: false,
+          receipt_ref: "r"
+        )
   end
 
   @context %{
@@ -64,7 +76,13 @@ defmodule LoomUncertainReconcileTest do
              module: Flaky,
              options: %{ledger: ledger, inspect: answer},
              effect: :idempotent_mutation
-           }
+           },
+           {"slow", "1"} => %{
+             module: Flaky,
+             options: %{ledger: ledger, inspect: answer, delay: 300},
+             effect: :idempotent_mutation
+           },
+           {"decline", "1"} => %{module: Decline, options: %{}, effect: :idempotent_mutation}
          }
        ]}
     )
@@ -156,5 +174,34 @@ defmodule LoomUncertainReconcileTest do
 
     assert {:ok, %{status: :cancelled}} =
              Loom.Testing.await_status(i, @context, run, :cancelled)
+  end
+
+  # A step that failed for good blocks resuming and retrying the run; an
+  # attempt inspected as safe to repeat must not also block cancelling it.
+  test "a run with a failed step and an attempt safe to repeat can be cancelled" do
+    i = start(:safely_retryable)
+    {:ok, _} = Loom.Testing.inject_fault(i, %{kind: :outcome, step: "pay", outcome: :uncertain})
+
+    d =
+      Loom.Workflow.new("stuck", definition_version: "1", policy_version: "1", limits: @limits)
+      |> Loom.Workflow.operation("pay", "slow", "1", input: %{})
+      |> Loom.Workflow.operation("ship", "decline", "1", input: %{})
+
+    {:ok, %{workflow_id: run}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "s", "s", %{}))
+
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :suspended)
+
+    # ship failed for good while pay was still running.
+    {:ok, s} = Loom.get(i, @context, run)
+    assert Enum.find(s.steps, &(&1.id == "ship")).status == :failed
+
+    snap = check(i, run)
+    refute snap.continuation.retry.eligible
+
+    assert {:ok, _} =
+             Loom.cancel(i, @context, Loom.Workflow.cancellation(snap, "stop", "operator"))
+
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :cancelled)
   end
 end
