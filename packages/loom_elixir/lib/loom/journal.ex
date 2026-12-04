@@ -153,8 +153,9 @@ defmodule Loom.Journal do
   that would otherwise reach the journal's limits. The successor's identity derives
   from this run and step, so a lost reply or repeated attempt never starts two. It
   does not return on success; a refused submission returns `{:error, result}`.
-  Cancelling this run before the step has completed also cancels the successor it
-  started; once the step completed, the successor carries on by itself.
+  If this run is cancelled, fails or is rejected before the step has completed,
+  the successor it started is cancelled too; once the step completed, the
+  successor carries on by itself.
   """
   def continue_as_new(options, input, key \\ "loom:continue") do
     case Map.get(options, :loom_journal) do
@@ -312,8 +313,8 @@ defmodule Loom.Journal do
   attempt, without starting a second child) or `{:error, result}` if it was refused.
 
   The child inherits this run's scope, deadline and budget; at most `max_children`
-  may be started per step and runtime children nest at most 8 deep. Cancelling this
-  run cancels its runtime children.
+  may be started per step and runtime children nest at most 8 deep. When this run
+  is cancelled, fails or is rejected, its runtime children are cancelled.
 
   With `detached: true` the run is started as a top-level run of its own that
   outlives this one: it has its own deadline, budget and worker build, is not

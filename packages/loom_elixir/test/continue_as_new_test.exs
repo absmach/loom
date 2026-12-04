@@ -220,6 +220,34 @@ defmodule LoomContinueAsNewTest do
     send(worker, :go)
   end
 
+  # A run that stops because another step was rejected (or failed) stops its
+  # half-started successor the same way a cancel does.
+  test "a run stopped by a rejected gate mid-continuation cancels the successor", %{i: i} do
+    d =
+      Loom.Workflow.new("rejected",
+        definition_version: "1",
+        policy_version: "1",
+        limits: %{@limits | max_steps: 3}
+      )
+      |> Loom.Workflow.operation("turn", "held.session", "1")
+      |> Loom.Workflow.wait("hold", "go", 60_000, ["turn"])
+      |> Loom.Workflow.gate("review", "review")
+
+    {:ok, %{workflow_id: first}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "r1", "r1", %{"turn" => 1}))
+
+    assert_receive {:continued, next, worker}, 5_000
+    {:ok, s} = Loom.Testing.await_status(i, @context, first, :waiting_for_approval)
+    assert Enum.find(s.steps, &(&1.id == "turn")).status != :completed
+
+    {:ok, command} = Loom.Workflow.decision(s, "review", "no", :reject, "r")
+    {:ok, _} = Loom.decide_gate(i, @context, command)
+    {:ok, _} = Loom.Testing.await_status(i, @context, first, :rejected, timeout: 10_000)
+    {:ok, n} = Loom.Testing.await_status(i, @context, next, :cancelled, timeout: 10_000)
+    assert n.continued_from == first
+    send(worker, :go)
+  end
+
   test "a successor whose predecessor finished continuing outlives its cancel", %{i: i} do
     d =
       new("handover")

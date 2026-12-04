@@ -334,13 +334,22 @@ cancel_workflow_tasks(State) ->
 
 workflow_status(Project, _Statuses, State) ->
     Store = loom_services:store(State#state.options),
-    {Updated, Stop, CurrentStatuses} = loom_store:transaction(Store, fun() ->
+    {Updated, Stop, CurrentStatuses, Before} = loom_store:transaction(Store, fun() ->
         {ok, Current} = loom_store:get(Store, projects, Project#project.id),
         Statuses = maps:get(statuses, loom_workflow:metadata(Current)),
         {Saved, ShouldStop} = loom_workflow:sync(Current, Statuses, State#state.options),
-        {Saved, ShouldStop, Statuses}
+        {Saved, ShouldStop, Statuses, Current#project.status}
     end),
     Next = State#state{project = Updated, task_status = CurrentStatuses},
+    %% A run that stops because a step failed or was rejected (or that ends so at
+    %% once) stops its runtime children and half-started successors, as a cancel
+    %% does (stop_workflow/4). A suspended run may still resume: it keeps them.
+    Ended = Before =/= Updated#project.status andalso
+        lists:member(Updated#project.status, [failed, rejected, cancelled]),
+    case Stop orelse Ended of
+        true -> loom_children:cancel_runtime(Updated, State#state.options);
+        false -> ok
+    end,
     case Stop of true -> cancel_workflow_tasks(Next); false -> ok end,
     evaluate_readiness(Next).
 
