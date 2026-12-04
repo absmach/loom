@@ -324,14 +324,22 @@ cancel_runtime(P, O) ->
             maps:get(TaskId, maps:get(statuses, W), undefined) =/= completed,
             #journal_entry{data = #{kind := continue, child_workflow_id := Id}} <-
                 loom_store:journal_entries(Store, P#project.id, TaskId)],
-    lists:foreach(fun(Id) ->
-        case loom_store:get(Store, projects, Id) of
-            {ok, Child = #project{status = active}} ->
-                CW = loom_workflow:metadata(Child),
-                Cancel = #{schema_version => 1, workflow_id => Id,
-                    command_id => <<"parent-cancel-", (integer_to_binary(maps:get(revision, CW)))/binary>>,
-                    expected_revision => maps:get(revision, CW), reason => <<"parent_stopped">>},
-                _ = loom_control:cancel_child(Registry, O, C, Cancel);
-            _ -> ok
-        end
-    end, Children).
+    lists:foreach(fun(Id) -> cancel_child(Store, Registry, O, C, Id, 50) end, Children).
+
+%% A child or successor still starting moves its revision on, or has no
+%% coordinator yet (unavailable): read it again and retry, or it would run on.
+%% One held by flow control is cancelled too.
+cancel_child(Store, Registry, O, C, Id, Tries) ->
+    case loom_store:get(Store, projects, Id) of
+        {ok, Child = #project{status = Status}} when Status =:= active; Status =:= held ->
+            CW = loom_workflow:metadata(Child),
+            Cancel = #{schema_version => 1, workflow_id => Id,
+                command_id => <<"parent-cancel-", (integer_to_binary(maps:get(revision, CW)))/binary>>,
+                expected_revision => maps:get(revision, CW), reason => <<"parent_stopped">>},
+            case loom_control:cancel_child(Registry, O, C, Cancel) of
+                {error, #{code := Code}} when (Code =:= stale_revision orelse Code =:= unavailable), Tries > 1 ->
+                    timer:sleep(20), cancel_child(Store, Registry, O, C, Id, Tries - 1);
+                _ -> ok
+            end;
+        _ -> ok
+    end.
