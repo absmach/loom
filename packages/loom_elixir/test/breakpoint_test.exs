@@ -171,20 +171,32 @@ defmodule LoomBreakpointTest do
         submit(i, new("race-#{n}") |> Loom.Workflow.sleep("nap", 20 + rem(n, 7)), "race-#{n}", [])
       end
 
+    # Keep setting breakpoints on every run until all have finished (or 20 s).
     spinner =
       Task.async(fn ->
-        Enum.each(1..400, fn k ->
-          for run <- runs do
-            Loom.set_breakpoints(i, @context, %{
-              command_id: "bp-#{k}-#{run}",
-              workflow_id: run,
-              breakpoints: []
-            })
-          end
+        deadline = System.monotonic_time(:millisecond) + 20_000
+
+        Stream.iterate(1, &(&1 + 1))
+        |> Enum.reduce_while(runs, fn k, live ->
+          live =
+            Enum.filter(live, fn run ->
+              match?(
+                {:ok, _},
+                Loom.set_breakpoints(i, @context, %{
+                  command_id: "bp-#{k}-#{run}",
+                  workflow_id: run,
+                  breakpoints: []
+                })
+              )
+            end)
+
+          if live == [] or System.monotonic_time(:millisecond) > deadline,
+            do: {:halt, live},
+            else: {:cont, live}
         end)
       end)
 
-    Task.await(spinner, 60_000)
+    Task.await(spinner, 30_000)
 
     for run <- runs do
       assert {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 5_000)

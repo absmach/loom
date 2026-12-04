@@ -240,10 +240,18 @@ defmodule LoomFlowTest do
     [a, b, c] = runs
     assert status(i, a) == :cancelled and status(i, b) == :cancelled
     assert status(i, c) == :held
+
+    # Released when the wait ends, not on the next once-a-second tick. Measured
+    # to the release itself: running the step adds storage time on PostgreSQL.
+    released =
+      Enum.find_value(1..200, fn _ ->
+        (status(i, c) != :held && System.monotonic_time(:millisecond)) ||
+          (Process.sleep(10) && nil)
+      end)
+
+    assert released - last_at < 700
     {:ok, done} = await(i, c, :completed)
     assert hd(done.steps).output["n"] == 3
-    # Released when the wait ends, not on the next once-a-second tick.
-    assert System.monotonic_time(:millisecond) - last_at < 800
 
     # max_wait_ms caps how long a steady stream can postpone a run: submissions every
     # 100 ms for 1.5 s would postpone an uncapped run past 1.9 s; the cap starts one
