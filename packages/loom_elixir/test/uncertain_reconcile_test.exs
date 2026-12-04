@@ -1,0 +1,160 @@
+defmodule LoomUncertainReconcileTest do
+  # The ways out of a run suspended on an uncertain attempt: the operator
+  # inspects it, then retries (only on safely_retryable evidence), or ends the
+  # run. Cancel is refused while the effect is unknown and accepted once
+  # inspection has settled it.
+  use ExUnit.Case, async: false
+
+  defmodule Policy do
+    @behaviour Loom.Authorization
+    def authorize(_, _, _, _), do: :allow
+  end
+
+  # Fails on its first execution and completes after. Inspection reports a
+  # finished attempt as it ended, and an unfinished one as safe to retry.
+  defmodule Flaky do
+    @behaviour Loom.Operation
+    def execute(envelope, %{ledger: ledger}) do
+      runs = :ets.update_counter(ledger, :runs, 1, {:runs, 0})
+      outcome = if runs == 1, do: :failed, else: :completed
+      :ets.insert(ledger, {envelope.attempt_id, outcome})
+      report(envelope, outcome)
+    end
+
+    def inspect(envelope, %{ledger: ledger, inspect: answer}) do
+      case answer do
+        :as_executed -> report(envelope, :ets.lookup_element(ledger, envelope.attempt_id, 2))
+        :safely_retryable -> report(envelope, :safely_retryable)
+      end
+    end
+
+    defp report(envelope, :completed),
+      do: Loom.Operation.result(envelope, :completed, %{"ok" => true}, receipt_ref: "r")
+
+    defp report(envelope, outcome),
+      do: Loom.Operation.result(envelope, outcome, %{"reason" => "flaky"}, receipt_ref: "r")
+  end
+
+  @context %{
+    schema_version: 1,
+    scope: %{application: "sdk", tenant: "t", resource: "reconcile"},
+    actor: %{id: "user", authority_ref: "grant"}
+  }
+
+  @limits %{
+    max_steps: 8,
+    max_attempts: 3,
+    max_duration_ms: 600_000,
+    max_output_bytes: 4096,
+    max_cost_microunits: 0
+  }
+
+  defp start(answer) do
+    ledger = :ets.new(:ledger, [:public, :set])
+
+    start_supervised!(
+      {Loom,
+       [
+         id: Loom.PostgresTestStorage.id(),
+         storage: Loom.PostgresTestStorage.storage(),
+         authorization: %{module: Policy, options: %{}},
+         fault_injection: true,
+         operations: %{
+           {"flaky", "1"} => %{
+             module: Flaky,
+             options: %{ledger: ledger, inspect: answer},
+             effect: :idempotent_mutation
+           }
+         }
+       ]}
+    )
+  end
+
+  # A run whose first attempt really failed but reported :uncertain.
+  defp uncertain_run(i) do
+    {:ok, _} = Loom.Testing.inject_fault(i, %{kind: :outcome, step: "pay", outcome: :uncertain})
+
+    d =
+      Loom.Workflow.new("uncertain",
+        definition_version: "1",
+        policy_version: "1",
+        limits: @limits
+      )
+      |> Loom.Workflow.operation("pay", "flaky", "1", input: %{})
+      |> Loom.Workflow.gate("after", "review", dependencies: ["pay"])
+
+    {:ok, %{workflow_id: run}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "u", "u", %{}))
+
+    {:ok, snap} = Loom.Testing.await_status(i, @context, run, :suspended)
+    assert [%{status: :uncertain}, _] = snap.steps
+    {run, snap}
+  end
+
+  defp attempt(snap), do: hd(hd(snap.steps).attempts).attempt_id
+
+  # Inspects the attempt and waits until the check has recorded its outcome.
+  defp check(i, run) do
+    {:ok, snap} = Loom.get(i, @context, run)
+
+    {:ok, _} =
+      Loom.reconcile(
+        i,
+        @context,
+        Loom.Workflow.reconciliation(snap, "pay", attempt(snap), "inspect")
+      )
+
+    Enum.find_value(1..200, fn _ ->
+      {:ok, s} = Loom.get(i, @context, run)
+      status = get_in(hd(hd(s.steps).attempts), [:reconciliation, :status])
+      (status == :checked && s) || (Process.sleep(25) && nil)
+    end) || flunk("the inspection never finished")
+  end
+
+  test "an attempt inspected as safely retryable is retried and the run goes on" do
+    i = start(:safely_retryable)
+    {run, _} = uncertain_run(i)
+    snap = check(i, run)
+    assert snap.continuation.retry.eligible
+
+    assert {:ok, _} =
+             Loom.retry(i, @context, Loom.Workflow.retry(snap, "pay", attempt(snap), "retry"))
+
+    {:ok, waiting} = Loom.Testing.await_status(i, @context, run, :waiting_for_approval)
+    assert [%{status: :completed}, %{status: :waiting_gate}] = waiting.steps
+  end
+
+  test "an attempt inspected as failed is not retryable; the run stays suspended until cancelled" do
+    i = start(:as_executed)
+    {run, _} = uncertain_run(i)
+    snap = check(i, run)
+    assert snap.status == :suspended
+    assert hd(snap.steps).status == :failed
+    refute snap.continuation.retry.eligible
+
+    assert {:error, %{code: :attempt_not_retryable}} =
+             Loom.retry(i, @context, Loom.Workflow.retry(snap, "pay", attempt(snap), "retry"))
+
+    assert {:ok, _} =
+             Loom.cancel(i, @context, Loom.Workflow.cancellation(snap, "stop", "operator"))
+
+    assert {:ok, %{status: :cancelled}} =
+             Loom.Testing.await_status(i, @context, run, :cancelled)
+  end
+
+  test "cancel is refused while the effect is unknown, and accepted once inspected" do
+    i = start(:as_executed)
+    {run, snap} = uncertain_run(i)
+
+    assert {:error, %{code: :workflow_not_active}} =
+             Loom.cancel(i, @context, Loom.Workflow.cancellation(snap, "early", "operator"))
+
+    snap = check(i, run)
+
+    assert {:ok, _} =
+             Loom.cancel(i, @context, Loom.Workflow.cancellation(snap, "late", "operator"))
+
+    assert {:ok, %{status: :cancelled}} =
+             Loom.Testing.await_status(i, @context, run, :cancelled)
+  end
+end
