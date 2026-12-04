@@ -36,15 +36,28 @@ defmodule LoomUncertainReconcileTest do
       do: Loom.Operation.result(envelope, outcome, %{"reason" => "flaky"}, receipt_ref: "r")
   end
 
-  # Fails for good: a step the run cannot get past.
+  # Fails for good: a step the run cannot get past. It fails after the steps
+  # started beside it are running, as a run that fails no sooner than that.
   defmodule Decline do
     @behaviour Loom.Operation
-    def execute(envelope, _),
-      do:
-        Loom.Operation.result(envelope, :failed, %{"reason" => "declined"},
-          retryable: false,
-          receipt_ref: "r"
-        )
+    def execute(envelope, _) do
+      Process.sleep(100)
+
+      Loom.Operation.result(envelope, :failed, %{"reason" => "declined"},
+        retryable: false,
+        receipt_ref: "r"
+      )
+    end
+  end
+
+  # A journaled step making one call, after a pause.
+  defmodule Note do
+    @behaviour Loom.Operation
+    def execute(envelope, options) do
+      Process.sleep(150)
+      {:ok, _} = Loom.Journal.step(options, "call", :idempotent_mutation, fn -> {:ok, %{}} end)
+      Loom.Operation.result(envelope, :completed, %{}, receipt_ref: "r")
+    end
   end
 
   @context %{
@@ -82,7 +95,13 @@ defmodule LoomUncertainReconcileTest do
              options: %{ledger: ledger, inspect: answer, delay: 300},
              effect: :idempotent_mutation
            },
-           {"decline", "1"} => %{module: Decline, options: %{}, effect: :idempotent_mutation}
+           {"decline", "1"} => %{module: Decline, options: %{}, effect: :idempotent_mutation},
+           {"note", "1"} => %{
+             module: Note,
+             options: %{},
+             effect: :idempotent_mutation,
+             journaled: true
+           }
          }
        ]}
     )
@@ -198,6 +217,47 @@ defmodule LoomUncertainReconcileTest do
 
     snap = check(i, run)
     refute snap.continuation.retry.eligible
+
+    assert {:ok, _} =
+             Loom.cancel(i, @context, Loom.Workflow.cancellation(snap, "stop", "operator"))
+
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :cancelled)
+  end
+
+  # A journaled step whose worker dies mid-call while the run is already
+  # stopping is not retried: the step fails and its attempt stays uncertain.
+  # Nothing will run that attempt again, so it must not keep the run, once
+  # suspended by another step, from being cancelled.
+  test "a run with a step failed on a lost journaled call can be cancelled" do
+    i = start(:safely_retryable)
+    {:ok, _} = Loom.Testing.inject_fault(i, %{kind: :outcome, step: "pay", outcome: :uncertain})
+
+    {:ok, _} =
+      Loom.Testing.inject_fault(i, %{kind: :crash, key: "call", at: :after_call, step: "note"})
+
+    d =
+      Loom.Workflow.new("lost", definition_version: "1", policy_version: "1", limits: @limits)
+      |> Loom.Workflow.operation("pay", "slow", "1", input: %{})
+      |> Loom.Workflow.operation("note", "note", "1", input: %{})
+      |> Loom.Workflow.operation("ship", "decline", "1", input: %{})
+
+    {:ok, %{workflow_id: run}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "l", "l", %{}))
+
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :suspended)
+    {:ok, s} = Loom.get(i, @context, run)
+    note = Enum.find(s.steps, &(&1.id == "note"))
+    assert note.status == :failed
+    assert [%{status: :uncertain}] = note.attempts
+
+    # pay is safe to repeat, but ship failed for good: no resume, no retry.
+    snap = check(i, run)
+    refute snap.continuation.retry.eligible
+
+    assert {:error, %{code: :incomplete_operation}} =
+             Loom.resume(i, @context, Loom.Workflow.resumption(snap, "go-on"))
+
+    {:ok, snap} = Loom.get(i, @context, run)
 
     assert {:ok, _} =
              Loom.cancel(i, @context, Loom.Workflow.cancellation(snap, "stop", "operator"))
