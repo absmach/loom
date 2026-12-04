@@ -10,6 +10,7 @@ handle_continue(recover, {Registry, Options} = State) ->
     Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
     case loom_recovery:check(Options,execute) of
         ok -> recover(fun() -> ok = loom_schedule:initialize(Options),
+            ok = loom_queued_repair:run(Options),
             ok = loom_project_sup_sup:reconcile_from_store(Manager, Options) end, 50);
         _ -> ok
     end,

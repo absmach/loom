@@ -1541,6 +1541,13 @@ cannot safely be repeated. That case waits for a person, as before.
 | An embedded attempt still queued (admitted, for example, as the run was paused, and never invoked) | Kept: the step takes it up again when it is dispatched. |
 | Any other embedded attempt | The run is suspended with `restart_requires_reconciliation`, the step `uncertain`, for an operator to inspect and resume or retry. |
 
+Before it recovers runs, a starting instance cancels every queued attempt that no
+step will dispatch: its run or step has finished, or its step has a later attempt.
+v0.2.0 could leave such an attempt when a pause landed as a step was admitted; it
+held an outstanding-operation slot and kept its run from being cancelled. It was
+never invoked, so there is nothing to reconcile, and the instance logs how many it
+cancelled.
+
 The run records `workflow_recovered` (with the replaced attempt ids) or
 `workflow_reattached`. The same limits apply as at any time: the per-step attempt
 limit, the run deadline and the run's recorded operation contract (a run whose

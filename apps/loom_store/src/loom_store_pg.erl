@@ -8,6 +8,7 @@
 %% The legacy unscoped interface must never silently select a database/instance.
 -export([init/0,put/2,get/2,list/1,delete/2,append_event/1,list_events/1,next_id/1,next_event_id/0]).
 -export([workflow_records/4,recovery_page/3,bounded_list/3]).
+-export([queued_held_attempts/1]).
 -export([budget_totals/2,held_count/1,correction_receipt_used/2,fold_costs/3]).
 -export([usage_calls/2,token_charge/2]).
 -export([workflow_attempt_timings/3]).
@@ -212,6 +213,9 @@ workflow_query_range(H,Scope,From,Before,Limit)->read_transaction(H,fun()->
     query_bounded(H,"SELECT coalesce(query_payload,payload) FROM loom.workflows WHERE instance_id=$1 AND scope=$2 AND created_at_ms >= $3 "
         "AND created_at_ms < $4 ORDER BY created_at_ms DESC,workflow_id DESC LIMIT $5",
         [instance(H),loom_pg_records:encode(Scope),From,Before,Limit+1],Limit)
+end).
+queued_held_attempts(H)->read_transaction(H,fun()->
+    rows(H,"SELECT payload FROM loom.attempts WHERE instance_id=$1 AND capacity_held AND status='queued'",[instance(H)])
 end).
 workflow_projects(H,Ids)->read_transaction(H,fun()->
     rows(H,"SELECT payload FROM loom.workflows WHERE instance_id=$1 AND workflow_id=ANY($2::bytea[])",[instance(H),Ids])

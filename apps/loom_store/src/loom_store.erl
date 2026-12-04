@@ -31,8 +31,13 @@
 -export([workflow_attempt_timings/3]).
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
 -export([workflow_projects/2,workflow_events/2,group_events/1]).
+-export([queued_held_attempts/1]).
 %% Full workflow records for supplied IDs, in one read (missing IDs are left out).
 %% Callers check scope and authorization; this internal storage API owns no policy.
+%% Queued attempts that hold an outstanding-operation slot, for the repair at
+%% instance start (loom_queued_repair). Few: PostgreSQL reads them by index.
+queued_held_attempts({loom_store_pg,_}=H)->loom_store_pg:queued_held_attempts(H);
+queued_held_attempts(H)->[E||E=#execution{status=queued}<-list(H,executions),loom_store_accounting:held(E)].
 workflow_projects({loom_store_pg,_}=H,Ids)->loom_store_pg:workflow_projects(H,lists:usort(Ids));
 workflow_projects(H,Ids)->[P||Id<-lists:usort(Ids),{ok,P}<-[get(H,projects,Id)]].
 %% Events of supplied workflows in one read, #{Id => [Event]}, each list in
