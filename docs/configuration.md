@@ -73,6 +73,15 @@ fixtures. `localhost` is not accepted for that exception. Unknown map keys are r
 | `queue_max` | 32 | 256 |
 
 Values must be positive integers; lock timeout cannot exceed statement timeout.
+
+`queue_max` and `checkout_timeout_ms` shed load from public calls: when every
+connection is busy and the queue is full, or a connection does not come free in
+time, the call returns `unavailable` at once and the caller retries it with the
+same command id. The engine's own work (a run's steps and coordinator, timers,
+flow releases, recovery) is never shed: it waits its turn, with backoff, for as
+long as `transaction_timeout_ms` allows. An overloaded pool therefore slows an
+instance down without stopping it; only a store unreachable for longer than that
+fails the work that was waiting.
 Pool names must come from finite trusted atoms, never tenant IDs converted into
 atoms. Use direct sessions to a writable PostgreSQL 18 primary. The checked fixture
 pins 18.6 with durable server settings; replicas and transaction-mode connection

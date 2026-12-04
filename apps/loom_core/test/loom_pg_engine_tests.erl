@@ -41,6 +41,17 @@ boundary_test() ->
         ?assertEqual({error, #{schema_version => 1, code => unavailable}},
             loom_api:call(fun() -> exit(Reason) end))
     end, [killed, {timeout, {gen_server, call, []}}, noproc]),
+    %% A service's own work skips a round the store sheds; anything else raises.
+    lists:foreach(fun(R) ->
+        ?assertEqual(skipped, loom_api:background(fun() -> error({postgres, R}) end, skipped))
+    end, [pool_timeout, postgres_unavailable, statement_timeout, lock_timeout, transaction_timeout,
+        serialization_failure, deadlock, {retry_exhausted, deadlock}, {retry_exhausted, serialization_failure}]),
+    ?assertEqual(skipped, loom_api:background(fun() -> exit({timeout, {gen_server, call, []}}) end, skipped)),
+    lists:foreach(fun(R) ->
+        ?assertError({postgres, R}, loom_api:background(fun() -> error({postgres, R}) end, skipped))
+    end, [owner_lost, stale_owner, pool_unavailable, postgres_error, read_only_transaction]),
+    ?assertExit(noproc, loom_api:background(fun() -> exit(noproc) end, skipped)),
+    ?assertEqual(done, loom_api:background(fun() -> done end, skipped)),
     ?assertError(broken_callback, loom_api:call(fun() -> error(broken_callback) end)),
     ?assertMatch({error, invalid_instance_options}, loom_instance:start_link(#{id => <<"bad">>, storage => {postgres, #{}}})),
     ?assertMatch({error, #{code := unavailable}}, loom_query:get(dead_instance, context(), query(<<"x">>))).

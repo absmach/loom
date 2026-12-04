@@ -8,10 +8,19 @@
 
 start_link(Registry, Options) -> gen_server:start_link(?MODULE, {Registry, Options}, []).
 init({Registry, Options}) ->
-    case loom_recovery:check(Options,execute) of ok->recover_pending(Options,first);_->ok end,
+    case loom_recovery:check(Options,execute) of ok->recover_pending(Options,50);_->ok end,
     {ok, #{registry => Registry, options => Options, jobs => #{}}}.
 
-recover_pending(Options, After) ->
+%% A store momentarily overloaded or unreachable delays startup rather than
+%% crashing it, which would restart the instance; every step is safe to repeat.
+recover_pending(Options, Tries) ->
+    case loom_api:background(fun() -> recover_pending_from(Options, first), done end, skipped) of
+        done -> ok;
+        skipped when Tries > 1 -> timer:sleep(200), recover_pending(Options, Tries - 1);
+        skipped -> recover_pending_from(Options, first)
+    end.
+
+recover_pending_from(Options, After) ->
     {Rows, Next} = loom_store:reconciliation_page(loom_services:store(Options), After, 128),
     %% The page's read transaction has ended. Each record rechecks the command
     %% identity under its own write transaction; no external callback is replayed.
@@ -19,7 +28,7 @@ recover_pending(Options, After) ->
         #{reconciliation := #{command_id := Id}} = E#execution.result,
         record(Options, E#execution.id, Id, {error, interrupted})
     end, Rows),
-    case Next of done -> ok; _ -> recover_pending(Options, Next) end.
+    case Next of done -> ok; _ -> recover_pending_from(Options, Next) end.
 
 handle_call({Action, Context, Command}, _, S = #{options := Options, jobs := Jobs})
         when Action =:= reconcile; Action =:= cancel_effect ->
@@ -44,7 +53,7 @@ handle_call({Action, Context, Command}, _, S = #{options := Options, jobs := Job
                         action => Action, context => Context, command => Command, envelope => Envelope, monitor => Ref, timer => Timer},
                     {reply, {ok, Reply}, S#{jobs => Jobs#{Pid => Job}}};
                 _ ->
-                    record(Options, E#execution.id, maps:get(command_id, Command), {error, inspection_unavailable}),
+                    persist(Options, E#execution.id, maps:get(command_id, Command), {error, inspection_unavailable}, #{}),
                     {reply, {ok, Reply}, S}
             end;
         Error -> {reply, Error, S}
@@ -54,6 +63,8 @@ handle_cast(_, S) -> {noreply, S}.
 handle_info({inspected, Pid, Result}, S) -> {noreply, finish(Pid, Result, S)};
 handle_info({inspection_timeout, Pid}, S) -> {noreply, finish(Pid, {error, inspection_timeout}, S)};
 handle_info({'DOWN', _, process, Pid, _}, S) -> {noreply, finish(Pid, {error, inspection_failed}, S)};
+handle_info({persist, AttemptId, CommandId, Result, Usage}, S = #{options := Options}) ->
+    persist(Options, AttemptId, CommandId, Result, Usage), {noreply, S};
 handle_info(_, S) -> {noreply, S}.
 
 prepare(Action, Options, Context, Command, Capacity) ->
@@ -206,7 +217,7 @@ finish(Pid, Result, S = #{jobs := Jobs, options := Options}) ->
                 {ok, R} -> loom_budget:verified(maps:get(envelope, Job), R, Options, maps:get(context, Job));
                 _ -> #{}
             end,
-            record(Options, maps:get(attempt_id, Job), maps:get(command_id, Job), Verified, Usage),
+            persist(Options, maps:get(attempt_id, Job), maps:get(command_id, Job), Verified, Usage),
             S#{jobs => Remaining}
     end.
 
@@ -221,6 +232,14 @@ authorize_result(_, _, Error) -> Error.
 
 completion_action(reconcile) -> reconcile_complete;
 completion_action(cancel_effect) -> cancel_effect_complete.
+
+%% An inspection's result the store sheds is recorded again shortly: the attempt
+%% stays `checking` until then. Recording rechecks the command, so it is safe to repeat.
+persist(Options, AttemptId, CommandId, Result, Usage) ->
+    case loom_api:background(fun() -> record(Options, AttemptId, CommandId, Result, Usage), done end, skipped) of
+        done -> ok;
+        skipped -> erlang:send_after(500, self(), {persist, AttemptId, CommandId, Result, Usage}), ok
+    end.
 
 record(Options, AttemptId, CommandId, Result) -> record(Options, AttemptId, CommandId, Result, #{}).
 record(Options, AttemptId, CommandId, Result, Usage) ->

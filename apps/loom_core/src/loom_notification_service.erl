@@ -30,7 +30,7 @@ init(Options) ->
 handle_call(status, _, State) ->
     {reply, maps:with([delivered, failed, retried], State), State};
 handle_call(deliver_due, _, State) ->
-    {Count, Next} = run(stalls(State)),
+    {Count, Next} = due(stalls(State)),
     {reply, Count, Next};
 handle_call(_, _, State) -> {reply, {error, unknown_call}, State}.
 
@@ -38,7 +38,7 @@ handle_cast(nudge, State) -> {noreply, schedule(0, State)};
 handle_cast(_, State) -> {noreply, State}.
 
 handle_info(poll, State) ->
-    {_, Next} = run(stalls(memory(State#{timer => undefined}))),
+    {_, Next} = due(stalls(memory(State#{timer => undefined}))),
     {noreply, schedule(poll_ms(Next), Next)};
 handle_info(_, State) -> {noreply, State}.
 
@@ -68,6 +68,9 @@ stalls(State = #{options := #{stalled := Stalled, types := Types} = Options, sta
         false -> State
     end;
 stalls(State) -> State.
+
+%% A store that sheds this round leaves the notifications pending for the next.
+due(State) -> loom_api:background(fun() -> run(State) end, {0, State}).
 
 run(State) ->
     Options = maps:get(options, State),

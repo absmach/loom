@@ -370,7 +370,12 @@ budget_available(ProjectId, State) ->
 below(_Cost, infinity) -> true;
 below(Cost, Budget) -> Cost < Budget.
 
+%% A history note only: a store that sheds it must not crash this service,
+%% which would restart the instance; the admission itself stands.
 log_event(Store, Request, Type) ->
+    loom_api:background(fun() -> log_event_now(Store, Request, Type) end, ok).
+
+log_event_now(Store, Request, Type) ->
     _ = loom_store:append_event(Store, #event{
         id = loom_store:next_event_id(Store),
         project_id = maps:get(project_id, Request),

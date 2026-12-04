@@ -9,12 +9,22 @@ init(State) -> {ok, State, {continue, recover}}.
 handle_continue(recover, {Registry, Options} = State) ->
     Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
     case loom_recovery:check(Options,execute) of
-        ok -> ok = loom_schedule:initialize(Options),
-            ok = loom_project_sup_sup:reconcile_from_store(Manager, Options);
+        ok -> recover(fun() -> ok = loom_schedule:initialize(Options),
+            ok = loom_project_sup_sup:reconcile_from_store(Manager, Options) end, 50);
         _ -> ok
     end,
     erlang:send_after(1000, self(), retry_schedules),
     {noreply, State}.
+
+%% A store momentarily overloaded or unreachable delays recovery rather than
+%% crashing it, which would restart the instance and recover all over again.
+%% Callers waiting on `ready` wait for it; both steps are safe to repeat.
+recover(Fun, Tries) ->
+    case loom_api:background(fun() -> Fun(), done end, skipped) of
+        done -> ok;
+        skipped when Tries > 1 -> timer:sleep(200), recover(Fun, Tries - 1);
+        skipped -> Fun()
+    end.
 handle_call({Action, Context, Command}, _, {Registry, Options} = State)
         when Action =:= create_schedule; Action =:= set_schedule; Action =:= trigger_schedule;
              Action =:= backfill_schedule ->
@@ -31,7 +41,7 @@ handle_call(_, _, State) -> {reply, {error, unknown_call}, State}.
 handle_cast(flow_kick, {Registry, Options} = State) ->
     flush(flow_kick),
     case loom_recovery:check(Options, execute) of
-        ok -> flow(Registry, Options);
+        ok -> loom_api:background(fun() -> flow(Registry, Options) end, skipped);
         _ -> ok
     end,
     {noreply, State};
@@ -42,11 +52,13 @@ flush(Message) ->
 
 handle_info(retry_schedules, {Registry, Options} = State) ->
     case loom_recovery:check(Options,execute) of
-        ok -> loom_retry_schedule:run_due(Registry, Options),loom_schedule:run_due(Registry, Options),
-            loom_delay:release_due(Registry, Options),
-            loom_definition_pause:release_due(Registry, Options),
-            loom_event_batch:flush_due(Registry, Options),
-            flow(Registry, Options);
+        ok ->
+            %% Each is guarded on its own: one the store sheds waits for the
+            %% next tick without holding up the others.
+            [loom_api:background(fun() -> Due(Registry, Options) end, skipped) || Due <- [
+                fun loom_retry_schedule:run_due/2, fun loom_schedule:run_due/2,
+                fun loom_delay:release_due/2, fun loom_definition_pause:release_due/2,
+                fun loom_event_batch:flush_due/2, fun flow/2]];
         _ -> ok
     end,
     erlang:send_after(1000, self(), retry_schedules),
@@ -54,7 +66,7 @@ handle_info(retry_schedules, {Registry, Options} = State) ->
 handle_info(flow_due, {Registry, Options} = State) ->
     erlang:erase(flow_timer),
     case loom_recovery:check(Options, execute) of
-        ok -> flow(Registry, Options);
+        ok -> loom_api:background(fun() -> flow(Registry, Options) end, skipped);
         _ -> ok
     end,
     {noreply, State};

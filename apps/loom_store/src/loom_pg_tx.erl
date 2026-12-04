@@ -1,8 +1,9 @@
 %% Process-local pinned transactions. Only database-only callbacks may be retried.
 -module(loom_pg_tx).
--export([run/3, authorized/4, query/3, writable/1, active/0]).
+-export([run/3, authorized/4, query/3, writable/1, active/0, fail_fast/1]).
 -define(AUTHORIZING,loom_pg_authorizing).
 -define(KEY,loom_pg_transaction).
+-define(FAIL_FAST,loom_pg_fail_fast).
 -define(LOCK_NAMESPACE,2147483101).
 
 active() -> erlang:get(?KEY) =/= undefined orelse loom_pg_host_tx:active().
@@ -23,10 +24,32 @@ outside_authorization() ->
     case loom_pg_host_tx:active() of true->fail(incompatible_transaction);false->ok end,
     case erlang:get(?AUTHORIZING) of true->fail(authorization_reentry);_->ok end.
 
+%% A public call sheds load: when the pool is exhausted (queue_max, checkout
+%% timeout) it fails at once and its caller retries. Run its store work here.
+fail_fast(Fun) ->
+    Outer=erlang:put(?FAIL_FAST,true),
+    try Fun() after
+        case Outer of undefined->erlang:erase(?FAIL_FAST); _->erlang:put(?FAIL_FAST,Outer) end
+    end.
+
 outer(H={loom_store_pg,#{pool:=Pool}},Mode,Fun) ->
     Deadline=erlang:monotonic_time(millisecond)+maps:get(transaction_timeout_ms,maps:get(config,Pool)),
-    case loom_pg_pool:with_connection(Pool,fun(P)->admit(H,P,Mode,Fun,Deadline) end) of
+    checkout(Pool,fun(P)->admit(H,P,Mode,Fun,Deadline) end,Deadline,10).
+
+%% The engine's own work (a run's coordinator and steps, timers, recovery)
+%% cannot hand an exhausted pool back to a caller: turned away, it could only
+%% crash, and its restarts, made at once, would be turned away too until the
+%% supervisors gave up and stopped the instance. It waits its turn instead, as
+%% long as its transaction may take.
+checkout(Pool,Fun,Deadline,Backoff) ->
+    case loom_pg_pool:with_connection(Pool,Fun) of
         {value,Value}->Value;
+        {error,pool_timeout} ->
+            Wait=Backoff+rand:uniform(Backoff),
+            case erlang:get(?FAIL_FAST)=/=true andalso erlang:monotonic_time(millisecond)+Wait<Deadline of
+                true->timer:sleep(Wait),checkout(Pool,Fun,Deadline,min(Backoff*2,200));
+                false->fail(pool_timeout)
+            end;
         {error,R}->fail(R)
     end.
 

@@ -79,6 +79,8 @@ reconcile_pages(Server, ProjectOptions, After) ->
 reconcile_project(Server, Project, ProjectOptions) ->
     case start_project(Server, Project, [], ProjectOptions) of
         {ok, _Pid} -> ok;
+        %% Recovery repeated after a store hiccup finds runs it already started.
+        {error, {already_started, _}} -> ok;
         {error, Reason} -> log_reconciliation_failure(ProjectOptions, Project, Reason)
     end.
 
