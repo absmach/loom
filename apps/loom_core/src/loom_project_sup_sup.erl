@@ -14,8 +14,13 @@ start_link() ->
 start_link(unregistered) -> supervisor:start_link(?MODULE, []).
 
 start_project(Project, Tasks, Options) -> start_project(?MODULE, Project, Tasks, Options).
-start_project(Server, Project, Tasks, Options) ->
+start_project(Server, Project, Tasks, Options0) ->
     ProjectId = Project#project.id,
+    %% Where a run came from (its parent, predecessor, schedule, ...) is recorded
+    %% in its metadata when it is submitted. Its process keeps only the instance
+    %% options, so runs it starts in turn never inherit that lineage, and a run
+    %% behaves the same before and after a restart.
+    Options = maps:without(lineage_options(), Options0),
     Spec = #{
         id => {loom_project, ProjectId},
         start => {loom_project_sup, start_link, [Project, Tasks, Options]},
@@ -25,6 +30,10 @@ start_project(Server, Project, Tasks, Options) ->
         modules => [loom_project_sup]
     },
     supervisor:start_child(Server, Spec).
+
+lineage_options() ->
+    [orchestrated_parent, orchestrated_step, orchestrated_entry, orchestrated_item, parent_deadline,
+     continued_from, handles_failure_of, compensates, replayed_from, schedule, called_by, started_by].
 
 stop_project(Server, ProjectId) ->
     Id = {loom_project, ProjectId},
