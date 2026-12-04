@@ -115,7 +115,7 @@ handle_call({Tag, Type, Context, Command}, _, State = #state{options = #{profile
                         {ok, Updated} ->
                             Next = workflow_status(Updated, Statuses, State),
                             {reply, {ok, Reply}, Next};
-                        {error, stale_revision} -> {reply, loom_workflow:error_result(stale_revision), State};
+                        {error, #{code := stale_revision}} = Stale -> {reply, Stale, State};
                         _ -> {reply, loom_workflow:error_result(gate_not_waiting), State}
                     end;
                 cancel_admission ->

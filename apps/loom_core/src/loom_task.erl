@@ -49,8 +49,8 @@ handle_event({call, From}, {gate_commit, Decision, Project, Statuses, Audit}, wa
     try loom_workflow:save(Project, Statuses, O, workflow_gate_decided, Audit, [{tasks, Next}]) of
         Saved -> {next_state, Status, D#{task => Next, committed => true}, [{reply, From, {ok, Saved}}]}
     catch
-        error:stale_revision -> {keep_state, D, [{reply, From, {error, stale_revision}}]};
-        error:{transaction_aborted, {stale_revision, _}} -> {keep_state, D, [{reply, From, {error, stale_revision}}]}
+        error:stale_revision -> {keep_state, D, [{reply, From, loom_workflow:error_result(stale_revision)}]};
+        error:{transaction_aborted, {stale_revision, _}} -> {keep_state, D, [{reply, From, loom_workflow:error_result(stale_revision)}]}
     end;
 handle_event({call, From}, {signal_commit, Value, Project, Statuses0, Audit}, waiting_signal,
         D = #{task := T = #task{worker_type = operation}, options := O}) ->
@@ -112,8 +112,8 @@ handle_event({call, From}, {resolve_commit, Outcome, Output, Project, Statuses, 
     try loom_workflow:save(Project, Statuses, O, workflow_step_resolved, Audit, [{tasks, Next}]) of
         Saved -> {next_state, Outcome, D#{task => Next, committed => true}, [{reply, From, {ok, Saved}}]}
     catch
-        error:stale_revision -> {keep_state, D, [{reply, From, {error, stale_revision}}]};
-        error:{transaction_aborted, {stale_revision, _}} -> {keep_state, D, [{reply, From, {error, stale_revision}}]}
+        error:stale_revision -> {keep_state, D, [{reply, From, loom_workflow:error_result(stale_revision)}]};
+        error:{transaction_aborted, {stale_revision, _}} -> {keep_state, D, [{reply, From, loom_workflow:error_result(stale_revision)}]}
     end;
 %% A child run named by a wait_any branch finished (loom_children poll): the
 %% step resumes with that branch, unless something else won meanwhile.
@@ -166,8 +166,8 @@ handle_event({call, From}, {reschedule_commit, Deadline, Project, Statuses, Audi
             loom_clock:send_at(Deadline, self(), timer_message(Status)),
             {keep_state, D#{task => Next}, [{reply, From, {ok, Saved}}]}
     catch
-        error:stale_revision -> {keep_state, D, [{reply, From, {error, stale_revision}}]};
-        error:{transaction_aborted, {stale_revision, _}} -> {keep_state, D, [{reply, From, {error, stale_revision}}]}
+        error:stale_revision -> {keep_state, D, [{reply, From, loom_workflow:error_result(stale_revision)}]};
+        error:{transaction_aborted, {stale_revision, _}} -> {keep_state, D, [{reply, From, loom_workflow:error_result(stale_revision)}]}
     end;
 handle_event({call, From}, {reschedule_commit, _, _, _, _}, _, D) ->
     {keep_state, D, [{reply, From, loom_workflow:error_result(step_not_waiting)}]};

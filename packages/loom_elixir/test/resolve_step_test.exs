@@ -205,4 +205,38 @@ defmodule LoomResolveStepTest do
     {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
     assert {:error, %{code: :workflow_not_active}} = resolve(i, run, "hold", :skipped)
   end
+
+  # The task process of `run`'s step in `status`.
+  defp task_in(run, status) do
+    Enum.find(Process.list(), fn pid ->
+      match?({:loom_task, :init, 1}, :proc_lib.translate_initial_call(pid)) and
+        match?({^status, %{task: task}} when elem(task, 2) == run, :sys.get_state(pid, 1_000))
+    end)
+  end
+
+  # The run moved on (another step committed) while the resolve was committing:
+  # the step answers stale_revision like any command, and is resolved again.
+  test "a resolve racing another step's commit is retried, never answered as a bare error",
+       %{i: i} do
+    d =
+      new("race")
+      |> Loom.Workflow.wait("w", "go", 600_000)
+      |> Loom.Workflow.sleep("s", 600)
+
+    run = submit(i, d, "race")
+    waiting(i, run, "w", :waiting_signal)
+    task = task_in(run, :waiting_signal) || flunk("no waiting task")
+
+    :ok = :sys.suspend(task)
+
+    resolving =
+      Task.async(fn -> resolve(i, run, "w", :completed, %{output: %{"by" => "hand"}}) end)
+
+    Process.sleep(200)
+    waiting(i, run, "s", :completed)
+    :ok = :sys.resume(task)
+
+    assert {:ok, _} = Task.await(resolving, 10_000)
+    assert step(i, run, "w").output == %{"by" => "hand"}
+  end
 end
