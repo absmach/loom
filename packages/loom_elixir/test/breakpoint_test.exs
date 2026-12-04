@@ -162,4 +162,32 @@ defmodule LoomBreakpointTest do
     unpause(i, run)
     {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
   end
+
+  # Setting breakpoints commits the run while its last step may be committing
+  # too; whichever lands first, the run still finishes.
+  test "a run whose last step finishes while breakpoints are set still completes", %{i: i} do
+    runs =
+      for n <- 1..30 do
+        submit(i, new("race-#{n}") |> Loom.Workflow.sleep("nap", 20 + rem(n, 7)), "race-#{n}", [])
+      end
+
+    spinner =
+      Task.async(fn ->
+        Enum.each(1..400, fn k ->
+          for run <- runs do
+            Loom.set_breakpoints(i, @context, %{
+              command_id: "bp-#{k}-#{run}",
+              workflow_id: run,
+              breakpoints: []
+            })
+          end
+        end)
+      end)
+
+    Task.await(spinner, 60_000)
+
+    for run <- runs do
+      assert {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 5_000)
+    end
+  end
 end

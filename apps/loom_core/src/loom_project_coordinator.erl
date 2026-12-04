@@ -264,7 +264,10 @@ unrevised(Call, From, State, Tries) ->
 paused_reply(Reply, State, Save) ->
     try Save() of
         Saved ->
-            Next = State#state{project = Saved, task_status = maps:get(statuses, loom_workflow:metadata(Saved))},
+            %% Sync as after a step's commit: a step that finished just before
+            %% this commit is already in Saved, so its own notification will
+            %% find nothing changed, and the run must finish here.
+            Next = workflow_status(Saved, maps:get(statuses, loom_workflow:metadata(Saved)), State),
             {reply, {ok, Reply}, ready_again(Next)}
     catch
         error:stale_revision -> {reply, loom_workflow:error_result(stale_revision), State};
