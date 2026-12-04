@@ -4,6 +4,17 @@ defmodule LoomRestartRecoveryTest do
   # suspended for a person otherwise. Needs durable storage (PostgreSQL).
   use ExUnit.Case, async: false
   @moduletag :postgres
+  require Record
+
+  Record.defrecordp(
+    :execution,
+    Record.extract(:execution, from: "../../apps/loom_store/include/loom_store.hrl")
+  )
+
+  Record.defrecordp(
+    :task,
+    Record.extract(:task, from: "../../apps/loom_store/include/loom_store.hrl")
+  )
 
   defmodule Policy do
     @behaviour Loom.Authorization
@@ -38,6 +49,16 @@ defmodule LoomRestartRecoveryTest do
     end
   end
 
+  # Hangs on its first invocation only, whatever the attempt number.
+  defmodule Hold do
+    @behaviour Loom.Operation
+    def execute(envelope, %{owner: owner, once: once}) do
+      send(owner, {:holding, envelope.attempt_id})
+      if :ets.insert_new(once, {:hung}), do: Process.sleep(:infinity)
+      Loom.Operation.result(envelope, :completed, %{"held" => true}, receipt_ref: "r")
+    end
+  end
+
   @context %{
     schema_version: 1,
     scope: %{application: "sdk", tenant: "t", resource: "restart"},
@@ -53,7 +74,7 @@ defmodule LoomRestartRecoveryTest do
   }
 
   setup do
-    options = %{owner: self()}
+    options = %{owner: self(), once: :ets.new(:once, [:public, :set])}
 
     spec = [
       id: Loom.PostgresTestStorage.id(),
@@ -66,7 +87,8 @@ defmodule LoomRestartRecoveryTest do
           effect: :idempotent_mutation,
           journaled: true
         },
-        {"ship", "1"} => %{module: Ship, options: options, effect: :idempotent_mutation}
+        {"ship", "1"} => %{module: Ship, options: options, effect: :idempotent_mutation},
+        {"hold", "1"} => %{module: Hold, options: options, effect: :idempotent_mutation}
       }
     ]
 
@@ -133,5 +155,62 @@ defmodule LoomRestartRecoveryTest do
     {:ok, _} = Loom.Testing.await_status(i, @context, run, :suspended, timeout: 10_000)
     refute_receive {:charged, _, _}, 300
     refute "workflow_recovered" in events(i, run)
+  end
+
+  # What a pause that lands as a step is admitted leaves behind: the step is
+  # ready and its attempt queued, never invoked. Made here from a hanging
+  # attempt, rewritten in the store before the instance stops.
+  defp queued_before_stop(i, run) do
+    assert_receive {:holding, attempt}, 5_000
+    options = :loom_instance.options(i)
+    store = :loom_services.store(options)
+
+    task_id =
+      :loom_store.transaction(store, fn ->
+        {:ok, e} = :loom_store.get(store, :executions, attempt)
+        result = Map.delete(execution(e, :result), :intent)
+        queued = execution(e, status: :queued, started_at: :undefined, result: result)
+        :ok = :loom_store.put(store, :executions, queued)
+        {:ok, t} = :loom_store.get(store, :tasks, execution(e, :task_id))
+        :ok = :loom_store.put(store, :tasks, task(t, status: :ready))
+        execution(e, :task_id)
+      end)
+
+    {:ok, p} = :loom_store.get(store, :projects, run)
+    statuses = Map.put(:loom_workflow.metadata(p).statuses, task_id, :ready)
+    :loom_workflow.save(p, statuses, options, :workflow_updated, %{}, [])
+    attempt
+  end
+
+  test "a queued attempt never invoked is taken up again after a restart", c do
+    i = start(c.spec)
+    run = submit(i, "hold", "queued")
+    attempt = queued_before_stop(i, run)
+
+    i = restart(c.spec)
+    # Nothing was sent, so the run goes on by itself, on the same attempt.
+    assert_receive {:holding, ^attempt}, 10_000
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+    assert [%{status: :completed, attempt_id: ^attempt}] = hd(done.steps).attempts
+    assert "workflow_recovered" in events(i, run)
+  end
+
+  test "a run suspended at restart cancels a queued attempt never invoked", c do
+    i = start(c.spec)
+    run = submit(i, "hold", "queued-explicit")
+    attempt = queued_before_stop(i, run)
+
+    i = restart(c.spec, restart_recovery: :explicit)
+    {:ok, suspended} = Loom.Testing.await_status(i, @context, run, :suspended, timeout: 10_000)
+    # Not uncertain: there is nothing to reconcile, and the run resumes as is.
+    assert [%{status: :cancelled, attempt_id: ^attempt}] = hd(suspended.steps).attempts
+    refute_receive {:holding, _}, 300
+
+    {:ok, suspended} = Loom.Testing.await_status(i, @context, run, :suspended)
+    {:ok, _} = Loom.resume(i, @context, Loom.Workflow.resumption(suspended, "go-on"))
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+
+    assert [%{status: :cancelled}, %{status: :completed}] =
+             Enum.sort_by(hd(done.steps).attempts, & &1.number)
   end
 end

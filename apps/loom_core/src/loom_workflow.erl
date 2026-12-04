@@ -582,9 +582,18 @@ recover_transaction(Project, Options) ->
             Recovered = loom_retry_schedule:interrupted(Interrupted),
             Halted = Project#project{status = suspended, planning_context = #{workflow => Recovered}},
             {save(Halted, Statuses, Options, workflow_suspended, #{<<"reason">> => <<"restart_requires_reconciliation">>},
-                [{tasks, T} || T <- Resumed] ++ [{executions, E#execution{status = uncertain}} || E <- Executions]),
+                [{tasks, T} || T <- Resumed] ++ [{executions, interrupted(E)} || E <- Executions]),
                 [{resume, T} || T <- Resumed], none}
     end.
+
+%% A running attempt may have reached its operation, so its outcome is unknown.
+%% A queued one never did: the scheduler records the intent and marks an attempt
+%% running before it invokes anything. It is cancelled, so nothing asks an
+%% operator to reconcile an attempt that was never sent.
+interrupted(E = #execution{status = queued}) ->
+    Now = loom_clock:now_ms(),
+    E#execution{status = cancelled, finished_at = Now, heartbeat_at = Now};
+interrupted(E) -> E#execution{status = uncertain}.
 
 boundary(Type, Context, Command) ->
     case {loom_protocol:validate(context, Context), loom_protocol:validate(Type, Command)} of

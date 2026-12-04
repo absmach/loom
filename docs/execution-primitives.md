@@ -1538,6 +1538,7 @@ cannot safely be repeated. That case waits for a person, as before.
 | Nothing (the run was waiting, sleeping or between steps) | Resumes. A message sent, or an event published, to a waiting step while the instance was coming back is taken when the step is reattached. |
 | A remote attempt | Watched again. A live worker carries on and reports as usual; a worker that is gone stops renewing its lease, and the step then recovers like any [lost worker](concepts.md#steps-and-attempts) would. |
 | An embedded attempt of a journaled step whose open calls are all safe to repeat (`read_only`, `idempotent_mutation`, `billable` under `billable: :retry`, or an `uncertain_mutation` its reconcile check settles) | Replaced at once by a new attempt that reuses completed calls and repeats open ones with the same idempotency key. |
+| An embedded attempt still queued (admitted, for example, as the run was paused, and never invoked) | Kept: the step takes it up again when it is dispatched. |
 | Any other embedded attempt | The run is suspended with `restart_requires_reconciliation`, the step `uncertain`, for an operator to inspect and resume or retry. |
 
 The run records `workflow_recovered` (with the replaced attempt ids) or
@@ -1546,7 +1547,10 @@ limit, the run deadline and the run's recorded operation contract (a run whose
 operations changed effect or module since it started is suspended).
 
 `restart_recovery: :explicit` on the instance restores the stricter behaviour:
-every active run is suspended after a restart. The setting is pinned on each run
+every active run is suspended after a restart. Whenever a run is suspended at a
+restart, a queued attempt that was never invoked is cancelled rather than left
+`uncertain`: nothing was sent, so there is nothing to reconcile, and resuming the
+run gives its step a new attempt. The setting is pinned on each run
 when it is submitted, so runs started before an upgrade keep the behaviour they
 started with. The opt-in `remote: %{recovery: :reattach}` used by
 [high availability](high-availability.md) still resumes all-remote runs without

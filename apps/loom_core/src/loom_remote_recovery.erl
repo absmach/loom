@@ -8,7 +8,8 @@
 %%     worker is gone, its lease runs out and the usual lost-worker rules
 %%     apply) or is an embedded attempt the usual lost-worker rule may replace
 %%     at once (a journaled step whose open entries are all safe to repeat,
-%%     loom_retry:recover_lost/4). Nothing that might have happened is repeated.
+%%     loom_retry:recover_lost/4), or a queued attempt never invoked, which its
+%%     step takes up again. Nothing that might have happened is repeated.
 %%   * otherwise, or with `restart_recovery: explicit`, the run is suspended
 %%     with `restart_requires_reconciliation` (loom_workflow:recover/2).
 -module(loom_remote_recovery).
@@ -98,6 +99,9 @@ safe(_,#execution{status=uncertain},_,_,_)->false;
 safe(Mode,E=#execution{status=running,result=#{remote_worker:=R}},P,_,_)->
     loom_remote:observable(P,E,R) orelse (Mode=:=automatic andalso not maps:get(cancel_requested,R,false));
 safe(_,#execution{status=queued,result=#{remote_worker:=#{state:=admitted}}=R},_,_,_)->not maps:is_key(intent,R);
+%% An embedded attempt still queued was never invoked (an attempt is marked
+%% running, with its intent, first): its step is admitted again on the same attempt.
+safe(automatic,#execution{status=queued,result=R},_,_,_) when not is_map_key(remote_worker,R)->not maps:is_key(intent,R);
 safe(automatic,E=#execution{status=running},P,Tasks,O)->replaceable(E,P,Tasks,O)=/=false;
 safe(_,#execution{status=S},_,_,_)->lists:member(S,[completed,failed,cancelled,denied,superseded,yielded]).
 
