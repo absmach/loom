@@ -12,9 +12,10 @@
 %%   then the rewind is refused (rewind from that step to repeat it explicitly).
 %%
 %% With `journal => reuse` (the default) each journaled step that runs again
-%% starts with a copy of its recorded calls, sleeps and waits: a call made again
-%% with the same key and input reuses its result, while a copy whose input changed
-%% is dropped and the call runs fresh, instead of being a divergence (loom_journal).
+%% starts with a copy of its recorded calls, sleeps, waits and memory writes: a
+%% call made again with the same key and input reuses its result, while a copy
+%% whose input changed is dropped and the call runs fresh, instead of being a
+%% divergence (loom_journal). Memory reads are not copied: they read afresh.
 %% Failed calls, tokens, spawns, continuations and responses are not copied, as
 %% they must run again or belong to the original run. `fresh` copies nothing.
 %%
@@ -157,8 +158,11 @@ journal_writes(P, Store) ->
         _ -> []
     end.
 
+%% Memory writes are copied too, so one repeated unchanged is reused (reads are
+%% taken afresh, see loom_journal:memory_current/7).
 copied(#{kind := Kind, status := Status}) ->
-    lists:member(Kind, [call, sleep, wait]) andalso lists:member(Status, [completed, uncertain]);
+    lists:member(Kind, [call, sleep, wait, memory_put, memory_delete])
+        andalso lists:member(Status, [completed, uncertain]);
 copied(_) -> false.
 
 %% A fork copies what the original had recorded when the fork was made.

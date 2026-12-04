@@ -19,6 +19,38 @@ defmodule LoomInteractionMatrixTest do
     end
   end
 
+  # A journaled agent turn: asks a person, then bumps a shared memory counter.
+  defmodule Asker do
+    @behaviour Loom.Operation
+    def execute(envelope, %{owner: owner} = options) do
+      send(owner, {:asking, envelope.workflow_id})
+
+      answer =
+        case Loom.Journal.ask(options, "q", %{"refund" => 10}, timeout_ms: 600_000) do
+          {:ok, value} -> value
+          :timeout -> "timeout"
+        end
+
+      {:ok, %{"value" => count}} =
+        Loom.Journal.update_memory(options, "count", "agent", "count", &((&1 || 0) + 1))
+
+      Loom.Operation.result(envelope, :completed, %{"answer" => answer, "count" => count},
+        receipt_ref: "r"
+      )
+    end
+  end
+
+  # Claims a lock with a fixed value: a write a rewind repeats unchanged.
+  defmodule Claimer do
+    @behaviour Loom.Operation
+    def execute(envelope, options) do
+      {:ok, %{"written" => written}} =
+        Loom.Journal.put_memory(options, "claim", "agent", "lock", "held", expected_revision: 0)
+
+      Loom.Operation.result(envelope, :completed, %{"claimed" => written}, receipt_ref: "r")
+    end
+  end
+
   @context %{
     schema_version: 1,
     scope: %{application: "sdk", tenant: "t", resource: "matrix"},
@@ -39,7 +71,19 @@ defmodule LoomInteractionMatrixTest do
       storage: Loom.PostgresTestStorage.storage(),
       authorization: %{module: Policy, options: %{}},
       operations: %{
-        {"work", "1"} => %{module: Work, options: %{owner: self()}, effect: :read_only}
+        {"work", "1"} => %{module: Work, options: %{owner: self()}, effect: :read_only},
+        {"claim", "1"} => %{
+          module: Claimer,
+          options: %{},
+          effect: :idempotent_mutation,
+          journaled: true
+        },
+        {"ask", "1"} => %{
+          module: Asker,
+          options: %{owner: self()},
+          effect: :idempotent_mutation,
+          journaled: true
+        }
       }
     ]
 
@@ -217,5 +261,109 @@ defmodule LoomInteractionMatrixTest do
 
     assert_receive {:ran, ^run, "b"}, 10_000
     {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+  end
+
+  defp asker(i, name) do
+    d = new(name) |> Loom.Workflow.operation("agent", "ask", "1", input: %{})
+    run = submit(i, d, name)
+    eventually(fn -> question(i, run) end)
+    run
+  end
+
+  defp question(i, run) do
+    {:ok, s} = Loom.get(i, @context, run)
+    s.questions != [] && hd(s.questions)
+  end
+
+  defp answer(i, run, id, value),
+    do:
+      Loom.answer(i, @context, %{
+        command_id: id,
+        workflow_id: run,
+        step_id: "agent",
+        answer: value
+      })
+
+  defp output(i, run) do
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+    hd(done.steps).output
+  end
+
+  defp count(i) do
+    {:ok, %{value: value}} = Loom.get_memory(i, @context, "agent", "count")
+    if value == :null, do: nil, else: value
+  end
+
+  test "a question answered while paused resumes the step only on unpause", %{i: i} do
+    run = asker(i, "paused-ask")
+    pause(i, run)
+    assert {:ok, _} = answer(i, run, "yes", %{"ok" => true})
+    Process.sleep(300)
+    assert status(i, run) == :paused
+    assert count(i) == nil
+
+    unpause(i, run)
+    assert output(i, run) == %{"answer" => %{"ok" => true}, "count" => 1}
+  end
+
+  test "cancelling a run closes its open question", %{i: i} do
+    run = asker(i, "cancel-ask")
+    {:ok, s} = Loom.get(i, @context, run)
+    {:ok, _} = Loom.cancel(i, @context, Loom.Workflow.cancellation(s, "stop", "matrix"))
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :cancelled, timeout: 10_000)
+    assert done.questions == []
+    assert {:error, %{code: :workflow_not_active}} = answer(i, run, "late", %{"ok" => 1})
+  end
+
+  # Memory is read afresh in a rewound run (it may have changed since), so a
+  # read-modify-write counts again; the recorded answer is reused, and a fresh
+  # journal asks again.
+  test "a rewind reuses the recorded answer and reads memory afresh", %{i: i} do
+    run = asker(i, "rewind-ask")
+    {:ok, _} = answer(i, run, "yes", %{"ok" => "first"})
+    assert output(i, run) == %{"answer" => %{"ok" => "first"}, "count" => 1}
+
+    reused = rewind(i, run, "agent", "again", :reuse)
+    assert output(i, reused) == %{"answer" => %{"ok" => "first"}, "count" => 2}
+
+    fresh = rewind(i, run, "agent", "anew", :fresh)
+    eventually(fn -> question(i, fresh) end)
+    {:ok, _} = answer(i, fresh, "yes-2", %{"ok" => "second"})
+    assert output(i, fresh) == %{"answer" => %{"ok" => "second"}, "count" => 3}
+  end
+
+  # A write the rewound run repeats unchanged is reused, not applied again: the
+  # claim it made stays its own instead of colliding with itself.
+  test "a rewind reusing the journal reuses an unchanged memory write", %{i: i} do
+    d = new("claim") |> Loom.Workflow.operation("agent", "claim", "1", input: %{})
+    run = submit(i, d, "claim")
+    assert output(i, run) == %{"claimed" => true}
+
+    assert output(i, rewind(i, run, "agent", "again", :reuse)) == %{"claimed" => true}
+    assert output(i, rewind(i, run, "agent", "anew", :fresh)) == %{"claimed" => false}
+  end
+
+  defp rewind(i, run, step, id, journal) do
+    {:ok, %{workflow_id: new}} =
+      Loom.rewind(i, @context, %{
+        schema_version: 1,
+        command_id: id,
+        workflow_id: run,
+        step_id: step,
+        journal: journal
+      })
+
+    new
+  end
+
+  @tag :postgres
+  test "a question open across a restart is answered after it", c do
+    run = asker(c.i, "restart-ask")
+    :ok = stop_supervised(:loom)
+    i = start(c.spec)
+
+    eventually(fn -> question(i, run) end)
+    eventually(fn -> match?({:ok, _}, answer(i, run, "after", %{"ok" => "late"})) end)
+    assert output(i, run) == %{"answer" => %{"ok" => "late"}, "count" => 1}
   end
 end
