@@ -464,7 +464,14 @@ attach_active(S) ->
         (_,Acc)->Acc
     end,S,Es).
 
+%% A step's attempt admitted but never dispatched (kept while its run was
+%% paused, or found again after a coordinator restart) is the one it runs, in
+%% process or on a remote worker: a second one would leave it queued for good,
+%% which keeps the run from ever being cancelled.
 admission(T,S) ->
-    Existing=[E || E=#execution{status=queued,result=#{remote_worker:=#{state:=admitted}}} <-
-        loom_store:workflow_records(store(S),executions,T#task.project_id),E#execution.task_id=:=T#task.id],
-    case Existing of [E]->{ok,E#execution.id}; []->enqueue(T,S) end.
+    Existing=[E || E=#execution{status=queued,result=R} <-
+        loom_store:workflow_records(store(S),executions,T#task.project_id),E#execution.task_id=:=T#task.id,
+        admitted(R)],
+    case lists:keysort(#execution.id,Existing) of [E|_]->{ok,E#execution.id}; []->enqueue(T,S) end.
+admitted(#{remote_worker:=#{state:=State}}) -> State=:=admitted;
+admitted(_) -> true.

@@ -40,6 +40,15 @@ defmodule LoomInteractionMatrixTest do
     end
   end
 
+  # A journaled step that waits for a signal, then finishes.
+  defmodule Waiter do
+    @behaviour Loom.Operation
+    def execute(envelope, options) do
+      {:ok, _} = Loom.Journal.wait(options, "w", "go", 600_000)
+      Loom.Operation.result(envelope, :completed, %{}, receipt_ref: "r")
+    end
+  end
+
   # Claims a lock with a fixed value: a write a rewind repeats unchanged.
   defmodule Claimer do
     @behaviour Loom.Operation
@@ -72,6 +81,12 @@ defmodule LoomInteractionMatrixTest do
       authorization: %{module: Policy, options: %{}},
       operations: %{
         {"work", "1"} => %{module: Work, options: %{owner: self()}, effect: :read_only},
+        {"waiter", "1"} => %{
+          module: Waiter,
+          options: %{},
+          effect: :idempotent_mutation,
+          journaled: true
+        },
         {"claim", "1"} => %{
           module: Claimer,
           options: %{},
@@ -173,6 +188,41 @@ defmodule LoomInteractionMatrixTest do
     unpause(i, run)
     {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
     assert Enum.find(done.steps, &(&1.id == "w")).output == %{"by" => "phone"}
+
+    # The attempt admitted while paused is the one that ran on unpause: none is
+    # left queued for good.
+    assert [%{status: :completed}] = Enum.find(done.steps, &(&1.id == "b")).attempts
+  end
+
+  # A signal resumes a journaled step and a pause lands as its attempt is
+  # admitted: the attempt kept for the unpause is the one that runs, and none
+  # is left queued (it would keep the run from ever being cancelled).
+  test "a step resumed by a signal as the run pauses runs on one attempt", %{i: i} do
+    d = new("race") |> Loom.Workflow.operation("agent", "waiter", "1", input: %{})
+
+    for n <- 1..25 do
+      run = submit(i, d, "race-#{n}")
+      eventually(fn -> step(i, run, "agent").status == :waiting_signal end)
+      {:ok, s} = Loom.get(i, @context, run)
+
+      {:ok, _} =
+        Loom.signal(i, @context, %{
+          schema_version: 1,
+          command_id: "go",
+          workflow_id: run,
+          expected_revision: s.revision,
+          step_id: "agent",
+          signal_name: "go",
+          value: n
+        })
+
+      _ = Loom.pause(i, @context, command(run, "pause", %{}))
+      Process.sleep(Enum.random(0..30))
+      _ = Loom.unpause(i, @context, command(run, "unpause", %{}))
+      {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+      statuses = Enum.map(hd(done.steps).attempts, & &1.status)
+      refute :queued in statuses, "run #{n}: attempts #{inspect(statuses)}"
+    end
   end
 
   test "a fork and its original decide their gates independently", %{i: i} do
