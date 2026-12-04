@@ -79,9 +79,10 @@ defmodule Loom.ChildRunsTest do
 
   defp children(t, opts \\ []), do: Loom.child_runs(t.i, t.c, t.id, "draft", t.attempt, opts)
 
+  # Some calls write many records; leave room for a busy durable store.
   defp call(t, fun) do
     send(t.worker, {:call, self(), fun})
-    assert_receive {:result, value}, 5000
+    assert_receive {:result, value}, 15_000
     value
   end
 

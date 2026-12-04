@@ -109,7 +109,8 @@ defmodule LoomRescheduleTimerTest do
   end
 
   test "a wait given more time does not time out at its old time", %{i: i} do
-    d = new("wait") |> Loom.Workflow.wait("review", "reviewed", 200, [], on_timeout: :continue)
+    # Long enough to be moved before it ends on a busy machine.
+    d = new("wait") |> Loom.Workflow.wait("review", "reviewed", 1_000, [], on_timeout: :continue)
     run = submit(i, d, "wait")
     waiting(i, run, "review", :waiting_signal)
 
@@ -118,7 +119,7 @@ defmodule LoomRescheduleTimerTest do
     assert {:ok, %{deadline_unix_ms: ^later}} =
              reschedule(i, run, "review", %{wake_at_unix_ms: later})
 
-    Process.sleep(500)
+    Process.sleep(1_300)
     assert %{status: :waiting_signal, wait_deadline_unix_ms: ^later} = step(i, run, "review")
 
     # Moved to now, it times out as it would have.

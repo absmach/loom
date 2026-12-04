@@ -72,7 +72,8 @@ defmodule LoomInteractionMatrixTest do
   end
 
   defp command(run, id, fields),
-    do: Map.merge(%{schema_version: 1, command_id: id, workflow_id: run, reason: "matrix"}, fields)
+    do:
+      Map.merge(%{schema_version: 1, command_id: id, workflow_id: run, reason: "matrix"}, fields)
 
   defp pause(i, run), do: {:ok, _} = Loom.pause(i, @context, command(run, "pause", %{}))
   defp unpause(i, run), do: {:ok, _} = Loom.unpause(i, @context, command(run, "unpause", %{}))

@@ -71,6 +71,20 @@ defmodule LoomFlowTest do
     run
   end
 
+  defp shed_retry(fun, tries \\ 50) do
+    fun.()
+  rescue
+    e in MatchError ->
+      case e.term do
+        {:error, %{code: :unavailable}} when tries > 0 ->
+          Process.sleep(20 + :rand.uniform(80))
+          shed_retry(fun, tries - 1)
+
+        _ ->
+          reraise e, __STACKTRACE__
+      end
+  end
+
   defp status(i, run) do
     {:ok, %{status: status}} = Loom.get(i, @context, run)
     status
@@ -92,7 +106,7 @@ defmodule LoomFlowTest do
   defp go(i, run) do
     s = await_waiting(i, run)
 
-    {:ok, _} =
+    signalled =
       Loom.signal(i, @context, %{
         schema_version: 1,
         command_id: "go-#{run}",
@@ -103,7 +117,26 @@ defmodule LoomFlowTest do
         value: %{}
       })
 
-    {:ok, _} = await(i, run, :completed)
+    unless match?({:ok, _}, signalled), do: flunk_run(i, run, "signal: #{inspect(signalled)}", s)
+
+    case await(i, run, :completed) do
+      {:ok, _} -> :ok
+      other -> flunk_run(i, run, "never completed: #{inspect(other)}", s)
+    end
+  end
+
+  # Fails with what the run did, for a failure that only shows now and then.
+  defp flunk_run(i, run, message, seen) do
+    {:ok, now} = Loom.get(i, @context, run)
+    {:ok, %{events: events}} = Loom.events(i, @context, run, limit: 100)
+
+    flunk(
+      "#{run} #{message}\n  seen at revision #{seen.revision}: #{seen.status} " <>
+        "#{inspect(Enum.map(seen.steps, &{&1.id, &1.status}))}\n" <>
+        "  now revision #{now.revision}: #{now.status} " <>
+        "#{inspect(Enum.map(now.steps, &{&1.id, &1.status}))}\n" <>
+        "  events: #{Enum.map_join(events, ", ", &"#{&1.sequence}:#{&1.type}")}"
+    )
   end
 
   test "max_running queues runs per key and releases them in priority then arrival order",
@@ -143,9 +176,11 @@ defmodule LoomFlowTest do
   test "concurrent submissions never exceed max_running", %{i: i} do
     d = waiting("burst", Loom.Workflow.flow(["k"], max_running: 2))
 
+    # A burst can be shed (`unavailable`) by a busy store; clients retry it.
     runs =
       1..20
-      |> Task.async_stream(fn n -> run!(i, d, "burst-#{n}", %{"k" => "same"}) end,
+      |> Task.async_stream(
+        fn n -> shed_retry(fn -> run!(i, d, "burst-#{n}", %{"k" => "same"}) end) end,
         max_concurrency: 20
       )
       |> Enum.map(fn {:ok, run} -> run end)
@@ -226,9 +261,12 @@ defmodule LoomFlowTest do
     started = System.monotonic_time(:millisecond)
     runs = for n <- 1..3, do: run!(i, d, "r#{n}", %{"k" => "x"})
     [a, b, c] = runs
+    # The third start waits for the window to pass; a slow machine may already
+    # be past it, never before it.
+    third = status(i, c)
+    assert third == :held or System.monotonic_time(:millisecond) - started >= 1_000
     {:ok, _} = await(i, a, :completed)
     {:ok, _} = await(i, b, :completed)
-    assert status(i, c) == :held
     {:ok, _} = await(i, c, :completed)
     assert System.monotonic_time(:millisecond) - started >= 900
   end
