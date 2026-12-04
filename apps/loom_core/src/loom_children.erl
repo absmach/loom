@@ -317,7 +317,13 @@ cancel_runtime(P, O) ->
         #journal_entry{data = D = #{kind := spawn, child_workflow_id := Id}} <-
             loom_store:journal_entries(Store, P#project.id, TaskId),
         %% A detached run outlives this one.
-        maps:get(detached, D, false) =:= false],
+        maps:get(detached, D, false) =:= false]
+        %% So does a successor once its step finished continuing; one started
+        %% by a step that had not is part of the run being cancelled.
+        ++ [Id || TaskId <- maps:values(maps:get(task_ids, W)),
+            maps:get(TaskId, maps:get(statuses, W), undefined) =/= completed,
+            #journal_entry{data = #{kind := continue, child_workflow_id := Id}} <-
+                loom_store:journal_entries(Store, P#project.id, TaskId)],
     lists:foreach(fun(Id) ->
         case loom_store:get(Store, projects, Id) of
             {ok, Child = #project{status = active}} ->

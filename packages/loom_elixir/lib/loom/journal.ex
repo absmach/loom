@@ -153,6 +153,8 @@ defmodule Loom.Journal do
   that would otherwise reach the journal's limits. The successor's identity derives
   from this run and step, so a lost reply or repeated attempt never starts two. It
   does not return on success; a refused submission returns `{:error, result}`.
+  Cancelling this run before the step has completed also cancels the successor it
+  started; once the step completed, the successor carries on by itself.
   """
   def continue_as_new(options, input, key \\ "loom:continue") do
     case Map.get(options, :loom_journal) do

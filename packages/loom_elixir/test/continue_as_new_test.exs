@@ -28,6 +28,27 @@ defmodule LoomContinueAsNewTest do
     end
   end
 
+  # Starts its successor, then waits for the test before finishing the step.
+  defmodule HeldSession do
+    @behaviour Loom.Operation
+    def execute(envelope, %{owner: owner} = options) do
+      if envelope.input["workflow"]["turn"] == 1 do
+        {:ok, %{state: :completed, result: %{workflow_id: next}}} =
+          options.loom_journal.(%{
+            action: :begin_entry,
+            key: "loom:continue",
+            kind: :continue,
+            input: %{"turn" => 2}
+          })
+
+        send(owner, {:continued, next, self()})
+        receive do: (:go -> throw({:loom_journal_continue, next}))
+      else
+        Loom.Operation.result(envelope, :completed, %{"final" => 2})
+      end
+    end
+  end
+
   defmodule Echo do
     @behaviour Loom.Operation
     def execute(envelope, _), do: Loom.Operation.result(envelope, :completed, %{"ok" => true})
@@ -46,6 +67,7 @@ defmodule LoomContinueAsNewTest do
          id: Loom.PostgresTestStorage.id(),
          storage: Loom.PostgresTestStorage.storage(),
          authorization: %{module: Policy, options: %{}},
+         fault_injection: true,
          operations: %{
            {"chat.session", "1"} => %{
              module: Session,
@@ -53,7 +75,13 @@ defmodule LoomContinueAsNewTest do
              effect: :read_only,
              journaled: true
            },
-           {"echo", "1"} => %{module: Echo, options: %{}, effect: :read_only}
+           {"echo", "1"} => %{module: Echo, options: %{}, effect: :read_only},
+           {"held.session", "1"} => %{
+             module: HeldSession,
+             options: %{owner: self()},
+             effect: :read_only,
+             journaled: true
+           }
          }}
       )
 
@@ -168,5 +196,54 @@ defmodule LoomContinueAsNewTest do
     {:ok, n} = Loom.Testing.await_status(i, @context, next, :completed, timeout: 10_000)
     assert n.continued_from == kid
     assert hd(n.steps).output == %{"final" => 3}
+  end
+
+  # Cancelling a run whose step started its successor but did not finish
+  # continuing stops the successor too: the session was cancelled.
+  test "cancelling a run mid-continuation cancels the successor it started", %{i: i} do
+    d =
+      new("cut")
+      |> Loom.Workflow.operation("turn", "held.session", "1")
+      |> Loom.Workflow.wait("hold", "go", 60_000, ["turn"])
+
+    {:ok, %{workflow_id: first}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "c1", "c1", %{"turn" => 1}))
+
+    assert_receive {:continued, next, worker}, 5_000
+    {:ok, s} = Loom.get(i, @context, first)
+    assert hd(s.steps).status != :completed
+
+    {:ok, _} = Loom.cancel(i, @context, Loom.Workflow.cancellation(s, "stop", "user"))
+    {:ok, _} = Loom.Testing.await_status(i, @context, first, :cancelled, timeout: 10_000)
+    {:ok, n} = Loom.Testing.await_status(i, @context, next, :cancelled, timeout: 10_000)
+    assert n.continued_from == first
+    send(worker, :go)
+  end
+
+  test "a successor whose predecessor finished continuing outlives its cancel", %{i: i} do
+    d =
+      new("handover")
+      |> Loom.Workflow.operation("turn", "chat.session", "1")
+      |> Loom.Workflow.wait("hold", "go", 60_000)
+
+    {:ok, %{workflow_id: first}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "h1", "h1", %{"turn" => 2}))
+
+    next =
+      Enum.find_value(1..400, fn _ ->
+        {:ok, s} = Loom.get(i, @context, first)
+
+        case hd(s.steps) do
+          %{status: :completed, output: %{"continued_as" => next}} -> next
+          _ -> Process.sleep(25) && nil
+        end
+      end)
+
+    {:ok, s} = Loom.get(i, @context, first)
+    {:ok, _} = Loom.cancel(i, @context, Loom.Workflow.cancellation(s, "stop", "user"))
+    {:ok, _} = Loom.Testing.await_status(i, @context, first, :cancelled, timeout: 10_000)
+    Process.sleep(300)
+    {:ok, n} = Loom.get(i, @context, next)
+    refute n.status == :cancelled
   end
 end
