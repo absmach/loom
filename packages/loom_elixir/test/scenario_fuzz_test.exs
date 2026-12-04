@@ -60,13 +60,22 @@ defmodule LoomScenarioFuzzTest do
       charges =
         for n <- 1..calls do
           {:ok, charge} =
-            Loom.Journal.step(options, "charge-#{n}", :idempotent_mutation, %{"n" => n}, fn
-              %{idempotency_key: key} ->
+            Loom.Journal.step(
+              options,
+              "charge-#{n}",
+              :idempotent_mutation,
+              %{"n" => n},
+              fn %{idempotency_key: key} ->
                 id = "ch-#{System.unique_integer([:positive])}"
                 :ets.insert_new(ledger, {{:provider, key}, id})
                 [{_, held}] = :ets.lookup(ledger, {:provider, key})
                 {:ok, %{"key" => key, "id" => held}}
-            end)
+              end,
+              if(envelope.input["step"]["undo"],
+                do: [compensate: %{operation: "undo", operation_version: "1"}],
+                else: []
+              )
+            )
 
           charge
         end
@@ -83,6 +92,48 @@ defmodule LoomScenarioFuzzTest do
 
         [] ->
           Loom.Operation.result(envelope, :safely_retryable, %{}, receipt_ref: "r")
+      end
+    end
+  end
+
+  # A read-only lookup, cacheable across runs: its output is a function of its
+  # input alone, so a cached result for another input is visible as a wrong key.
+  defmodule Lookup do
+    @behaviour Loom.Operation
+    def execute(envelope, %{ledger: ledger}) do
+      :ets.update_counter(ledger, {:attempt, envelope.attempt_id}, 1, {nil, 0})
+      key = envelope.input["step"]["key"]
+      output = %{"key" => key, "items" => Enum.map(1..key, &"item-#{&1}")}
+      :ets.insert(ledger, {{:result, envelope.attempt_id}, output})
+      Loom.Operation.result(envelope, :completed, output, receipt_ref: "r")
+    end
+
+    def inspect(envelope, %{ledger: ledger}) do
+      case :ets.lookup(ledger, {:result, envelope.attempt_id}) do
+        [{_, output}] -> Loom.Operation.result(envelope, :completed, output, receipt_ref: "r")
+        [] -> Loom.Operation.result(envelope, :safely_retryable, %{}, receipt_ref: "r")
+      end
+    end
+  end
+
+  # A saga undo. Records each undo it performs, to check what was undone.
+  defmodule Undo do
+    @behaviour Loom.Operation
+    def execute(envelope, %{ledger: ledger}) do
+      :ets.update_counter(ledger, {:attempt, envelope.attempt_id}, 1, {nil, 0})
+      undo = envelope.input["step"]
+      :ets.insert(ledger, {{:undo, envelope.attempt_id}, undo})
+      :ets.insert(ledger, {{:result, envelope.attempt_id}, :completed, "undo"})
+
+      Loom.Operation.result(envelope, :completed, %{"undone" => undo["step_id"]},
+        receipt_ref: "r"
+      )
+    end
+
+    def inspect(envelope, %{ledger: ledger}) do
+      case :ets.lookup(ledger, {:result, envelope.attempt_id}) do
+        [_] -> Loom.Operation.result(envelope, :completed, %{}, receipt_ref: "r")
+        [] -> Loom.Operation.result(envelope, :safely_retryable, %{}, receipt_ref: "r")
       end
     end
   end
@@ -155,6 +206,8 @@ defmodule LoomScenarioFuzzTest do
       fault_injection: true,
       operations: %{
         {"work", "1"} => %{module: Work, options: options, effect: :idempotent_mutation},
+        {"lookup", "1"} => %{module: Lookup, options: options, effect: :read_only},
+        {"undo", "1"} => %{module: Undo, options: options, effect: :idempotent_mutation},
         {"charge", "1"} => %{
           module: Charge,
           options: options,
@@ -171,6 +224,8 @@ defmodule LoomScenarioFuzzTest do
       ledger: ledger,
       crashes: crashes,
       runs: %{},
+      defs: %{},
+      cancelled: MapSet.new(),
       submissions: [],
       decisions: [],
       seen: %{},
@@ -202,6 +257,8 @@ defmodule LoomScenarioFuzzTest do
 
   ## Random workflows
 
+  @undo %{operation: "undo", operation_version: "1"}
+
   defp definition(n) do
     count = Enum.random(1..5)
 
@@ -211,24 +268,60 @@ defmodule LoomScenarioFuzzTest do
       deps =
         if ids == [], do: [], else: Enum.take_random(ids, Enum.random(0..min(2, length(ids))))
 
+      lookups = for s <- d.steps, s[:operation] == "lookup", do: s.id
+
+      kinds =
+        [:work, :work, :charge, :charge, :sleep, :gate, :wait, :lookup, :child] ++
+          if(lookups == [], do: [], else: [:map, :map])
+
       d =
-        case Enum.random([:work, :work, :charge, :charge, :sleep, :gate, :wait]) do
+        case Enum.random(kinds) do
           :work ->
             fail = Enum.random([0, 0, 0, 1, 2])
             retry = if fail > 0, do: [retry: %{max_attempts: 3, initial_delay_ms: 50}], else: []
+            undo = if Enum.random(1..3) == 1, do: [compensate: @undo], else: []
 
             Loom.Workflow.operation(
               d,
               id,
               "work",
               "1",
-              [input: %{"name" => id, "fail" => fail}, dependencies: deps] ++ retry
+              [input: %{"name" => id, "fail" => fail}, dependencies: deps] ++ retry ++ undo
             )
 
           :charge ->
             Loom.Workflow.operation(d, id, "charge", "1",
-              input: %{"calls" => Enum.random(1..3)},
+              input: %{"calls" => Enum.random(1..3), "undo" => Enum.random([true, false])},
               dependencies: deps
+            )
+
+          :lookup ->
+            cache =
+              Enum.random([
+                [],
+                [cache: %{ttl_ms: 60_000}],
+                [cache: %{ttl_ms: 60_000, key: [["step", "key"]]}],
+                [cache: %{ttl_ms: 60_000, key: [["step", "key"]]}]
+              ])
+
+            Loom.Workflow.operation(
+              d,
+              id,
+              "lookup",
+              "1",
+              [input: %{"key" => Enum.random(1..3)}, dependencies: deps] ++ cache
+            )
+
+          :child ->
+            Loom.Workflow.child(d, id, child_definition(), %{}, deps)
+
+          :map ->
+            from = Enum.random(lookups)
+
+            Loom.Workflow.map(d, id, child_definition(), {from, ["items"]},
+              max_items: 4,
+              dependencies: Enum.uniq([from | deps]),
+              on_item_failure: Enum.random([:fail, :continue])
             )
 
           :sleep ->
@@ -244,6 +337,18 @@ defmodule LoomScenarioFuzzTest do
       {d, ids ++ [id]}
     end)
     |> elem(0)
+  end
+
+  # A small child run: some work, sometimes waiting for a signal first.
+  defp child_definition do
+    c =
+      new("fuzz-child")
+      |> Loom.Workflow.operation("c1", "work", "1",
+        input: %{"name" => "c1", "fail" => Enum.random([0, 0, 1])},
+        retry: %{max_attempts: 3, initial_delay_ms: 50}
+      )
+
+    if Enum.random([true, false]), do: Loom.Workflow.wait(c, "c2", "go", 600_000, ["c1"]), else: c
   end
 
   defp new(name),
@@ -264,7 +369,8 @@ defmodule LoomScenarioFuzzTest do
       {:rewind, 2},
       {:resume, 3},
       {:fault, 3},
-      {:tick, 4}
+      {:tick, 4},
+      {:clear_cache, 1}
     ]
 
     weighted = if durable?(state.spec), do: [{:restart, 1} | weighted], else: weighted
@@ -284,7 +390,8 @@ defmodule LoomScenarioFuzzTest do
   end
 
   defp run_action(:submit, state, n) do
-    command = Loom.Workflow.submission(definition(n), "sub-#{n}", "run-#{n}", %{})
+    d = definition(n)
+    command = Loom.Workflow.submission(d, "sub-#{n}", "run-#{n}", %{})
     result = Loom.submit(state.i, @context, command)
 
     case result do
@@ -293,6 +400,7 @@ defmodule LoomScenarioFuzzTest do
          %{
            state
            | runs: Map.put(state.runs, run, true),
+             defs: Map.put(state.defs, run, d),
              submissions: [{command, receipt} | state.submissions]
          }}
 
@@ -382,8 +490,10 @@ defmodule LoomScenarioFuzzTest do
   defp run_action(:cancel, state, n) do
     case live(state) do
       {:ok, snap} ->
-        {Loom.cancel(state.i, @context, Loom.Workflow.cancellation(snap, "cancel-#{n}", "fuzz")),
-         state}
+        result =
+          Loom.cancel(state.i, @context, Loom.Workflow.cancellation(snap, "cancel-#{n}", "fuzz"))
+
+        {result, cancelled(state, snap.workflow_id, result)}
 
       _ ->
         {:skip, state}
@@ -445,6 +555,7 @@ defmodule LoomScenarioFuzzTest do
              %{
                state
                | runs: Map.put(state.runs, again, true),
+                 defs: copy_definition(state.defs, snap.workflow_id, again),
                  rewound: MapSet.put(state.rewound, snap.workflow_id)
              }}
 
@@ -504,6 +615,10 @@ defmodule LoomScenarioFuzzTest do
     end
   end
 
+  defp run_action(:clear_cache, state, _) do
+    {Loom.clear_step_cache(state.i, @context, "step:lookup@1"), state}
+  end
+
   defp run_action(:tick, state, _) do
     Process.sleep(Enum.random([20, 80, 250]))
     {:skip, state}
@@ -514,7 +629,33 @@ defmodule LoomScenarioFuzzTest do
     {:skip, %{state | i: start(state.spec)}}
   end
 
+  defp cancelled(state, run, {:ok, _}), do: %{state | cancelled: MapSet.put(state.cancelled, run)}
+  defp cancelled(state, _, _), do: state
+
+  defp copy_definition(defs, from, to) do
+    case defs do
+      %{^from => d} -> Map.put(defs, to, d)
+      _ -> defs
+    end
+  end
+
   ## Observation
+
+  # Child, map item and compensation runs are runs too: find every run so the
+  # actions and invariants cover them.
+  defp discover(state), do: discover(state, "")
+
+  defp discover(state, after_id) do
+    case Loom.list(state.i, @context, after_id: after_id, limit: 100) do
+      {:ok, %{workflows: page, has_more: more}} ->
+        runs = Enum.reduce(page, state.runs, &Map.put_new(&2, &1.workflow_id, true))
+        state = %{state | runs: runs}
+        if more, do: discover(state, List.last(page).workflow_id), else: state
+
+      other ->
+        fail!(state, "list returned #{inspect(other)}")
+    end
+  end
 
   defp snapshots(state) do
     for run <- Map.keys(state.runs) do
@@ -558,6 +699,8 @@ defmodule LoomScenarioFuzzTest do
     do: fail!(state, "#{action} returned an unexpected shape: #{inspect(result)}")
 
   defp check(state) do
+    state = discover(state)
+
     seen =
       Enum.reduce(snapshots(state), state.seen, fn snap, seen ->
         run = snap.workflow_id
@@ -721,7 +864,13 @@ defmodule LoomScenarioFuzzTest do
       # Nothing unknown is left: continue the run, or end it when it cannot go on.
       [] ->
         with {:error, _} <- Loom.resume(state.i, @context, Loom.Workflow.resumption(snap, id)) do
-          Loom.cancel(state.i, @context, Loom.Workflow.cancellation(snap, id <> "-c", "settle"))
+          result =
+            Loom.cancel(state.i, @context, Loom.Workflow.cancellation(snap, id <> "-c", "settle"))
+
+          if match?({:ok, _}, result),
+            do: :ets.insert(state.ledger, {{:settle_cancel, snap.workflow_id}})
+
+          result
         end
 
       _ ->
@@ -750,7 +899,12 @@ defmodule LoomScenarioFuzzTest do
   ## Final checks on finished runs
 
   defp final(state) do
-    for snap <- snapshots(state),
+    snaps = Map.new(snapshots(state), &{&1.workflow_id, &1})
+    check_lookups(state, snaps)
+    check_undos(state, snaps)
+    check_compensations(state, snaps)
+
+    for snap <- Map.values(snaps),
         snap.status == :completed,
         step <- snap.steps,
         output <- [Map.get(step, :output)],
@@ -771,6 +925,81 @@ defmodule LoomScenarioFuzzTest do
     :ok
   end
 
+  # A completed lookup, computed or reused from the cache, matches its own input.
+  defp check_lookups(state, snaps) do
+    for {run, d} <- state.defs,
+        def_step <- d.steps,
+        def_step[:operation] == "lookup",
+        step <- snaps[run].steps,
+        step.id == def_step.id,
+        step.status == :completed do
+      key = def_step.input["key"]
+
+      unless match?(%{"key" => ^key}, step.output),
+        do: fail!(state, "#{run}/#{step.id} with key #{key} has output #{inspect(step.output)}")
+    end
+  end
+
+  # Every undo targets a run that ended without completing, and a step or
+  # journaled call that declared an undo.
+  defp check_undos(state, snaps) do
+    for {{:undo, _}, undo} <- :ets.match_object(state.ledger, {{:undo, :_}, :_}) do
+      target = snaps[undo["workflow_id"]]
+
+      unless target && target.status in [:failed, :cancelled, :rejected],
+        do: fail!(state, "undo of a run that did not fail: #{inspect(undo)}")
+
+      declared =
+        case state.defs[undo["workflow_id"]] do
+          nil ->
+            true
+
+          d ->
+            step = Enum.find(d.steps, &(&1.id == undo["step_id"]))
+
+            step != nil and
+              if undo["call"] == :null,
+                do: Map.has_key?(step, :compensate),
+                else: step[:operation] == "charge" and step.input["undo"] == true
+        end
+
+      unless declared, do: fail!(state, "undo of a step without one: #{inspect(undo)}")
+    end
+  end
+
+  # A run that ended without completing after an undoable step completed is
+  # compensated, and its compensation finishes unless an operator cancelled it.
+  defp check_compensations(state, snaps) do
+    for {run, d} <- state.defs,
+        snap = snaps[run],
+        snap.status in [:failed, :cancelled, :rejected],
+        Enum.any?(d.steps, fn s ->
+          Map.has_key?(s, :compensate) and
+            Enum.any?(snap.steps, &(&1.id == s.id and &1.status == :completed))
+        end) do
+      case snap.compensation do
+        %{workflow_id: undo} ->
+          compensation_finished(state, snaps, run, undo)
+
+        undo when is_binary(undo) ->
+          compensation_finished(state, snaps, run, undo)
+
+        other ->
+          fail!(state, "#{run} ended #{snap.status} with no compensation: #{inspect(other)}")
+      end
+    end
+  end
+
+  defp compensation_finished(state, snaps, run, undo) do
+    status = snaps[undo] && snaps[undo].status
+
+    unless status == :completed or
+             (status == :cancelled and
+                (MapSet.member?(state.cancelled, undo) or
+                   :ets.member(state.ledger, {:settle_cancel, undo}))),
+           do: fail!(state, "compensation #{undo} of #{run} ended #{inspect(status)}")
+  end
+
   ## Reporting
 
   # One line per seed, to see that a scenario really exercised the engine.
@@ -782,13 +1011,33 @@ defmodule LoomScenarioFuzzTest do
       |> Enum.sort()
       |> Enum.map_join(" ", fn {{action, result}, n} -> "#{action}:#{result}=#{n}" end)
 
-    finals =
-      snapshots(state) |> Enum.frequencies_by(& &1.status) |> Enum.sort() |> inspect()
+    snaps = snapshots(state)
+    finals = snaps |> Enum.frequencies_by(& &1.status) |> Enum.sort() |> inspect()
+
+    kinds =
+      snaps
+      |> Enum.frequencies_by(fn s ->
+        name = Map.get(s, :name, "?")
+
+        cond do
+          name =~ "compensation" -> :saga
+          name == "fuzz-child" -> :child
+          true -> :top
+        end
+      end)
+      |> Enum.sort()
+      |> Enum.map_join(",", fn {k, n} -> "#{k}=#{n}" end)
+
+    cached =
+      Enum.count(snaps, fn s ->
+        Enum.any?(s.steps, &(Map.get(&1, :cached_from, :null) != :null))
+      end)
 
     ignored = :ets.info(state.crashes, :size)
 
     IO.puts(
-      "seed #{state.seed}: #{map_size(state.runs)} runs #{finals} reports=#{ignored} | #{actions}"
+      "seed #{state.seed}: #{map_size(state.runs)} runs (#{kinds}) cached=#{cached} #{finals} " <>
+        "reports=#{ignored} | #{actions}"
     )
   end
 
