@@ -9,6 +9,37 @@ defmodule LoomScenarioFuzzTest do
 
   @moduletag timeout: :infinity
 
+  # A well-behaved client: a read refused with `unavailable` (a saturated pool
+  # sheds public calls; see docs/configuration.md) is retried with backoff. A
+  # read still refused after 30 s fails the scenario: the engine starved it.
+  defmodule Reads do
+    def get(i, c, id), do: retry(fn -> Loom.get(i, c, id) end)
+    def events(i, c, id, options), do: retry(fn -> Loom.events(i, c, id, options) end)
+    def list(i, c, options), do: retry(fn -> Loom.list(i, c, options) end)
+    def schedule(i, c, id), do: retry(fn -> Loom.schedule(i, c, id) end)
+    def schedule_history(i, c, id), do: retry(fn -> Loom.schedule_history(i, c, id) end)
+    def definition_pause(i, c, name), do: retry(fn -> Loom.definition_pause(i, c, name) end)
+    def pending(i, c, query), do: retry(fn -> Loom.Workers.pending(i, c, query) end)
+    def discover(i, c, query), do: retry(fn -> Loom.Workers.discover(i, c, query) end)
+
+    defp retry(read, deadline \\ nil, backoff \\ 20) do
+      deadline = deadline || System.monotonic_time(:millisecond) + 30_000
+
+      case read.() do
+        {:error, %{code: :unavailable}} = shed ->
+          if System.monotonic_time(:millisecond) > deadline do
+            shed
+          else
+            Process.sleep(backoff + :rand.uniform(backoff))
+            retry(read, deadline, min(backoff * 2, 500))
+          end
+
+        other ->
+          other
+      end
+    end
+  end
+
   defmodule Policy do
     @behaviour Loom.Authorization
     def authorize(_, _, _, _), do: :allow
@@ -635,7 +666,7 @@ defmodule LoomScenarioFuzzTest do
   defp run_action(:submit, state, n) do
     d = definition(n)
     command = Loom.Workflow.submission(d, "sub-#{n}", "run-#{n}", %{}, submit_options(n))
-    {:ok, gate} = Loom.definition_pause(state.i, state.ctx, d.name)
+    {:ok, gate} = Reads.definition_pause(state.i, state.ctx, d.name)
     result = Loom.submit(state.i, state.ctx, command)
     held(state, gate, result)
 
@@ -663,7 +694,7 @@ defmodule LoomScenarioFuzzTest do
 
     if live != [] and :rand.uniform(2) == 1 do
       id = Enum.random(live)
-      {:ok, snap} = Loom.schedule(state.i, state.ctx, id)
+      {:ok, snap} = Reads.schedule(state.i, state.ctx, id)
       change = Loom.Schedule.change(snap, "schedule-off-#{n}", false, "fuzz")
       result = Loom.set_schedule(state.i, state.ctx, change)
       {result, put_in(state.schedules[id].enabled, false)}
@@ -723,7 +754,7 @@ defmodule LoomScenarioFuzzTest do
   # hold new runs (sometimes releasing at a rate or expiring them), or refuse them.
   defp run_action(:hold_definition, state, n) do
     name = Enum.random(["fuzz-child", "fuzz-shared"])
-    {:ok, current} = Loom.definition_pause(state.i, state.ctx, name)
+    {:ok, current} = Reads.definition_pause(state.i, state.ctx, name)
 
     command =
       if current.paused do
@@ -762,7 +793,7 @@ defmodule LoomScenarioFuzzTest do
   end
 
   defp held(state, %{paused: true, mode: :hold}, {:ok, %{workflow_id: run}}) do
-    {:ok, snap} = Loom.get(state.i, state.ctx, run)
+    {:ok, snap} = Reads.get(state.i, state.ctx, run)
 
     # A hold with max_hold_ms may already have expired (cancelled, unstarted).
     unless snap.status in [:held, :cancelled] and Enum.all?(snap.steps, &(&1.attempt_count == 0)),
@@ -1204,7 +1235,7 @@ defmodule LoomScenarioFuzzTest do
   defp discover(state), do: discover(state, "")
 
   defp discover(state, after_id) do
-    case Loom.list(state.i, state.ctx, after_id: after_id, limit: 100) do
+    case Reads.list(state.i, state.ctx, after_id: after_id, limit: 100) do
       {:ok, %{workflows: page, has_more: more}} ->
         runs = Enum.reduce(page, state.runs, &Map.put_new(&2, &1.workflow_id, true))
         state = %{state | runs: runs}
@@ -1217,7 +1248,7 @@ defmodule LoomScenarioFuzzTest do
 
   defp snapshots(state) do
     for run <- Map.keys(state.runs) do
-      case Loom.get(state.i, state.ctx, run) do
+      case Reads.get(state.i, state.ctx, run) do
         {:ok, snap} -> snap
         other -> fail!(state, "get #{run} returned #{inspect(other)}")
       end
@@ -1253,7 +1284,7 @@ defmodule LoomScenarioFuzzTest do
         snap.status not in @terminal,
         Enum.any?(snap.steps, &(&1.status == :running)),
         {:ok, %{attempts: attempts}} <-
-          [Loom.Workers.pending(state.i, state.ctx, %{workflow_id: snap.workflow_id})],
+          [Reads.pending(state.i, state.ctx, %{workflow_id: snap.workflow_id})],
         a <- attempts,
         do: {snap.workflow_id, a.attempt_id}
   end
@@ -1265,7 +1296,7 @@ defmodule LoomScenarioFuzzTest do
     paused = for snap <- snapshots(state), snap.status == :paused, into: MapSet.new(), do: snap.workflow_id
 
     {:ok, %{attempts: found}} =
-      Loom.Workers.discover(state.i, state.ctx, %{
+      Reads.discover(state.i, state.ctx, %{
         operations: [%{operation: "remote", version: "1"}],
         limit: 64
       })
@@ -1362,7 +1393,7 @@ defmodule LoomScenarioFuzzTest do
 
   # Settling: a worker serves every attempt waiting for one.
   defp serve(state, run) do
-    case Loom.Workers.pending(state.i, state.ctx, %{workflow_id: run}) do
+    case Reads.pending(state.i, state.ctx, %{workflow_id: run}) do
       {:ok, %{attempts: attempts}} ->
         for a <- attempts do
           command = %{
@@ -1422,7 +1453,7 @@ defmodule LoomScenarioFuzzTest do
 
   # Event sequences are run revisions: strictly increasing, never past the run.
   defp check_events(state, run, revision) do
-    case Loom.events(state.i, state.ctx, run, limit: 100) do
+    case Reads.events(state.i, state.ctx, run, limit: 100) do
       {:ok, %{events: events}} ->
         sequences = Enum.map(events, & &1.sequence)
 
@@ -1430,7 +1461,7 @@ defmodule LoomScenarioFuzzTest do
           do: fail!(state, "#{run} event sequences are not increasing: #{inspect(sequences)}")
 
         # Read the run after its events: the run may move on in between.
-        {:ok, %{revision: now}} = Loom.get(state.i, state.ctx, run)
+        {:ok, %{revision: now}} = Reads.get(state.i, state.ctx, run)
 
         if sequences != [] and List.last(sequences) > max(now, revision),
           do: fail!(state, "#{run} has event #{List.last(sequences)} past revision #{now}")
@@ -1505,7 +1536,7 @@ defmodule LoomScenarioFuzzTest do
   # Workers come back first and report on every claim they still hold.
   defp settle(state) do
     for {id, %{enabled: true}} <- state.schedules do
-      {:ok, snap} = Loom.schedule(state.i, state.ctx, id)
+      {:ok, snap} = Reads.schedule(state.i, state.ctx, id)
 
       if snap.enabled,
         do: Loom.set_schedule(state.i, state.ctx, Loom.Schedule.change(snap, "settle-#{id}", false, "settle"))
@@ -1513,7 +1544,7 @@ defmodule LoomScenarioFuzzTest do
 
     # Every definition resumes, so held runs are released.
     for name <- ["fuzz-child", "fuzz-shared"] do
-      {:ok, current} = Loom.definition_pause(state.i, state.ctx, name)
+      {:ok, current} = Reads.definition_pause(state.i, state.ctx, name)
 
       if current.paused do
         {:ok, _} =
@@ -1539,8 +1570,8 @@ defmodule LoomScenarioFuzzTest do
 
     details =
       for {run, _, _} <- stuck do
-        {:ok, snap} = Loom.get(state.i, state.ctx, run)
-        {:ok, %{events: events}} = Loom.events(state.i, state.ctx, run, limit: 100)
+        {:ok, snap} = Reads.get(state.i, state.ctx, run)
+        {:ok, %{events: events}} = Reads.events(state.i, state.ctx, run, limit: 100)
 
         cancel =
           Loom.cancel(
@@ -1859,7 +1890,7 @@ defmodule LoomScenarioFuzzTest do
         Map.has_key?(declared, :compensate) or
           (declared[:operation] == "charge" and declared.input["undo"] == true),
         Enum.any?(original.steps, &(&1.id == step.id and &1.status == :completed)) do
-      {:ok, %{events: events}} = Loom.events(state.i, state.ctx, from, limit: 100)
+      {:ok, %{events: events}} = Reads.events(state.i, state.ctx, from, limit: 100)
 
       fail!(
         state,
@@ -1893,7 +1924,7 @@ defmodule LoomScenarioFuzzTest do
   defp check_schedules(state) do
     for {id, %{kind: kind}} <- state.schedules do
       {:ok, %{occurrences: occurrences}} =
-        Loom.schedule_history(state.i, state.ctx, id)
+        Reads.schedule_history(state.i, state.ctx, id)
 
       runs = for %{workflow_id: run} <- occurrences, is_binary(run), do: run
 
@@ -1905,7 +1936,7 @@ defmodule LoomScenarioFuzzTest do
           runs
           |> Enum.reverse()
           |> Enum.filter(fn run ->
-            {:ok, snap} = Loom.get(state.i, state.ctx, run)
+            {:ok, snap} = Reads.get(state.i, state.ctx, run)
             snap.status not in @terminal
           end)
 
@@ -1946,11 +1977,11 @@ defmodule LoomScenarioFuzzTest do
       # counts when it exists and continues this run.
       missing =
         Enum.reject(named -- runs, fn m ->
-          match?({:ok, %{continued_from: ^from}}, Loom.get(state.i, state.ctx, m))
+          match?({:ok, %{continued_from: ^from}}, Reads.get(state.i, state.ctx, m))
         end)
 
       if missing != [] or unnamed != [] or length(Enum.uniq(named)) != length(named) do
-        {:ok, %{events: events}} = Loom.events(state.i, state.ctx, from, limit: 100)
+        {:ok, %{events: events}} = Reads.events(state.i, state.ctx, from, limit: 100)
 
         fail!(
           state,
@@ -1963,7 +1994,7 @@ defmodule LoomScenarioFuzzTest do
             "\n  events: #{Enum.map_join(events, ", ", &"#{&1.sequence}:#{&1.type}")}" <>
             "\n  rewound_from: #{inspect(Map.get(snaps[from], :rewound_from))}" <>
             "\n  reused: #{inspect(for s <- steps, Map.get(s, :reused) == true, do: s.id)}" <>
-            "\n  missing: #{inspect(for m <- missing, do: {m, Loom.get(state.i, state.ctx, m) |> elem(0), snaps[m] && snaps[m].continued_from})}" <>
+            "\n  missing: #{inspect(for m <- missing, do: {m, Reads.get(state.i, state.ctx, m) |> elem(0), snaps[m] && snaps[m].continued_from})}" <>
             "\n  successors: #{inspect(for r <- runs, do: {r, snaps[r].status})}"
         )
       end
@@ -2093,7 +2124,7 @@ defmodule LoomScenarioFuzzTest do
     if run in acc do
       acc
     else
-      {:ok, snap} = Loom.get(state.i, state.ctx, run)
+      {:ok, snap} = Reads.get(state.i, state.ctx, run)
 
       from =
         case Map.get(snap, :rewound_from) do
