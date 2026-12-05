@@ -257,9 +257,32 @@ await(O, I) ->
         {_, true, {ok, Result}} when not CleanupPending -> Result;
         %% Never claimed before its deadline: nothing can have run.
         {_, false, error} when map_get(state, R) =:= queued -> not_started(I);
+        %% Claimed, but its lease lapsed before the worker started it: without a
+        %% start receipt the worker never had permission to execute. Release the
+        %% claim and offer the same attempt again.
+        {_, false, error} when map_get(state, R) =:= claimed, not is_map_key(start_reply, R),
+                P#project.status =:= active, not map_get(cancel_requested, R) ->
+            ok = release_unstarted(O, E#execution.id),
+            loom_remote_wake:notify(maps:get(instance_id, I), maps:get(scope, I)),
+            await(O, I);
         {_, false, _} -> uncertain(I);
         _ -> receive after 100 -> await(O, I) end
     end.
+release_unstarted(O, Id) ->
+    Store = loom_services:store(O),
+    loom_store:transaction(Store, fun() ->
+        case loom_store:get(Store, executions, Id) of
+            {ok, E = #execution{status = running, result = #{remote_worker := R = #{state := claimed}}}} ->
+                Held = maps:is_key(start_reply, R) orelse maps:get(cancel_requested, R)
+                    orelse now_ms() < maps:get(lease_until, R),
+                case Held of
+                    true -> ok;
+                    false -> save(O, E, (maps:without([worker_id, worker_instance, worker_build, claim_id,
+                        lease_until, sequence, claim_reply, pool_granted], R))#{state => queued})
+                end;
+            _ -> ok
+        end
+    end).
 inspect(O, I) ->
     {ok, E} = loom_store:get(loom_services:store(O), executions, maps:get(attempt_id, I)),
     R = maps:get(remote_worker, E#execution.result),

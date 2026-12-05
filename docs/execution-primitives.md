@@ -1536,7 +1536,7 @@ cannot safely be repeated. That case waits for a person, as before.
 | In flight when the instance stopped | After the restart |
 | --- | --- |
 | Nothing (the run was waiting, sleeping or between steps) | Resumes. A message sent, or an event published, to a waiting step while the instance was coming back is taken when the step is reattached. |
-| A remote attempt | Watched again. A live worker carries on and reports as usual; a worker that is gone stops renewing its lease, and the step then recovers like any [lost worker](concepts.md#steps-and-attempts) would. |
+| A remote attempt | Watched again. A live worker carries on and reports as usual; a worker that is gone stops renewing its lease, and the step then recovers like any [lost worker](concepts.md#steps-and-attempts) would (an attempt claimed but never started is offered again instead). |
 | An embedded attempt of a journaled step whose open calls are all safe to repeat (`read_only`, `idempotent_mutation`, `billable` under `billable: :retry`, or an `uncertain_mutation` its reconcile check settles) | Replaced at once by a new attempt that reuses completed calls and repeats open ones with the same idempotency key. |
 | An embedded attempt still queued (admitted, for example, as the run was paused, and never invoked) | Kept: the step takes it up again when it is dispatched. |
 | Any other embedded attempt | The run is suspended with `restart_requires_reconciliation`, the step `uncertain`, for an operator to inspect and resume or retry. |
