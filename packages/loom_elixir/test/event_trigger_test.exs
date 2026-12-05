@@ -301,7 +301,13 @@ defmodule LoomEventTriggerTest do
     # The list earlier versions kept: the last 1000 event IDs, nothing else.
     store = :loom_services.store(:loom_instance.options(i))
     legacy = {:event_batch_seen, @context.scope, "older"}
-    :ok = :loom_store.put(store, :capacity_controls, {:capacity_control, legacy, %{ids: ["n1", "n0"]}})
+
+    :ok =
+      :loom_store.put(
+        store,
+        :capacity_controls,
+        {:capacity_control, legacy, %{ids: ["n1", "n0"]}}
+      )
 
     {:ok, %{runs: [%{status: :batched, duplicate: true}]}} =
       publish(i, "n1", "note.added", %{"text" => "hello"})

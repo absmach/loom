@@ -709,7 +709,12 @@ defmodule LoomInteractionMatrixTest do
     {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
 
     {:ok, %{workflow_id: fork}} =
-      Loom.fork(i, @context, %{schema_version: 1, command_id: "fork", workflow_id: run, step_id: "b"})
+      Loom.fork(i, @context, %{
+        schema_version: 1,
+        command_id: "fork",
+        workflow_id: run,
+        step_id: "b"
+      })
 
     assert_receive {:ran, ^fork, "b"}, 5_000
     {:ok, done} = Loom.Testing.await_status(i, @context, fork, :completed, timeout: 10_000)

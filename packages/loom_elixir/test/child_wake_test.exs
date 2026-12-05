@@ -46,11 +46,19 @@ defmodule LoomChildWakeTest do
 
   test "a parent waiting on its child backs off its poll and wakes when the child ends", %{i: i} do
     child =
-      Loom.Workflow.new("wake-child", definition_version: "1", policy_version: "1", limits: @limits)
+      Loom.Workflow.new("wake-child",
+        definition_version: "1",
+        policy_version: "1",
+        limits: @limits
+      )
       |> Loom.Workflow.wait("hold", "go", 600_000)
 
     parent =
-      Loom.Workflow.new("wake-parent", definition_version: "1", policy_version: "1", limits: @limits)
+      Loom.Workflow.new("wake-parent",
+        definition_version: "1",
+        policy_version: "1",
+        limits: @limits
+      )
       |> Loom.Workflow.child("c", child, %{})
       |> Loom.Workflow.operation("after", "echo", "1", dependencies: ["c"], input: %{})
 

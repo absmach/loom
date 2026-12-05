@@ -52,7 +52,11 @@ defmodule LoomSuspendedChildTest do
       )
 
     child =
-      Loom.Workflow.new("lost-child", definition_version: "1", policy_version: "1", limits: @limits)
+      Loom.Workflow.new("lost-child",
+        definition_version: "1",
+        policy_version: "1",
+        limits: @limits
+      )
       |> Loom.Workflow.operation("w", "remote", "1", input: %{})
 
     parent =
@@ -110,7 +114,11 @@ defmodule LoomSuspendedChildTest do
       reason: "the worker's host is gone; checked by hand"
     }
 
-    Loom.resolve_step(i, @context, if(output, do: Map.put(command, :output, output), else: command))
+    Loom.resolve_step(
+      i,
+      @context,
+      if(output, do: Map.put(command, :output, output), else: command)
+    )
   end
 
   test "a parent whose child run was cancelled can be cancelled", %{i: i, run: run, kid: kid} do
@@ -122,14 +130,20 @@ defmodule LoomSuspendedChildTest do
 
     assert {:ok, _} = resolve(i, kid, :failed, nil)
     {:ok, child} = Loom.get(i, @context, kid)
-    {:ok, _} = Loom.cancel(i, @context, Loom.Workflow.cancellation(child, "stop-child", "operator"))
+
+    {:ok, _} =
+      Loom.cancel(i, @context, Loom.Workflow.cancellation(child, "stop-child", "operator"))
+
     {:ok, _} = Loom.Testing.await_status(i, @context, kid, :cancelled, timeout: 10_000)
 
     # The parent's step is still uncertain, but the run it waited on has ended.
     {:ok, snap} = Loom.get(i, @context, run)
     assert step(snap, "c").status == :uncertain
     assert snap.admission_hold.cancellable == true
-    assert {:ok, _} = Loom.cancel(i, @context, Loom.Workflow.cancellation(snap, "stop", "operator"))
+
+    assert {:ok, _} =
+             Loom.cancel(i, @context, Loom.Workflow.cancellation(snap, "stop", "operator"))
+
     {:ok, _} = Loom.Testing.await_status(i, @context, run, :cancelled, timeout: 10_000)
   end
 
