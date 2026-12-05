@@ -66,7 +66,9 @@ defmodule LoomSubmissionWindowTest do
 
       # Shortly before a window-sized boundary...
       now = Loom.Clock.status().now_unix_ms
-      to.(now - rem(now, window) + window - 300)
+      target = now - rem(now, window) + window - 300
+      # Already past that instant (the clock only moves forward): the next boundary.
+      to.(if target <= now + 100, do: target + window, else: target)
       first = submit(i, ctx, "order-1", %{"n" => 1}, window)
       {:ok, run} = Loom.get(i, ctx, first)
       assert run.idempotency_expires_at_unix_ms == run.created_at_unix_ms + window

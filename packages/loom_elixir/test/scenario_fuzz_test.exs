@@ -1829,7 +1829,12 @@ defmodule LoomScenarioFuzzTest do
             snaps[r].status == :cancelled
         end)
 
-      missing = named -- runs
+      # A successor started after the run list was read is not in it yet: it
+      # counts when it exists and continues this run.
+      missing =
+        Enum.reject(named -- runs, fn m ->
+          match?({:ok, %{continued_from: ^from}}, Loom.get(state.i, state.ctx, m))
+        end)
 
       if missing != [] or unnamed != [] or length(Enum.uniq(named)) != length(named) do
         {:ok, %{events: events}} = Loom.events(state.i, state.ctx, from, limit: 100)
