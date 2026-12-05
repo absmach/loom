@@ -330,12 +330,16 @@ defmodule LoomScenarioFuzzTest do
     :ok = :logger.add_handler(handler, Crashes, %{config: %{table: crashes}})
 
     options = %{ledger: ledger}
+    # Each scenario restarts under one recovery mode: runs resume where they
+    # safely can, or every active run is suspended for an operator.
+    recovery = Enum.random([:automatic, :explicit])
 
     spec = [
       id: Loom.PostgresTestStorage.id(),
       storage: Loom.PostgresTestStorage.storage(),
       authorization: %{module: Policy, options: %{}},
       fault_injection: true,
+      restart_recovery: recovery,
       operations: %{
         {"work", "1"} => %{module: Work, options: options, effect: :idempotent_mutation},
         {"lookup", "1"} => %{module: Lookup, options: options, effect: :read_only},
@@ -607,7 +611,7 @@ defmodule LoomScenarioFuzzTest do
       {:resolve, 1}
     ]
 
-    weighted = if durable?(state.spec), do: [{:restart, 1} | weighted], else: weighted
+    weighted = if durable?(state.spec), do: [{:restart, 2} | weighted], else: weighted
     action = pick(weighted)
     {result, state} = run_action(action, state, n)
     check_shape(state, action, result)
@@ -995,7 +999,7 @@ defmodule LoomScenarioFuzzTest do
 
   defp run_action(:restart, state, _) do
     :ok = stop_supervised(:loom)
-    {:skip, %{state | i: start(state.spec)}}
+    {{:ok, :restarted}, %{state | i: start(state.spec)}}
   end
 
   # A rewind or fork command: random journal mode and, sometimes, a corrected
@@ -2022,7 +2026,8 @@ defmodule LoomScenarioFuzzTest do
     ignored = :ets.info(state.crashes, :size)
 
     IO.puts(
-      "seed #{state.seed}: #{map_size(state.runs)} runs (#{kinds}) cached=#{cached} #{finals} " <>
+      "seed #{state.seed}: #{map_size(state.runs)} runs (#{kinds}) cached=#{cached} " <>
+        "recovery=#{state.spec[:restart_recovery]} #{finals} " <>
         "reports=#{ignored} | #{actions}"
     )
   end
