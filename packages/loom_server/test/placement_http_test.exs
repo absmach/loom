@@ -105,6 +105,25 @@ defmodule Loom.Server.PlacementHttpTest do
              {422, "invalid_request"}
   end
 
+  test "a run's pending list shows a worker only the attempts it may claim", c do
+    gpu = submit(c.app, "gpu", "g2")
+    cpu = %{"labels" => %{"gpu" => "none"}, "worker_instance" => "cpu-1"}
+    a100 = %{"labels" => %{"gpu" => "a100"}, "worker_instance" => "gpu-1"}
+    pending = fn placement -> W.pending(c.worker, Map.put(placement, "workflow_id", gpu)) end
+
+    assert [%{"operation" => "fixture.a"}] =
+             eventually(fn ->
+               case pending.(a100) do
+                 {:ok, %{"attempts" => [_] = attempts}} -> attempts
+                 _ -> false
+               end
+             end)
+
+    assert {:ok, %{"attempts" => []}} = pending.(cpu)
+    assert {:ok, %{"attempts" => []}} = pending.(%{})
+    assert code(pending.(%{"labels" => %{"bad" => 1}})) == {422, "invalid_request"}
+  end
+
   test "hard sticky binds a run's next step to the worker instance that ran the last", c do
     run = submit(c.app, "hard", "h1")
     w1 = %{"worker_instance" => "w1"}

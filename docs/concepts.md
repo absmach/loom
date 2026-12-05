@@ -140,9 +140,9 @@ tenants with weights and per-tenant limits.
 
 **Placement** routes remote steps to workers. An operation step's `placement`
 names labels a worker must have (`require`) and labels it should have (`prefer`);
-workers send their labels and an instance name with discovery and claims, and a
-worker without the required labels neither sees the attempt nor can claim it
-(`placement_mismatch`). A definition marked `sticky` keeps each later remote step on
+workers send their labels, an instance name and a build with discovery, a run's
+pending list and claims, and a worker without the required labels neither sees
+the attempt nor can claim it (`placement_mismatch`). A definition marked `sticky` keeps each later remote step on
 the worker instance that claimed the run's previous one: `hard` waits for that
 instance, `soft` lets any matching worker take the step after a short grace period.
 [Worker versioning](worker-versioning.md) pins each run to the worker build that

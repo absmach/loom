@@ -19,7 +19,7 @@ request(Instance, Action, Context, Command) ->
 request(O, Action, Context, Command, unpartitioned) ->
             case Action of
                 discover -> discover_waiting(O, Context, Command);
-                pending -> pending(O, Context, maps:get(workflow_id, Command));
+                pending -> pending(O, Context, Command);
                 _ ->
                     Result = loom_store:authorized_transaction(loom_services:store(O),
                         fun() -> lookup(O, Context, Command, Action) end,
@@ -33,15 +33,21 @@ request(O, Action, Context, Command, unpartitioned) ->
                         Other -> Other
                     end
             end.
-pending(O, C, Id) ->
+%% A run's attempts this worker may claim now: like discovery, only those its
+%% labels, instance and build place it to run (claim refuses the others with
+%% placement_mismatch).
+pending(O, C, Cmd) ->
+    Id = maps:get(workflow_id, Cmd),
     case loom_workflow:lookup(O, C, Id) of
         {ok, P} -> case loom_authorization:check(O, worker_pending, C, #{workflow_id => Id}) of
             ok ->
                 Rows = loom_store:workflow_records(loom_services:store(O), executions, Id),
+                Actor = maps:get(id, maps:get(actor, C)),
                 Items = [#{attempt_id => E#execution.id, operation => maps:get(operation, I),
                     operation_version => maps:get(operation_version, I)} ||
                     E = #execution{status = running, result = #{intent := I, remote_worker := #{state := queued}}} <- Rows,
-                    P#project.status =:= active, now_ms() < maps:get(deadline_unix_ms, I)],
+                    P#project.status =:= active, now_ms() < maps:get(deadline_unix_ms, I),
+                    placed(O, P, E, Cmd, Actor)],
                 {ok, #{schema_version => 1, workflow_id => Id, attempts => Items}};
             Error -> Error end;
         Error -> Error
@@ -438,7 +444,7 @@ valid(A, C, Cmd) when is_map(Cmd) ->
     Optional = case A of complete -> [usage_microunits, progress, retryable, retry_after_ms, push];
         journal_begin -> [effect, input, kind, duration_ms, until_unix_ms, signal_name, timeout_ms, child, detached, keys, event_type, filter, output_schema, question, answer_schema, signal_schema,
             limiter, limit_key, units, wait_ms, acquired_key, store, memory_key, value, expected_revision, branches, prefix, 'after', ttl_ms, limit, name, comment, cache, circuit_breaker, compensate, retry];
-        journal_commit -> [result, receipt_ref]; stream_emit -> [data]; claim -> [labels, worker_instance, build_id]; _ -> [] end,
+        journal_commit -> [result, receipt_ref]; stream_emit -> [data]; claim -> [labels, worker_instance, build_id]; pending -> [labels, worker_instance, build_id]; _ -> [] end,
     lists:member(A, [pending, claim, start, heartbeat, complete, status, runtime_prepare, runtime_bound, runtime_stopped, runtime_status, journal_begin, journal_commit, stream_emit, metadata]) andalso
         element(1, loom_protocol:validate(context, C)) =:= ok andalso
         lists:all(fun(K) -> maps:is_key(K, Cmd) end, Keys) andalso

@@ -12,7 +12,8 @@ the worker build it started with, while new runs start on the new build.
    discovery and claims.
 2. An operator sets the scope's **current build**.
 3. A run submitted while a build is current is **pinned** to it. Each of its remote
-   attempts is visible to, and claimable by, only the workers reporting that build.
+   attempts is visible to (in discovery and a run's pending list), and claimable
+   by, only the workers reporting that build.
    A worker of another build, or one that reports no build, gets
    `placement_mismatch`. Children (child steps, `map` items, runtime spawns) inherit
    their parent's pin.
