@@ -22,6 +22,9 @@
 -module(loom_event_batch).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([add/5, flush_due/2]).
+-export_type([due/0]).
+
+-type due() :: none | integer().
 
 -define(MAX_OPEN, 1024).
 -define(MAX_BYTES, 262144).
@@ -88,30 +91,43 @@ add(Registry, Options, Scope, #{trigger_id := Id, batch := B} = T, #{event_id :=
                 {full, gone} -> (duplicate(Id, get(Store, event_key(Scope, Id, EventId), none)))
                     #{batch_size => maps:get(max_size, B)};
                 {full, {Reply, Count}} -> (reply(Id, Reply))#{batch_size => Count};
-                {{open, N}, _} -> #{trigger_id => Id, status => batched, workflow_id => null, batch_size => N}
+                {{open, N}, _} ->
+                    %% A new batch: have the instance seal it when its timeout passes.
+                    N =:= 1 andalso due(Registry, Now + maps:get(timeout_ms, B)),
+                    #{trigger_id => Id, status => batched, workflow_id => null, batch_size => N}
             end
     end.
 
-%% Called once a second: seal batches whose timeout passed and submit every sealed
-%% batch that is not submitted yet.
+%% Called once a second, and when a batch is due: seal batches whose timeout
+%% passed and submit every sealed batch that is not submitted yet. Returns when
+%% the next open batch is due, or none.
+-spec flush_due(term(), map()) -> due().
 flush_due(Registry, Options) ->
     Store = loom_services:store(Options), Now = loom_clock:now_ms(),
-    Sealed = loom_store:transaction(Store, fun() ->
+    {Sealed, Next} = loom_store:transaction(Store, fun() ->
         Index = get(Store, ?INDEX, #{open => [], sealed => []}),
-        Due = [B || B <- maps:get(open, Index),
-            case get(Store, B, undefined) of
-                #{opened_at_unix_ms := At, timeout_ms := Timeout} -> At + Timeout =< Now;
-                undefined -> true
-            end],
-        [seal(Store, Options, B, Batch) || B <- Due, Batch <- [get(Store, B, undefined)], Batch =/= undefined],
+        Open = [{B, get(Store, B, undefined)} || B <- maps:get(open, Index)],
+        Due = [B || {B, Batch} <- Open, due_at(Batch) =< Now],
+        [seal(Store, Options, B, Batch) || {B, Batch} <- Open, Batch =/= undefined, lists:member(B, Due)],
         index(Store, fun(I) -> I#{open => maps:get(open, I) -- Due} end),
-        maps:get(sealed, get(Store, ?INDEX, #{open => [], sealed => []}))
+        %% Numbers sort before atoms: the earliest due time, or none.
+        {maps:get(sealed, get(Store, ?INDEX, #{open => [], sealed => []})),
+            lists:min([none | [due_at(Batch) || {B, Batch} <- Open, not lists:member(B, Due)]])}
     end),
     [submit(Registry, Options, S) || S <- Sealed],
-    sweep(Store, Now div ?HOUR_MS - ?KEEP_HOURS, ?SWEEP_CHUNKS).
+    sweep(Store, Now div ?HOUR_MS - ?KEEP_HOURS, ?SWEEP_CHUNKS),
+    Next.
+
+due_at(#{opened_at_unix_ms := At, timeout_ms := Timeout}) -> At + Timeout;
+due_at(undefined) -> 0.
+
+%% Tell the instance's release loop a batch is due at At.
+due(Registry, At) ->
+    try gen_server:cast(loom_services:resolve({loom_service, Registry, loom_instance_recovery}), {batch_due, At})
+    catch _:_ -> ok end.
 
 %% Replace the open batch with a sealed submission. In a transaction.
-seal(Store, Options, BatchId, #{scope := Scope, trigger_id := Id, events := Events} = Batch) ->
+seal(Store, Options, BatchId, #{trigger_id := Id, events := Events} = Batch) ->
     [#{<<"id">> := First} | _] = Events,
     CommandId = command_id(Options, Batch, First),
     SealedId = {event_batch_sealed, CommandId},

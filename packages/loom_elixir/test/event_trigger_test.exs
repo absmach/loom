@@ -278,7 +278,7 @@ defmodule LoomEventTriggerTest do
     {:ok, _} = Loom.Clock.advance(2 * day)
     options = :loom_instance.options(i)
     {:loom_service, registry, _} = options.job_sup
-    for _ <- 1..3, do: :ok = :loom_event_batch.flush_due(registry, options)
+    for _ <- 1..3, do: :loom_event_batch.flush_due(registry, options)
 
     {:ok, %{runs: [reply]}} = again.()
     assert %{status: :batched, batch_size: 1} = reply
@@ -286,7 +286,7 @@ defmodule LoomEventTriggerTest do
 
     # That batch is a new run, not a replay of the first batch's submission.
     {:ok, _} = Loom.Clock.advance(3_600_000)
-    :ok = :loom_event_batch.flush_due(registry, options)
+    :loom_event_batch.flush_due(registry, options)
 
     {:ok, %{runs: [%{status: :accepted, workflow_id: second, duplicate: true}]}} = again.()
     assert second != first
@@ -313,6 +313,33 @@ defmodule LoomEventTriggerTest do
 
     {:ok, %{runs: [%{status: :batched, batch_size: 1}]}} =
       publish(i, "n2", "note.added", %{"text" => "new"})
+  end
+
+  test "a timed-out batch starts its run when its timeout passes, not at the next tick", %{i: i} do
+    Loom.Clock.virtual()
+    on_exit(fn -> :loom_clock.virtual(false) end)
+
+    {:ok, _} =
+      trigger(i, "soon", "ping.sent", "soon", batch: %{max_size: 10, timeout_ms: 5_000})
+
+    # The once-a-second tick runs on real time, so only a timer armed for the
+    # batch's due time starts it right after the clock passes that time.
+    for n <- 1..3 do
+      {:ok, %{runs: [%{status: :batched}]}} = publish(i, "p#{n}", "ping.sent", %{"n" => n})
+      {:ok, _} = Loom.Clock.advance(5_000)
+      started = System.monotonic_time(:millisecond)
+
+      run =
+        Enum.find_value(1..60, fn _ ->
+          case publish(i, "p#{n}", "ping.sent", %{"n" => n}) do
+            {:ok, %{runs: [%{status: :accepted, workflow_id: run}]}} -> run
+            _ -> Process.sleep(10) && nil
+          end
+        end)
+
+      assert run, "batch #{n} did not start"
+      assert System.monotonic_time(:millisecond) - started < 300
+    end
   end
 
   test "filters declare exactly one comparison", %{i: i} do
