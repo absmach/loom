@@ -7,7 +7,7 @@
 %% periodically, so a lost or missing notification (another node outside the
 %% cluster, a requeue path that does not notify) costs latency, never work.
 -module(loom_remote_wake).
--export([child_spec/0, notify/2, wait/3]).
+-export([child_spec/0, notify/2, wait/3, watch/2, changed/1, pause/1]).
 
 -define(GROUP, ?MODULE).
 -define(RECHECK_MS, 1000).
@@ -50,3 +50,31 @@ loop(Discover, Found, Until) ->
 
 flush() ->
     receive {?MODULE, ready} -> flush() after 0 -> ok end.
+
+%% The process waiting on one remote attempt (loom_remote:await/2) runs `Fun`
+%% in that attempt's group, so a worker's report wakes it (pause/1) instead of
+%% its next poll finding it. Polls remain the fallback, as for discovery.
+watch(AttemptId, Fun) ->
+    Joined = whereis(?GROUP) =/= undefined,
+    case Joined of true -> ok = pg:join(?GROUP, {attempt, AttemptId}, self()); false -> ok end,
+    try Fun()
+    after
+        case Joined of true -> pg:leave(?GROUP, {attempt, AttemptId}, self()); false -> ok end,
+        flush_changed()
+    end.
+
+%% A worker request on the attempt committed: wake whoever waits on it.
+changed(AttemptId) ->
+    case whereis(?GROUP) of
+        undefined -> ok;
+        _ -> lists:foreach(fun(Pid) -> Pid ! {?MODULE, changed} end, pg:get_members(?GROUP, {attempt, AttemptId}))
+    end.
+
+%% Wait up to `Ms` for a change: `woken` or `timeout`.
+pause(Ms) ->
+    receive {?MODULE, changed} -> flush_changed(), woken
+    after Ms -> timeout
+    end.
+
+flush_changed() ->
+    receive {?MODULE, changed} -> flush_changed() after 0 -> ok end.

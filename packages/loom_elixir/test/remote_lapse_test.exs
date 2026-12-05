@@ -230,4 +230,21 @@ defmodule LoomRemoteLapseTest do
     offered(i, run)
     assert {:error, %{code: :step_not_resolvable}} = resolve(i, run, :failed)
   end
+
+  # The run waits for a report without polling the store every 100 ms: once
+  # nothing has changed for a while it looks only every second, but a report
+  # wakes it at once.
+  test "a worker's report is taken up at once, however long the wait", %{i: i, run: run} do
+    attempt = offered(i, run)
+    worker = command(run, attempt, "slow")
+    assert {:ok, _} = Loom.Workers.claim(i, @context, worker)
+    assert {:ok, _} = Loom.Workers.start(i, @context, worker)
+    Process.sleep(2_000)
+
+    report = Map.merge(worker, %{outcome: :completed, output: %{"ok" => true}, receipt_ref: "w"})
+    assert {:ok, _} = Loom.Workers.complete(i, @context, report)
+    started = System.monotonic_time(:millisecond)
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 5_000)
+    assert System.monotonic_time(:millisecond) - started < 400
+  end
 end

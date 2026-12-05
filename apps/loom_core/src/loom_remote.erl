@@ -27,6 +27,7 @@ request(O, Action, Context, Command, unpartitioned) ->
                         fun({ok, P, E, _}) -> update(Action, O, Context, Command, P, E) end),
                     %% A journaled spawn submits its child only after the mailbox
                     %% transaction, because submission runs host authorization.
+                    loom_remote_wake:changed(maps:get(attempt_id, Command)),
                     case Result of
                         {journal_submit, Intent, Pending} -> loom_journal:finish_begin(O, Intent, Pending);
                         Other -> Other
@@ -242,6 +243,8 @@ lease_ms(O, #execution{result = #{intent := #{operation := Name, operation_versi
     maps:get(lease_ms, maps:get({Name, Version}, maps:get(operations, O, #{}), #{}), Default).
 now_ms() -> loom_clock:now_ms().
 await(O, I) ->
+    loom_remote_wake:watch(maps:get(attempt_id, I), fun() -> await(O, I, 100) end).
+await(O, I, Delay) ->
     Store = loom_services:store(O),
     {E, P} = loom_store:read_transaction(Store, fun() ->
         {ok, Execution} = loom_store:get(Store, executions, maps:get(attempt_id, I)),
@@ -267,9 +270,13 @@ await(O, I) ->
                 released -> loom_remote_wake:notify(maps:get(instance_id, I), maps:get(scope, I));
                 kept -> timer:sleep(100)
             end,
-            await(O, I);
+            await(O, I, 100);
         {_, false, _} -> uncertain(I);
-        _ -> receive after 100 -> await(O, I) end
+        _ ->
+            case loom_remote_wake:pause(Delay) of
+                woken -> await(O, I, 100);
+                timeout -> await(O, I, min(Delay * 2, 1000))
+            end
     end.
 release_unstarted(O, Id) ->
     Store = loom_services:store(O),
@@ -313,6 +320,10 @@ identity(I) -> maps:with([schema_version, instance_id, scope, workflow_id, task_
 uncertain(I) -> (identity(I))#{outcome => uncertain, output => null}.
 not_started(I) -> (identity(I))#{outcome => failed, output => #{<<"reason">> => <<"not_started">>}}.
 request_cancel(O, Id) ->
+    Result = request_cancel_transaction(O, Id),
+    loom_remote_wake:changed(Id),
+    Result.
+request_cancel_transaction(O, Id) ->
     Store = loom_services:store(O),
     loom_store:transaction(Store, fun() -> case loom_store:get(Store, executions, Id) of
         {ok, E = #execution{result = #{remote_worker := R}}} ->
