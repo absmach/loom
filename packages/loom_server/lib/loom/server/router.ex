@@ -1622,6 +1622,7 @@ defmodule Loom.Server.Router do
                :flow_queue_full,
                :flow_backlog_full,
                :placement_mismatch,
+               :attempt_not_started,
                :request_not_accepted,
                :claim_conflict,
                :stale_sequence,

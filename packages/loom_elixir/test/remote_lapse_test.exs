@@ -162,6 +162,19 @@ defmodule LoomRemoteLapseTest do
     assert [%{attempt_id: ^attempt, status: :completed}] = hd(done.steps).attempts
   end
 
+  test "a completion without a start is refused as not started", %{i: i, run: run} do
+    attempt = offered(i, run)
+    worker = command(run, attempt, "eager")
+    assert {:ok, _} = Loom.Workers.claim(i, @context, worker)
+    done = Map.merge(worker, %{outcome: :completed, output: %{"ok" => true}, receipt_ref: "w"})
+
+    assert {:error, %{code: :attempt_not_started}} = Loom.Workers.complete(i, @context, done)
+
+    assert {:ok, _} = Loom.Workers.start(i, @context, worker)
+    assert {:ok, _} = Loom.Workers.complete(i, @context, done)
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+  end
+
   test "a started attempt whose lease lapses is a lost worker", %{i: i, run: run} do
     attempt = offered(i, run)
     started = command(run, attempt, "started")

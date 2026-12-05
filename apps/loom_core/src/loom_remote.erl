@@ -240,6 +240,9 @@ complete(O, Cmd, P, E, R) ->
                 Reply = #{schema_version => 1, recorded => true, requires_reconciliation => not observable(P, E, R)},
                 Delivery = maps:with([push], Cmd),
                 save(O, E, maps:merge(R#{state => reported, reported_result => Result, completion_reply => Reply}, Delivery)), {ok, Reply};
+            %% A worker may not execute before `start` succeeds: say so, rather
+            %% than suggest its result was malformed.
+            {false, _} -> err(attempt_not_started);
             _ -> err(invalid_result) end
     end.
 save(O, E, R) -> loom_store:put(loom_services:store(O), executions,

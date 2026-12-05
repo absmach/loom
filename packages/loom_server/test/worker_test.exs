@@ -94,7 +94,10 @@ defmodule Loom.Server.WorkerTest do
     assert {:ok, ^receipt} = W.claim(c.worker, first)
     assert {:error, %{status: 409}} = W.claim(c.worker, %{first | "claim_id" => "different"})
     assert {:error, %{status: 409}} = W.start(%{c.worker | token: "other-worker"}, first)
-    assert {:error, %{status: 422}} = W.complete(c.worker, completion(first))
+    # A completion before `start` is refused: the worker had no permission to run.
+    assert {:error, %{status: 409, response: %{"error" => %{"code" => "attempt_not_started"}}}} =
+             W.complete(c.worker, completion(first))
+
     assert {:ok, started} = W.start(c.worker, first)
 
     assert {:error, %{status: 422}} =
