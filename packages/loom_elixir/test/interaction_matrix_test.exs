@@ -642,4 +642,84 @@ defmodule LoomInteractionMatrixTest do
     {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
     assert [%{attempt_id: ^attempt, status: :completed}] = hd(done.steps).attempts
   end
+
+  test "a remote retry falling due while paused is offered only after the unpause", %{i: i} do
+    d =
+      new("remote-retry")
+      |> Loom.Workflow.operation("r", "remote", "1",
+        input: %{},
+        retry: %{max_attempts: 2, initial_delay_ms: 50}
+      )
+
+    run = submit(i, d, "remote-retry")
+    first = offered(i, run)
+    worker = claim(run, first, "w1")
+    assert {:ok, _} = Loom.Workers.claim(i, @context, worker)
+    assert {:ok, _} = Loom.Workers.start(i, @context, worker)
+    pause(i, run)
+
+    assert {:ok, _} =
+             Loom.Workers.complete(
+               i,
+               @context,
+               Map.merge(worker, %{
+                 outcome: :failed,
+                 output: %{"reason" => "flaky"},
+                 receipt_ref: "w",
+                 retryable: true
+               })
+             )
+
+    # The retry is due long before this, but a paused run starts nothing.
+    Process.sleep(500)
+    assert status(i, run) == :paused
+    assert {:ok, %{attempts: []}} = Loom.Workers.pending(i, @context, %{workflow_id: run})
+    refute Enum.any?(discovered(i), &(&1 != first and &1 in attempt_ids(i, run)))
+
+    unpause(i, run)
+    second = offered(i, run)
+    assert second != first
+    worker = claim(run, second, "w2")
+    assert {:ok, _} = Loom.Workers.claim(i, @context, worker)
+    assert {:ok, _} = Loom.Workers.start(i, @context, worker)
+    assert {:ok, _} = finish(i, worker)
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+
+    assert [:failed, :completed] =
+             hd(done.steps).attempts |> Enum.sort_by(& &1.number) |> Enum.map(& &1.status)
+  end
+
+  test "a fork after an operator resolved a lost remote step reuses the stated output", %{i: i} do
+    run = submit(i, new("remote-fork") |> remote("r", []) |> work("b", ["r"]), "remote-fork")
+    lost = claim(run, offered(i, run), "lost")
+    assert {:ok, _} = Loom.Workers.claim(i, @context, lost)
+    assert {:ok, _} = Loom.Workers.start(i, @context, lost)
+    {:ok, s} = Loom.Testing.await_status(i, @context, run, :suspended, timeout: 10_000)
+
+    {:ok, _} =
+      Loom.resolve_step(
+        i,
+        @context,
+        command(run, "stated", %{step_id: "r", outcome: :completed, output: %{"by" => "hand"}})
+      )
+
+    {:ok, s} = Loom.get(i, @context, s.workflow_id)
+    {:ok, _} = Loom.resume(i, @context, Loom.Workflow.resumption(s, "go-on"))
+    assert_receive {:ran, ^run, "b"}, 5_000
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+
+    {:ok, %{workflow_id: fork}} =
+      Loom.fork(i, @context, %{schema_version: 1, command_id: "fork", workflow_id: run, step_id: "b"})
+
+    assert_receive {:ran, ^fork, "b"}, 5_000
+    {:ok, done} = Loom.Testing.await_status(i, @context, fork, :completed, timeout: 10_000)
+    assert step(i, fork, "r").output == %{"by" => "hand"}
+    assert {:ok, %{attempts: []}} = Loom.Workers.pending(i, @context, %{workflow_id: fork})
+    assert done.status == :completed
+  end
+
+  defp attempt_ids(i, run) do
+    {:ok, s} = Loom.get(i, @context, run)
+    for st <- s.steps, a <- st.attempts, do: a.attempt_id
+  end
 end
