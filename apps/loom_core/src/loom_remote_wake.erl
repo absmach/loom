@@ -7,7 +7,7 @@
 %% periodically, so a lost or missing notification (another node outside the
 %% cluster, a requeue path that does not notify) costs latency, never work.
 -module(loom_remote_wake).
--export([child_spec/0, notify/2, wait/3, watch/2, changed/1, pause/1]).
+-export([child_spec/0, notify/2, wait/3, watch/2, changed/1, pause/1, follow/1, runs_changed/1]).
 
 -define(GROUP, ?MODULE).
 -define(RECHECK_MS, 1000).
@@ -78,3 +78,18 @@ pause(Ms) ->
 
 flush_changed() ->
     receive {?MODULE, changed} -> flush_changed() after 0 -> ok end.
+
+%% A run's coordinator follows its own run: a change of that run, or of a run
+%% it waits on (a child, a map item, a service call), wakes its child poll
+%% ({loom_remote_wake, run_changed}). The poll remains the fallback.
+follow(RunId) ->
+    case whereis(?GROUP) of
+        undefined -> ok;
+        _ -> ok = pg:join(?GROUP, {run, RunId}, self())
+    end.
+
+runs_changed(RunIds) ->
+    case whereis(?GROUP) of
+        undefined -> ok;
+        _ -> [Pid ! {?MODULE, run_changed} || Id <- RunIds, Pid <- pg:get_members(?GROUP, {run, Id})], ok
+    end.

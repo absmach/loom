@@ -6,8 +6,15 @@
 -include_lib("loom_store/include/loom_store.hrl").
 -export([start_link/4, get_status/1, get_task_pid/2, subscribe/2, needs_restart_reconciliation/1]).
 -export([init/1, handle_call/3, handle_info/2, handle_cast/2]).
+%% A run waiting on other runs (children, map items, service calls) polls them
+%% every POLL_MS, backing off to MAX_POLL_MS while nothing changes. A change of
+%% one of them wakes the poll at once (loom_workflow:wake/1), so the backoff
+%% only bounds a missed wake-up.
+-define(POLL_MS, 100).
+-define(MAX_POLL_MS, 1000).
 -record(state, {project_sup, project, options, task_sup, task_pids = #{},
-    task_status = #{}, task_deps = #{}, subscribers = [], polling = false}).
+    task_status = #{}, task_deps = #{}, subscribers = [], polling = false,
+    poll_ms = ?POLL_MS, poll_timer = undefined}).
 start_link(Sup, P, T, O) -> gen_server:start_link(?MODULE, {Sup, P, T, O}, [{hibernate_after, 1000}]).
 get_status(P) -> gen_server:call(P, get_status).
 get_task_pid(P, Id) -> gen_server:call(P, {get_task_pid, Id}).
@@ -44,12 +51,13 @@ init({Sup, P, Tasks, O}) ->
     Polling = lists:any(fun(#{kind := Kind}) -> lists:member(Kind, [child, map, service]) end, maps:get(steps, maps:get(definition, W)))
         orelse lists:member(waiting_children, maps:values(maps:get(statuses, W)))
         orelse loom_children:any_child_waiting(Project, O),
-    case Polling of
-        true -> erlang:send_after(100, self(), child_poll);
-        false -> ok
+    loom_remote_wake:follow(Project#project.id),
+    Timer = case Polling of
+        true -> erlang:send_after(?POLL_MS, self(), child_poll);
+        false -> undefined
     end,
     {ok, #state{project_sup = Sup, project = Project, options = O,
-        task_status = maps:get(statuses, W), polling = Polling}}.
+        task_status = maps:get(statuses, W), polling = Polling, poll_timer = Timer}}.
 %% Pause and unpause without an expected revision act on whatever the run's
 %% revision is: one that moved on while committing (a step's own progress) is
 %% tried again rather than refused. A refused save committed nothing.
@@ -189,7 +197,8 @@ handle_info({bootstrap, Tasks}, S) ->
     {noreply, workflow_status(Ready#state.project, Ready#state.task_status, Ready)};
 handle_info(workflow_deadline, S = #state{project = #project{status = active}}) ->
     {noreply, stop_workflow(S, failed, <<"deadline_exceeded">>)};
-handle_info(child_poll, S) ->
+handle_info(child_poll, S0) ->
+    S = unschedule(S0),
     Actions = loom_children:tick(S#state.project, S#state.options)
         ++ loom_children:waiting_runtime(S#state.project, S#state.options),
     lists:foreach(fun
@@ -210,20 +219,26 @@ handle_info(child_poll, S) ->
         orelse lists:member(waiting_children, maps:values(maps:get(statuses, W)))
         orelse loom_children:any_child_waiting(Current, S#state.options),
     Continue = Pending andalso lists:member(Current#project.status, [active, cancelling]),
-    case Continue of
-        true -> erlang:send_after(100, self(), child_poll);
-        false -> ok
+    Ms = case Actions of [] -> min(S#state.poll_ms * 2, ?MAX_POLL_MS); _ -> ?POLL_MS end,
+    Timer = case Continue of
+        true -> erlang:send_after(Ms, self(), child_poll);
+        false -> undefined
     end,
-    {noreply, S#state{polling = Continue}};
+    {noreply, S#state{polling = Continue, poll_ms = Ms, poll_timer = Timer}};
+%% A run this one waits on (or this run) changed: poll now, then soon again,
+%% in case the change was announced before its commit.
+handle_info({loom_remote_wake, run_changed}, S = #state{polling = true}) ->
+    self() ! child_poll,
+    {noreply, (unschedule(S))#state{poll_ms = ?POLL_MS div 2}};
 %% A step that starts waiting on runtime children starts the poll if idle.
 handle_info({task_status, _, waiting_children} = Message, S = #state{polling = false}) ->
     self() ! child_poll,
-    handle_info(Message, S#state{polling = true});
+    handle_info(Message, S#state{polling = true, poll_ms = ?POLL_MS div 2});
 handle_info({task_status, Id, Status}, S0) ->
     %% So does a step that starts a wait_any with child branches.
     S = case Status =:= waiting_signal andalso S0#state.polling =:= false
             andalso loom_children:any_child_waiting(S0#state.project, S0#state.options) of
-        true -> self() ! child_poll, S0#state{polling = true};
+        true -> self() ! child_poll, S0#state{polling = true, poll_ms = ?POLL_MS div 2};
         false -> S0
     end,
     case maps:get(Id, S#state.task_status, undefined) of
@@ -345,6 +360,11 @@ cancel_workflow_tasks(State) ->
     Scheduler = find_sibling(State#state.project_sup, loom_scheduler),
     gen_server:cast(Scheduler, {cancel_workflow, maps:keys(State#state.task_pids)}).
 
+unschedule(S = #state{poll_timer = undefined}) -> S;
+unschedule(S = #state{poll_timer = Timer}) ->
+    _ = erlang:cancel_timer(Timer),
+    S#state{poll_timer = undefined}.
+
 workflow_status(Project, _Statuses, State) ->
     Store = loom_services:store(State#state.options),
     {Updated, Stop, CurrentStatuses, Before} = loom_store:transaction(Store, fun() ->
@@ -354,6 +374,11 @@ workflow_status(Project, _Statuses, State) ->
         {Saved, ShouldStop, Statuses, Current#project.status}
     end),
     Next = State#state{project = Updated, task_status = CurrentStatuses},
+    %% The status is committed now: wake whoever waits on this run.
+    case Before =/= Updated#project.status of
+        true -> loom_workflow:wake(Updated);
+        false -> ok
+    end,
     %% A run that stops because a step failed or was rejected (or that ends so at
     %% once) stops its runtime children and half-started successors, as a cancel
     %% does (stop_workflow/4). A suspended run may still resume: it keeps them.

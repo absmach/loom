@@ -70,6 +70,12 @@ a definition the step declares in `spawn: %{definitions: [%{name, definition}],
 max_children: n}`, and `join` waits for children without holding a worker. A child
 shares the parent's scope, deadline and budget, and is cancelled with it.
 
+A run waiting on other runs (a `child` or `map` step, `join`, a `wait_any` with child
+branches, a service call) is woken as soon as one of them finishes, fails, is
+cancelled or suspends. Between wake-ups it checks them on a backing-off schedule,
+from 100 ms up to once a second, so thousands of waiting parents put almost no
+load on the store.
+
 A **detached run** is started the same way with `detached: true` (`ctx.spawn(key,
 name, input, { detached: true })`, `ctx.spawn(..., detached=True)`,
 `c.SpawnDetached`), for work that must happen even if the step's run is cancelled

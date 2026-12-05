@@ -3,6 +3,7 @@
 -module(loom_workflow).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([questions/2]).
+-export([wake/1]).
 -export([metadata/1, expires_at/1, id/3, windowed_id/5, build/3, tasks/1, step/2, envelope/3, output/1,
     save/5, save/6, sync/3, snapshot/2, summary/1, gate/3, prepare_command/5, recover/2,
     boundary/3, lookup/3, visible/2, error_result/1, terminal/1, attempt_evidence/1]).
@@ -114,7 +115,23 @@ save(Project, Statuses, Options, Type, Data, Writes) ->
         true -> loom_flow:kick(Options);
         false -> ok
     end,
+    wake(Project),
     Saved.
+
+%% A run that stops, finishes or suspends wakes its own coordinator and the run
+%% waiting on it (parent step or service caller), so their child polls see it
+%% now. Saved inside an outer transaction, the hint can arrive before COMMIT:
+%% a woken poll then retries shortly (loom_project_coordinator), and callers
+%% that commit status changes themselves wake again afterwards.
+wake(#project{id = Id, status = Status} = Project) ->
+    case lists:member(Status, [completed, failed, cancelled, rejected, suspended, cancelling]) of
+        true ->
+            W = metadata(Project),
+            Waiting = [P || P <- [maps:get(orchestrated_parent, W, none),
+                maps:get(workflow_id, maps:get(called_by, W, #{}), none)], is_binary(P)],
+            loom_remote_wake:runs_changed([Id | Waiting]);
+        false -> ok
+    end.
 
 save_transaction(Project, Statuses, Options, Type, Data, Writes) ->
     W = metadata(Project), Revision = maps:get(revision, W) + 1,
