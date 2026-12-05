@@ -163,7 +163,18 @@ defmodule LoomDefinitionPauseAndMetricsTest do
   end
 
   test "reject mode, a full backlog, cancelling and expiring held runs", %{i: i} do
+    # A run accepted before the pause: repeating its submission still returns
+    # its receipt (a client retrying a lost reply), while new runs are refused.
+    submission = Loom.Workflow.submission(Loom.Testing.fixture(), "early", "early", %{})
+    {:ok, receipt} = Loom.submit(i, @context, submission)
     {:ok, _} = pause(i, "draft-review", "reject", true, %{mode: :reject})
+    assert {:ok, ^receipt} = Loom.submit(i, @context, submission)
+
+    assert {:error, %{code: :idempotency_conflict}} =
+             Loom.submit(i, @context, %{submission | input: %{"changed" => true}})
+
+    {:ok, early} = Loom.get(i, @context, receipt.workflow_id)
+    {:ok, _} = Loom.cancel(i, @context, Loom.Workflow.cancellation(early, "cancel-early", "done"))
 
     assert {:error, %{code: :definition_paused}} =
              Loom.submit(

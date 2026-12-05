@@ -58,7 +58,7 @@ submit_scheduled(Registry, Options, Context, Command) ->
                             Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
                             loom_project_sup_sup:start_project(Manager, Project, loom_workflow:tasks(Project), Options)
                         end)));
-                Error -> Error
+                Error -> replayed(Options, Context, Command, Error)
             end;
             Error -> Error
         end;
@@ -128,7 +128,7 @@ admit(Instance, Options, Context, Command) ->
                         loom_flow:wrap(Options, Context, Command, fun(Project) ->
                             loom_instance:start_project(Instance, Project, loom_workflow:tasks(Project))
                         end))));
-                Error -> Error
+                Error -> replayed(Options, Context, Command, Error)
             end;
         Error -> Error
     end.
@@ -465,6 +465,13 @@ authorize_unpaused(Options, Context, Command) ->
             end;
         Error -> Error
     end.
+
+%% A definition paused to reject new runs still answers a submission that
+%% repeats one accepted before the pause with its receipt: a client retrying a
+%% lost reply must learn its run exists. Only a new run is refused.
+replayed(Options, Context, Command, {error, #{code := definition_paused}} = Refused) ->
+    start_with(Options, Context, Command, fun(_) -> Refused end);
+replayed(_, _, _, Error) -> Error.
 
 %% A run is held by a delayed start, a definition pause or flow control.
 cancel_held(Prepared, Options, Audit) ->

@@ -160,6 +160,9 @@ gauges. During an incident, `Loom.set_definition_pause/3` holds new runs of one 
 in a bounded backlog without draining the instance, then releases them at a set rate
 on resume; `max_hold_ms` discards runs that would start on stale input. A submission's
 own `ttl_ms` does the same per run, for runs held by a definition pause or flow control.
+A submission that repeats one accepted before the pause (same command ID and content)
+still gets its original receipt, even when the pause rejects new runs, so a client
+retrying a lost reply learns that its run exists.
 
 For alerting, configure `notification: %{types: [:run_failed, :run_suspended,
 :approval_needed, :budget_blocked], adapter: MyApp.Notifier}`. Each notification
