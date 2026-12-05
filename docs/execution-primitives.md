@@ -1307,6 +1307,11 @@ While a run is paused:
   run, the attempt ends and frees its worker, and the step waits. A call that
   already began records its result; recorded results are still returned.
 - A step that is not journaled finishes its current attempt.
+- A remote attempt no worker has started cannot start: `start` is refused with
+  `run_paused` (the run's pending list leaves it out; discovery may still list
+  it, and a claim is allowed). The claim holds until its lease lapses, and the
+  same attempt is offered again after the unpause. A worker that already
+  started runs on, and its report is taken.
 - The run reports status `paused` (also as a list filter) and `pause` with the
   `reason`, `actor_id` and `paused_at_unix_ms`; `workflow_paused` and
   `workflow_unpaused` are in its events. It can still be cancelled.

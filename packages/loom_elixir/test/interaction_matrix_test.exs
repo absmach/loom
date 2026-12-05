@@ -60,6 +60,12 @@ defmodule LoomInteractionMatrixTest do
     end
   end
 
+  # Runs only on remote workers.
+  defmodule NeverHere do
+    @behaviour Loom.Operation
+    def execute(_, _), do: raise("a remote step ran in the instance")
+  end
+
   @context %{
     schema_version: 1,
     scope: %{application: "sdk", tenant: "t", resource: "matrix"},
@@ -98,6 +104,13 @@ defmodule LoomInteractionMatrixTest do
           options: %{owner: self()},
           effect: :idempotent_mutation,
           journaled: true
+        },
+        {"remote", "1"} => %{
+          module: NeverHere,
+          options: %{},
+          effect: :idempotent_mutation,
+          dispatch: :remote,
+          lease_ms: 3000
         }
       }
     ]
@@ -415,5 +428,130 @@ defmodule LoomInteractionMatrixTest do
     eventually(fn -> question(i, run) end)
     eventually(fn -> match?({:ok, _}, answer(i, run, "after", %{"ok" => "late"})) end)
     assert output(i, run) == %{"answer" => %{"ok" => "late"}, "count" => 1}
+  end
+
+  # Remote workers against pause, cancel and parents.
+
+  defp remote(d, id, deps),
+    do: Loom.Workflow.operation(d, id, "remote", "1", input: %{}, dependencies: deps)
+
+  defp offered(i, run) do
+    eventually(fn ->
+      case Loom.Workers.pending(i, @context, %{workflow_id: run}) do
+        {:ok, %{attempts: [%{attempt_id: a}]}} -> a
+        _ -> nil
+      end
+    end)
+  end
+
+  defp claim(run, attempt, claim), do: %{workflow_id: run, attempt_id: attempt, claim_id: claim}
+
+  defp finish(i, command) do
+    Loom.Workers.complete(
+      i,
+      @context,
+      Map.merge(command, %{outcome: :completed, output: %{"ok" => true}, receipt_ref: "w"})
+    )
+  end
+
+  test "a remote step a worker finishes while paused releases its dependents only on unpause",
+       %{i: i} do
+    run = submit(i, new("remote-pause") |> remote("r", []) |> work("b", ["r"]), "remote-pause")
+    worker = claim(run, offered(i, run), "w")
+    assert {:ok, _} = Loom.Workers.claim(i, @context, worker)
+    assert {:ok, _} = Loom.Workers.start(i, @context, worker)
+    pause(i, run)
+
+    # The worker was already running: its report is still taken.
+    assert {:ok, _} = finish(i, worker)
+    eventually(fn -> step(i, run, "r").status == :completed end)
+    Process.sleep(300)
+    assert status(i, run) == :paused
+    refute_received {:ran, ^run, "b"}
+
+    unpause(i, run)
+    assert_receive {:ran, ^run, "b"}, 5_000
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+  end
+
+  test "a remote step is not started while its run is paused", %{i: i} do
+    run = submit(i, new("remote-held") |> remote("r", []), "remote-held")
+    worker = claim(run, offered(i, run), "w")
+    assert {:ok, _} = Loom.Workers.claim(i, @context, worker)
+    pause(i, run)
+
+    # Claimed before the pause, but not yet permitted to execute.
+    assert {:error, %{code: :run_paused}} = Loom.Workers.start(i, @context, worker)
+    assert {:ok, %{attempts: []}} = Loom.Workers.pending(i, @context, %{workflow_id: run})
+    Process.sleep(200)
+    assert status(i, run) == :paused
+
+    unpause(i, run)
+    worker = claim(run, offered(i, run), "again")
+
+    eventually(fn ->
+      match?({:ok, _}, Loom.Workers.claim(i, @context, worker)) and
+        match?({:ok, _}, Loom.Workers.start(i, @context, worker))
+    end)
+
+    assert {:ok, _} = finish(i, worker)
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+  end
+
+  test "cancelling a run ends a claimed remote attempt no worker started", %{i: i} do
+    run = submit(i, new("remote-cancel") |> remote("r", []), "remote-cancel")
+    worker = claim(run, offered(i, run), "w")
+    assert {:ok, _} = Loom.Workers.claim(i, @context, worker)
+
+    {:ok, s} = Loom.get(i, @context, run)
+    {:ok, _} = Loom.cancel(i, @context, Loom.Workflow.cancellation(s, "stop", "matrix"))
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :cancelled, timeout: 10_000)
+
+    assert [%{status: :cancelled}] = hd(done.steps).attempts
+    assert {:error, _} = Loom.Workers.start(i, @context, worker)
+    assert {:ok, %{attempts: []}} = Loom.Workers.pending(i, @context, %{workflow_id: run})
+  end
+
+  test "cancelling a parent ends its child's remote attempt", %{i: i} do
+    child = new("remote-child") |> remote("r", [])
+    parent = submit(i, new("parent") |> Loom.Workflow.child("kid", child, %{}), "remote-parent")
+
+    kid =
+      eventually(fn ->
+        {:ok, %{workflows: list}} = Loom.list(i, @context, search: "remote-child")
+
+        case list do
+          [%{workflow_id: id}] -> id
+          _ -> nil
+        end
+      end)
+
+    worker = claim(kid, offered(i, kid), "w")
+    assert {:ok, _} = Loom.Workers.claim(i, @context, worker)
+    {:ok, s} = Loom.get(i, @context, parent)
+    {:ok, _} = Loom.cancel(i, @context, Loom.Workflow.cancellation(s, "stop", "matrix"))
+    {:ok, _} = Loom.Testing.await_status(i, @context, parent, :cancelled, timeout: 10_000)
+    {:ok, _} = Loom.Testing.await_status(i, @context, kid, :cancelled, timeout: 10_000)
+    assert {:error, _} = Loom.Workers.start(i, @context, worker)
+  end
+
+  test "a claim that lapses while paused is offered again after the unpause", %{i: i} do
+    run = submit(i, new("remote-lapse") |> remote("r", []), "remote-lapse")
+    attempt = offered(i, run)
+    gone = claim(run, attempt, "gone")
+    assert {:ok, _} = Loom.Workers.claim(i, @context, gone)
+    pause(i, run)
+    Process.sleep(3_500)
+    unpause(i, run)
+
+    # The same attempt, to a new worker; the lapsed claim is good for nothing.
+    assert offered(i, run) == attempt
+    assert {:error, _} = Loom.Workers.start(i, @context, gone)
+    next = claim(run, attempt, "next")
+    assert {:ok, _} = Loom.Workers.claim(i, @context, next)
+    assert {:ok, _} = Loom.Workers.start(i, @context, next)
+    assert {:ok, _} = finish(i, next)
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+    assert [%{attempt_id: ^attempt, status: :completed}] = hd(done.steps).attempts
   end
 end

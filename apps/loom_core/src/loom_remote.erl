@@ -41,7 +41,7 @@ pending(O, C, Id) ->
                 Items = [#{attempt_id => E#execution.id, operation => maps:get(operation, I),
                     operation_version => maps:get(operation_version, I)} ||
                     E = #execution{status = running, result = #{intent := I, remote_worker := #{state := queued}}} <- Rows,
-                    P#project.status =:= active, now_ms() < maps:get(deadline_unix_ms, I)],
+                    P#project.status =:= active, not paused(P), now_ms() < maps:get(deadline_unix_ms, I)],
                 {ok, #{schema_version => 1, workflow_id => Id, attempts => Items}};
             Error -> Error end;
         Error -> Error
@@ -167,8 +167,8 @@ runtime(Action,O,Cmd,P,E,R)->
 start(O, P, E, R) ->
     case maps:find(start_reply, R) of
         {ok, Reply} -> {ok, Reply};
-        error -> case live(P, E, R) andalso maps:get(state, R) =:= claimed of
-            true ->
+        error -> case {live(P, E, R) andalso maps:get(state, R) =:= claimed, paused(P)} of
+            {true, false} ->
                 Reply = #{schema_version => 1, started => true, lease_until_unix_ms => maps:get(lease_until, R)},
                 I = maps:get(intent, E#execution.result),
                 %% An injected lease loss (loom_fault): the worker runs on as a zombie.
@@ -177,7 +177,11 @@ start(O, P, E, R) ->
                     false -> maps:get(lease_until, R)
                 end,
                 save(O, E, R#{state => started, start_reply => Reply, lease_until => Lease}), {ok, Reply};
-            false -> err(lease_expired) end
+            %% A paused run starts nothing: the claim holds until its lease lapses,
+            %% and the attempt is offered again after the unpause.
+            {true, true} -> err(run_paused);
+            {false, _} -> err(lease_expired)
+        end
     end.
 heartbeat(O, Cmd, P, E, R) ->
     Seq = maps:get(sequence, Cmd), Last = maps:get(sequence, R),
@@ -266,18 +270,26 @@ await(O, I, Delay) ->
         {_, false, error} when map_get(state, R) =:= claimed, not is_map_key(start_reply, R),
                 E#execution.status =:= running, P#project.status =:= active,
                 not map_get(cancel_requested, R) ->
-            case release_unstarted(O, E#execution.id) of
-                released -> loom_remote_wake:notify(maps:get(instance_id, I), maps:get(scope, I));
-                kept -> timer:sleep(100)
-            end,
-            await(O, I, 100);
+            case paused(P) of
+                %% A paused run starts nothing: the claim waits for the unpause,
+                %% and is released then.
+                true -> await_change(O, I, Delay);
+                false ->
+                    case release_unstarted(O, E#execution.id) of
+                        released -> loom_remote_wake:notify(maps:get(instance_id, I), maps:get(scope, I));
+                        kept -> timer:sleep(100)
+                    end,
+                    await(O, I, 100)
+            end;
         {_, false, _} -> uncertain(I);
-        _ ->
-            case loom_remote_wake:pause(Delay) of
-                woken -> await(O, I, 100);
-                timeout -> await(O, I, min(Delay * 2, 1000))
-            end
+        _ -> await_change(O, I, Delay)
     end.
+await_change(O, I, Delay) ->
+    case loom_remote_wake:pause(Delay) of
+        woken -> await(O, I, 100);
+        timeout -> await(O, I, min(Delay * 2, 1000))
+    end.
+paused(P) -> maps:is_key(pause, loom_workflow:metadata(P)).
 release_unstarted(O, Id) ->
     Store = loom_services:store(O),
     loom_store:transaction(Store, fun() ->
