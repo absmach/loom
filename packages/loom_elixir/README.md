@@ -752,8 +752,12 @@ collects matching events instead and starts one run per batch, when it holds
 `max_size` events or `timeout_ms` after its first event, separately for each value
 at the `key` path. The run's input is `%{"events" => [...], "trigger_id", "params",
 "batch" => %{"key", "size"}}`, and publishing reports `status: :batched` until the
-event's batch starts a run. A batch holds at most 256 KiB of events; an event ID the
-trigger already batched is ignored.
+event's batch starts a run. A batch holds at most 256 KiB of events. The trigger
+remembers every event it took for at least 7 days, however many follow: publishing
+one again in that time adds nothing and replies with `duplicate: true`, `:batched`
+while its batch is open, then the run the batch started (or why it was rejected).
+The same event ID with a different payload is `idempotency_conflict`. After the
+window the ID is new to the trigger again.
 
 A long agent or chat session can outgrow one run's journal (256 entries, 64 pauses,
 1 MiB of results per step) or deadline. `Loom.Journal.continue_as_new(options, input)`

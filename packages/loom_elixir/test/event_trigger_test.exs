@@ -64,6 +64,16 @@ defmodule LoomEventTriggerTest do
   defp publish(i, id, type, payload, context \\ @context),
     do: Loom.publish_event(i, context, %{event_id: id, type: type, payload: payload})
 
+  defp flush_loop(registry, options, parent) do
+    :loom_event_batch.flush_due(registry, options)
+
+    receive do
+      :stop -> send(parent, :stopped)
+    after
+      0 -> flush_loop(registry, options, parent)
+    end
+  end
+
   defp by_trigger(runs), do: Map.new(runs, &{&1.trigger_id, &1})
 
   test "matching triggers start one run each; republishing returns the same runs", %{i: i} do
@@ -186,6 +196,17 @@ defmodule LoomEventTriggerTest do
     assert output["batch"] == %{"key" => "a", "size" => 3}
     assert output["trigger_id"] == "digest"
 
+    # A redelivered event answers with the run its batch started; the same ID
+    # with another payload is a conflict, not silently dropped.
+    {:ok, %{runs: [%{status: :accepted, workflow_id: ^full, duplicate: true}]}} =
+      publish(i, "c1", "comment.added", %{"post" => "a"})
+
+    {:ok, %{runs: [%{status: :rejected, reason: :idempotency_conflict}]}} =
+      publish(i, "c1", "comment.added", %{"post" => "a", "edited" => true})
+
+    {:ok, %{runs: [%{status: :rejected, reason: :idempotency_conflict}]}} =
+      publish(i, "c3", "comment.added", %{"post" => "b", "edited" => true})
+
     # Post "b" times out with one event and still starts its run.
     run =
       Enum.find_value(1..100, fn _ ->
@@ -198,6 +219,100 @@ defmodule LoomEventTriggerTest do
 
     {:ok, timed} = Loom.Testing.await_status(i, @context, run, :completed)
     assert hd(timed.steps).output["batch"] == %{"key" => "b", "size" => 1}
+  end
+
+  test "a batch the flush submits first still answers its publisher with the run", %{i: i} do
+    {:ok, _} =
+      trigger(i, "each", "tick.added", "each", batch: %{max_size: 1, timeout_ms: 1000})
+
+    options = :loom_instance.options(i)
+    {:loom_service, registry, _} = options.job_sup
+    parent = self()
+
+    # Flush as fast as possible beside the publisher, so a batch sealed by a
+    # publish is often submitted by the flush before the publisher gets to it.
+    flushers =
+      for _ <- 1..2 do
+        spawn_link(fn -> flush_loop(registry, options, parent) end)
+      end
+
+    replies =
+      for n <- 1..150 do
+        {:ok, %{runs: [reply]}} = publish(i, "t#{n}", "tick.added", %{"n" => n})
+        reply
+      end
+
+    for f <- flushers, do: send(f, :stop)
+    for _ <- flushers, do: assert_receive(:stopped, 5_000)
+
+    refute Enum.any?(replies, &(&1.status != :accepted)),
+           inspect(Enum.reject(replies, &(&1.status == :accepted)))
+  end
+
+  test "a batch trigger remembers its events for 7 days however many follow, then forgets them",
+       %{i: i} do
+    Loom.Clock.virtual()
+    on_exit(fn -> :loom_clock.virtual(false) end)
+
+    {:ok, _} =
+      trigger(i, "many", "item.added", "many", batch: %{max_size: 100, timeout_ms: 3_600_000})
+
+    replies =
+      for n <- 1..1_100 do
+        {:ok, %{runs: [reply]}} = publish(i, "m#{n}", "item.added", %{"n" => n})
+        reply
+      end
+
+    %{workflow_id: first} = Enum.find(replies, &(&1.status == :accepted))
+    assert Enum.count(replies, &(&1.status == :accepted)) == 11
+
+    # 1,099 events later the first one is still known: a redelivery answers with its run.
+    again = fn -> publish(i, "m1", "item.added", %{"n" => 1}) end
+    {:ok, %{runs: [%{status: :accepted, workflow_id: ^first, duplicate: true}]}} = again.()
+
+    day = 86_400_000
+    {:ok, _} = Loom.Clock.advance(6 * day)
+    {:ok, %{runs: [%{status: :accepted, workflow_id: ^first, duplicate: true}]}} = again.()
+
+    # Past the window the flush forgets it, and the same ID opens a new batch.
+    {:ok, _} = Loom.Clock.advance(2 * day)
+    options = :loom_instance.options(i)
+    {:loom_service, registry, _} = options.job_sup
+    for _ <- 1..3, do: :ok = :loom_event_batch.flush_due(registry, options)
+
+    {:ok, %{runs: [reply]}} = again.()
+    assert %{status: :batched, batch_size: 1} = reply
+    refute Map.has_key?(reply, :duplicate)
+
+    # That batch is a new run, not a replay of the first batch's submission.
+    {:ok, _} = Loom.Clock.advance(3_600_000)
+    :ok = :loom_event_batch.flush_due(registry, options)
+
+    {:ok, %{runs: [%{status: :accepted, workflow_id: second, duplicate: true}]}} = again.()
+    assert second != first
+    {:ok, done} = Loom.Testing.await_status(i, @context, second, :completed)
+    assert hd(done.steps).output["batch"]["size"] == 1
+  end
+
+  test "event IDs a batch trigger took before per-event records are still known", %{i: i} do
+    {:ok, _} =
+      trigger(i, "older", "note.added", "older", batch: %{max_size: 2, timeout_ms: 60_000})
+
+    # The list earlier versions kept: the last 1000 event IDs, nothing else.
+    store = :loom_services.store(:loom_instance.options(i))
+    legacy = {:event_batch_seen, @context.scope, "older"}
+    :ok = :loom_store.put(store, :capacity_controls, {:capacity_control, legacy, %{ids: ["n1", "n0"]}})
+
+    {:ok, %{runs: [%{status: :batched, duplicate: true}]}} =
+      publish(i, "n1", "note.added", %{"text" => "hello"})
+
+    assert {:error, :not_found} = :loom_store.get(store, :capacity_controls, legacy)
+
+    {:ok, %{runs: [%{status: :batched, duplicate: true}]}} =
+      publish(i, "n0", "note.added", %{"text" => "edited"})
+
+    {:ok, %{runs: [%{status: :batched, batch_size: 1}]}} =
+      publish(i, "n2", "note.added", %{"text" => "new"})
   end
 
   test "filters declare exactly one comparison", %{i: i} do

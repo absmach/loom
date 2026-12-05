@@ -15,7 +15,11 @@ defmodule Loom.EventTrigger do
   per value at that path. The run input is `%{"events" => [%{"id", "type",
   "payload"}], "trigger_id", "params", "batch" => %{"key", "size"}}`; publishing
   reports `status: :batched` until the event's batch starts a run. A batch holds at
-  most 256 KiB of events, and an event ID the trigger already batched is ignored.
+  most 256 KiB of events. The trigger remembers every event it took for at least 7
+  days: publishing one again in that time adds nothing and replies with
+  `duplicate: true`, `:batched` while its batch is open, then the batch's run (or
+  why it was rejected); the same event ID with a different payload is
+  `idempotency_conflict`.
   """
   def create(definition, trigger_id, command_id, event_type, options) do
     %{
