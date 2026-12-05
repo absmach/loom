@@ -20,6 +20,8 @@ defmodule LoomScenarioFuzzTest do
     def schedule_history(i, c, id), do: retry(fn -> Loom.schedule_history(i, c, id) end)
     def definition_pause(i, c, name), do: retry(fn -> Loom.definition_pause(i, c, name) end)
     def pending(i, c, query), do: retry(fn -> Loom.Workers.pending(i, c, query) end)
+    def circuit_breakers(i, c), do: retry(fn -> Loom.circuit_breakers(i, c) end)
+    def rate_limits(i, c), do: retry(fn -> Loom.rate_limits(i, c) end)
     def discover(i, c, query), do: retry(fn -> Loom.Workers.discover(i, c, query) end)
 
     defp retry(read, deadline \\ nil, backoff \\ 20) do
@@ -107,8 +109,14 @@ defmodule LoomScenarioFuzzTest do
       :ets.update_counter(ledger, {:attempt, envelope.attempt_id}, 1, {nil, 0})
       calls = envelope.input["step"]["calls"] || 1
 
+      guard =
+        if envelope.input["step"]["breaker"], do: [circuit_breaker: "fuzz-dep"], else: []
+
       charges =
         for n <- 1..calls do
+          if envelope.input["step"]["rate"],
+            do: {:ok, _} = Loom.Journal.rate_limit(options, "rate-#{n}", "fuzz-rate", wait_ms: 300)
+
           {:ok, charge} =
             Loom.Journal.step(
               options,
@@ -124,7 +132,7 @@ defmodule LoomScenarioFuzzTest do
               if(envelope.input["step"]["undo"],
                 do: [compensate: %{operation: "undo", operation_version: "1"}],
                 else: []
-              )
+              ) ++ guard
             )
 
           charge
@@ -371,6 +379,10 @@ defmodule LoomScenarioFuzzTest do
       authorization: %{module: Policy, options: %{}},
       fault_injection: true,
       restart_recovery: recovery,
+      rate_limits: %{"fuzz-rate" => %{limit: 3, period_ms: 1_000}},
+      circuit_breakers: %{
+        "fuzz-dep" => %{failure_threshold: 2, window_ms: 10_000, open_ms: 1_000, max_open_ms: 2_000}
+      },
       operations: %{
         {"work", "1"} => %{module: Work, options: options, effect: :idempotent_mutation},
         {"lookup", "1"} => %{module: Lookup, options: options, effect: :read_only},
@@ -421,6 +433,9 @@ defmodule LoomScenarioFuzzTest do
       messages: %{},
       claims: %{},
       schedules: %{},
+      # Operator overrides of the breaker: {state, asked_at, answered_at}.
+      overrides: [],
+      max_rate: 3,
       submissions: [],
       decisions: [],
       seen: %{},
@@ -478,13 +493,16 @@ defmodule LoomScenarioFuzzTest do
             fail = Enum.random([0, 0, 0, 1, 2])
             retry = if fail > 0, do: [retry: %{max_attempts: 3, initial_delay_ms: 50}], else: []
             undo = if Enum.random(1..3) == 1, do: [compensate: @undo], else: []
+            rate = if Enum.random(1..2) == 1, do: [rate_limits: [%{limiter: "fuzz-rate"}]], else: []
+            guard = if Enum.random(1..2) == 1, do: [circuit_breaker: "fuzz-dep"], else: []
 
             Loom.Workflow.operation(
               d,
               id,
               "work",
               "1",
-              [input: %{"name" => id, "fail" => fail}, dependencies: deps] ++ retry ++ undo
+              [input: %{"name" => id, "fail" => fail}, dependencies: deps] ++
+                retry ++ undo ++ rate ++ guard
             )
 
           :remote ->
@@ -500,7 +518,12 @@ defmodule LoomScenarioFuzzTest do
 
           :charge ->
             Loom.Workflow.operation(d, id, "charge", "1",
-              input: %{"calls" => Enum.random(1..3), "undo" => Enum.random([true, false])},
+              input: %{
+                "calls" => Enum.random(1..3),
+                "undo" => Enum.random([true, false]),
+                "rate" => Enum.random(1..3) == 1,
+                "breaker" => Enum.random(1..3) == 1
+              },
               dependencies: deps
             )
 
@@ -608,9 +631,14 @@ defmodule LoomScenarioFuzzTest do
   defp child_definition do
     c =
       new("fuzz-child")
-      |> Loom.Workflow.operation("c1", "work", "1",
-        input: %{"name" => "c1", "fail" => Enum.random([0, 0, 1])},
-        retry: %{max_attempts: 3, initial_delay_ms: 50}
+      |> Loom.Workflow.operation(
+        "c1",
+        "work",
+        "1",
+        [
+          input: %{"name" => "c1", "fail" => Enum.random([0, 0, 1])},
+          retry: %{max_attempts: 3, initial_delay_ms: 50}
+        ] ++ if(Enum.random([true, false]), do: [circuit_breaker: "fuzz-dep"], else: [])
       )
 
     if Enum.random([true, false]), do: Loom.Workflow.wait(c, "c2", "go", 600_000, ["c1"]), else: c
@@ -644,7 +672,9 @@ defmodule LoomScenarioFuzzTest do
       {:breakpoint, 2},
       {:resolve, 1},
       {:hold_definition, 2},
-      {:schedule, 2}
+      {:schedule, 2},
+      {:breaker, 2},
+      {:rate_limit, 1}
     ]
 
     weighted = if durable?(state.spec), do: [{:restart, 2} | weighted], else: weighted
@@ -686,6 +716,49 @@ defmodule LoomScenarioFuzzTest do
   end
 
   defp run_action(:resubmit, %{submissions: []} = state, _), do: {:skip, state}
+
+  # An operator forces the breaker open or closed, or hands it back to its
+  # failures (auto). The times bracket the command for the checks.
+  defp run_action(:breaker, state, n) do
+    target = Enum.random([:open, :open, :closed, :auto])
+    asked = System.system_time(:millisecond)
+
+    result =
+      Loom.set_circuit_breaker(state.i, state.ctx, %{
+        command_id: "breaker-#{n}",
+        circuit_breaker: "fuzz-dep",
+        state: target,
+        reason: "fuzz"
+      })
+
+    answered = System.system_time(:millisecond)
+
+    overrides =
+      if match?({:ok, _}, result),
+        do: state.overrides ++ [{target, asked, answered}],
+        else: state.overrides
+
+    {result, %{state | overrides: overrides}}
+  end
+
+  # The provider changes the limit at runtime.
+  defp run_action(:rate_limit, state, n) do
+    {:ok, %{revision: revision}} = Reads.rate_limits(state.i, state.ctx)
+    limit = Enum.random(1..5)
+
+    result =
+      Loom.set_rate_limit(state.i, state.ctx, %{
+        command_id: "rate-#{n}",
+        expected_revision: revision,
+        limiter: "fuzz-rate",
+        limit: limit,
+        period_ms: 1_000,
+        reason: "fuzz"
+      })
+
+    max_rate = if match?({:ok, _}, result), do: max(state.max_rate, limit), else: state.max_rate
+    {result, %{state | max_rate: max_rate}}
+  end
 
   # Create a one-off or a short interval schedule (random overlap and misfire
   # policies), or disable one. Its runs join the scenario like any other.
@@ -1447,6 +1520,7 @@ defmodule LoomScenarioFuzzTest do
 
     check_crashes(state)
     check_schedules(state)
+    check_breaker(state)
     check_attempts(state)
     %{state | seen: seen}
   end
@@ -1535,6 +1609,23 @@ defmodule LoomScenarioFuzzTest do
 
   # Workers come back first and report on every claim they still hold.
   defp settle(state) do
+    state =
+      if state.overrides != [] do
+        asked = System.system_time(:millisecond)
+
+        {:ok, _} =
+          Loom.set_circuit_breaker(state.i, state.ctx, %{
+            command_id: "settle-breaker",
+            circuit_breaker: "fuzz-dep",
+            state: :auto,
+            reason: "settle"
+          })
+
+        %{state | overrides: state.overrides ++ [{:auto, asked, System.system_time(:millisecond)}]}
+      else
+        state
+      end
+
     for {id, %{enabled: true}} <- state.schedules do
       {:ok, snap} = Reads.schedule(state.i, state.ctx, id)
 
@@ -1765,6 +1856,8 @@ defmodule LoomScenarioFuzzTest do
     check_branches(state, snaps)
     check_agents(state, snaps)
     check_remote(state, snaps)
+    check_overrides(state, snaps)
+    check_rate(state, snaps)
 
     for snap <- Map.values(snaps),
         snap.status == :completed,
@@ -1919,6 +2012,76 @@ defmodule LoomScenarioFuzzTest do
         is_integer(a.queued_at_unix_ms) and a.queued_at_unix_ms < at do
       fail!(state, "#{snap.workflow_id} queued #{a.attempt_id} at #{a.queued_at_unix_ms}, before its start at #{at}")
     end
+  end
+
+  defp check_breaker(state) do
+    {:ok, %{circuit_breakers: breakers}} = Reads.circuit_breakers(state.i, state.ctx)
+    [b] = Enum.filter(breakers, &(&1.name == "fuzz-dep"))
+
+    unless b.state in [:closed, :open, :half_open] and b.probes_in_flight <= b.config.probes,
+      do: fail!(state, "breaker reads #{inspect(b)}")
+
+    case List.last(state.overrides) do
+      {forced, _, _} when forced in [:open, :closed] ->
+        unless b.state == forced and b.override == forced,
+          do: fail!(state, "breaker forced #{forced} reads #{inspect(b)}")
+
+      _ ->
+        :ok
+    end
+  end
+
+  # Steps of the runs the tester submitted, with their definitions.
+  defp guarded_attempts(state, snaps, guarded?) do
+    for {run, d} <- state.defs,
+        snap = snaps[run],
+        snap != nil,
+        s <- d.steps,
+        guarded?.(s),
+        step = Enum.find(snap.steps, &(&1.id == s.id)),
+        step != nil,
+        Map.get(step, :reused) != true,
+        a <- step.attempts,
+        is_integer(a.queued_at_unix_ms),
+        do: {run, step.id, a}
+  end
+
+  # While an operator held the breaker open, no step guarded by it queued an
+  # attempt.
+  defp check_overrides(state, snaps) do
+    windows =
+      state.overrides
+      |> Enum.zip(Enum.drop(state.overrides, 1) ++ [{:end, :infinity, :infinity}])
+      |> Enum.flat_map(fn
+        {{:open, _, from}, {_, until, _}} -> [{from, until}]
+        _ -> []
+      end)
+
+    for {run, step, a} <- guarded_attempts(state, snaps, &(&1[:circuit_breaker] == "fuzz-dep")),
+        {from, until} <- windows,
+        a.queued_at_unix_ms > from and a.queued_at_unix_ms < until do
+      fail!(
+        state,
+        "#{run} #{step} queued #{a.attempt_id} at #{a.queued_at_unix_ms} while the breaker was forced open (#{from}..#{until})"
+      )
+    end
+  end
+
+  # A bucket holds at most `limit` units and refills `limit` a second, so no
+  # second admits more than twice the largest limit it ever had.
+  defp check_rate(state, snaps) do
+    times =
+      guarded_attempts(state, snaps, &(&1[:rate_limits] != nil))
+      |> Enum.map(fn {_, _, a} -> a.queued_at_unix_ms end)
+      |> Enum.sort()
+
+    busiest =
+      times
+      |> Enum.map(fn t -> Enum.count(times, &(&1 >= t and &1 < t + 1_000)) end)
+      |> Enum.max(fn -> 0 end)
+
+    if busiest > 2 * state.max_rate,
+      do: fail!(state, "#{busiest} rate-limited attempts in one second, limit #{state.max_rate}")
   end
 
   defp check_schedules(state) do
@@ -2251,10 +2414,15 @@ defmodule LoomScenarioFuzzTest do
       end)
 
     ignored = :ets.info(state.crashes, :size)
+    by_run = Map.new(snaps, &{&1.workflow_id, &1})
+    guarded = length(guarded_attempts(state, by_run, &(&1[:circuit_breaker] == "fuzz-dep")))
+    rated = length(guarded_attempts(state, by_run, &(&1[:rate_limits] != nil)))
+    {:ok, %{circuit_breakers: [breaker]}} = Reads.circuit_breakers(state.i, state.ctx)
 
     IO.puts(
       "seed #{state.seed}: #{map_size(state.runs)} runs (#{kinds}) cached=#{cached} " <>
         "recovery=#{state.spec[:restart_recovery]} #{finals} " <>
+        "guarded=#{guarded} opened=#{breaker.opened_count} rated=#{rated} " <>
         "reports=#{ignored} | #{actions}"
     )
   end
