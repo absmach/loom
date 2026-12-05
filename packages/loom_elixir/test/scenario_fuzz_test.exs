@@ -22,6 +22,7 @@ defmodule LoomScenarioFuzzTest do
     def pending(i, c, query), do: retry(fn -> Loom.Workers.pending(i, c, query) end)
     def circuit_breakers(i, c), do: retry(fn -> Loom.circuit_breakers(i, c) end)
     def rate_limits(i, c), do: retry(fn -> Loom.rate_limits(i, c) end)
+    def worker_build(i, c), do: retry(fn -> Loom.worker_build(i, c) end)
     def discover(i, c, query), do: retry(fn -> Loom.Workers.discover(i, c, query) end)
 
     defp retry(read, deadline \\ nil, backoff \\ 20) do
@@ -674,14 +675,44 @@ defmodule LoomScenarioFuzzTest do
       {:hold_definition, 2},
       {:schedule, 2},
       {:breaker, 2},
-      {:rate_limit, 1}
+      {:rate_limit, 1},
+      {:worker_build, 2}
     ]
 
     weighted = if durable?(state.spec), do: [{:restart, 2} | weighted], else: weighted
+    state = expire_schedules(state)
     action = pick(weighted)
     {result, state} = run_action(action, state, n)
     check_shape(state, action, result)
     %{state | log: [{n, action, summarize(result)} | state.log]}
+  end
+
+  # A schedule runs for 5 to 15 s, then is disabled: one firing every second
+  # for a whole scenario would start a thousand runs.
+  defp expire_schedules(state) do
+    now = System.monotonic_time(:millisecond)
+
+    Enum.reduce(state.schedules, state, fn
+      {id, %{enabled: true, until: until}}, state when now > until ->
+        {:ok, snap} = Reads.schedule(state.i, state.ctx, id)
+
+        off =
+          not snap.enabled or
+            match?(
+              {:ok, _},
+              Loom.set_schedule(
+                state.i,
+                state.ctx,
+                Loom.Schedule.change(snap, "expire-#{id}-#{now}", false, "fuzz")
+              )
+            )
+
+        # Refused (its revision moved on): tried again before the next action.
+        if off, do: put_in(state.schedules[id].enabled, false), else: state
+
+      _, state ->
+        state
+    end)
   end
 
   defp pick(weighted) do
@@ -697,8 +728,10 @@ defmodule LoomScenarioFuzzTest do
     d = definition(n)
     command = Loom.Workflow.submission(d, "sub-#{n}", "run-#{n}", %{}, submit_options(n))
     {:ok, gate} = Reads.definition_pause(state.i, state.ctx, d.name)
+    {:ok, setting} = Reads.worker_build(state.i, state.ctx)
     result = Loom.submit(state.i, state.ctx, command)
     held(state, gate, result)
+    pinned(state, setting, result)
 
     case result do
       {:ok, %{workflow_id: run} = receipt} ->
@@ -716,6 +749,32 @@ defmodule LoomScenarioFuzzTest do
   end
 
   defp run_action(:resubmit, %{submissions: []} = state, _), do: {:skip, state}
+
+  # Deploy: make b1, b2 or no build current, sometimes ramping the other build
+  # to half the new runs, rolled back once half of two or more of them fail.
+  defp run_action(:worker_build, state, n) do
+    {:ok, setting} = Reads.worker_build(state.i, state.ctx)
+    current = Enum.random(["b1", "b2", :null])
+
+    command = %{
+      command_id: "build-#{n}",
+      expected_revision: setting.revision,
+      current: current,
+      reason: "fuzz"
+    }
+
+    command =
+      if current != :null and :rand.uniform(2) == 1,
+        do:
+          Map.put(command, :ramp, %{
+            build: if(current == "b1", do: "b2", else: "b1"),
+            percent: 50,
+            rollback: %{min_runs: 2, max_failure_percent: 50}
+          }),
+        else: Map.put(command, :ramp, :null)
+
+    {Loom.set_worker_build(state.i, state.ctx, command), state}
+  end
 
   # An operator forces the breaker open or closed, or hands it back to its
   # failures (auto). The times bracket the command for the checks.
@@ -805,7 +864,12 @@ defmodule LoomScenarioFuzzTest do
 
       schedules =
         if match?({:ok, _}, result),
-          do: Map.put(state.schedules, id, %{kind: kind, enabled: true}),
+          do:
+            Map.put(state.schedules, id, %{
+              kind: kind,
+              enabled: true,
+              until: System.monotonic_time(:millisecond) + Enum.random(5_000..15_000)
+            }),
           else: state.schedules
 
       {result, %{state | schedules: schedules}}
@@ -857,6 +921,21 @@ defmodule LoomScenarioFuzzTest do
        })
      ), state}
   end
+
+  defp pinned(state, setting, {:ok, %{workflow_id: run}}) do
+    {:ok, snap} = Reads.get(state.i, state.ctx, run)
+
+    allowed =
+      case setting.ramp do
+        %{build: ramp} -> [setting.current, ramp]
+        _ -> [setting.current]
+      end
+
+    unless snap.worker_build in allowed,
+      do: fail!(state, "#{run} pinned to #{inspect(snap.worker_build)}; the setting allows #{inspect(allowed)}")
+  end
+
+  defp pinned(_, _, _), do: :ok
 
   # A paused definition refuses (reject) or holds (hold) a new run: held, it
   # has started no step.
@@ -1025,9 +1104,16 @@ defmodule LoomScenarioFuzzTest do
       state = %{state | claims: Map.delete(state.claims, attempt)}
       {finish(state, claim, n), state}
     else
-      case pending(state) do
-        [] -> {:skip, state}
-        found -> claim(state, Enum.random(found), n)
+      build = Enum.random([:null, "b1", "b2"])
+
+      case pending(state, build) do
+        [] ->
+          {:skip, state}
+
+        found ->
+          # Now and then a worker of another build tries it.
+          claimer = if :rand.uniform(4) == 1, do: Enum.random([:null, "b1", "b2"]), else: build
+          claim(state, Enum.random(found), n, claimer)
       end
     end
   end
@@ -1352,14 +1438,30 @@ defmodule LoomScenarioFuzzTest do
   ## Remote workers
 
   # Every attempt a worker may claim now, as {run, attempt_id}.
-  defp pending(state) do
+  defp pending(state, build) do
     for snap <- snapshots(state),
         snap.status not in @terminal,
         Enum.any?(snap.steps, &(&1.status == :running)),
         {:ok, %{attempts: attempts}} <-
-          [Reads.pending(state.i, state.ctx, %{workflow_id: snap.workflow_id})],
-        a <- attempts,
-        do: {snap.workflow_id, a.attempt_id}
+          [Reads.pending(state.i, state.ctx, built(%{workflow_id: snap.workflow_id}, build))],
+        a <- attempts do
+      unless placed?(state, snap.workflow_id, build),
+        do: fail!(state, "#{a.attempt_id} of #{snap.workflow_id} was offered to build #{inspect(build)}")
+
+      {snap.workflow_id, a.attempt_id}
+    end
+  end
+
+  defp built(command, :null), do: command
+  defp built(command, build), do: Map.put(command, :build_id, build)
+
+  # Whether a worker of `build` may run the run's attempts: its pin, or for an
+  # unpinned run the current build, is unset or that build.
+  defp placed?(state, run, build) do
+    {:ok, snap} = Reads.get(state.i, state.ctx, run)
+    {:ok, setting} = Reads.worker_build(state.i, state.ctx)
+    required = if snap.worker_build == :null, do: setting.current, else: snap.worker_build
+    required == :null or required == build
   end
 
   # A paused run offers no remote attempt. Runs are read first: only an
@@ -1378,11 +1480,19 @@ defmodule LoomScenarioFuzzTest do
         do: fail!(state, "discovery offered #{a.attempt_id} of paused run #{a.workflow_id}")
   end
 
-  defp claim(state, {run, attempt}, n) do
+  defp claim(state, {run, attempt}, n, build) do
     command = %{workflow_id: run, attempt_id: attempt, claim_id: "claim-#{n}"}
+    placed = placed?(state, run, build)
 
-    case Loom.Workers.claim(state.i, state.ctx, command) do
+    case Loom.Workers.claim(state.i, state.ctx, built(command, build)) do
+      {:error, %{code: :placement_mismatch}} = refused ->
+        if placed, do: fail!(state, "build #{inspect(build)} was refused #{attempt} of #{run}")
+        {refused, state}
+
       {:ok, reply} = result ->
+        unless placed,
+          do: fail!(state, "build #{inspect(build)} claimed #{attempt} of #{run}, pinned elsewhere")
+
         # A lapsed claim its worker never started is offered again; a started
         # attempt never is.
         case :ets.lookup(state.ledger, {:started, attempt}) do
@@ -1391,12 +1501,12 @@ defmodule LoomScenarioFuzzTest do
         end
 
         # The same claim again replays; another claim is refused.
-        again = Loom.Workers.claim(state.i, state.ctx, command)
+        again = Loom.Workers.claim(state.i, state.ctx, built(command, build))
 
         unless again == {:ok, reply},
           do: fail!(state, "repeating claim #{attempt} gave #{inspect(again)}")
 
-        rival = Loom.Workers.claim(state.i, state.ctx, %{command | claim_id: "rival-#{n}"})
+        rival = Loom.Workers.claim(state.i, state.ctx, built(%{command | claim_id: "rival-#{n}"}, build))
 
         unless match?({:error, _}, rival),
           do: fail!(state, "a rival claim on #{attempt} gave #{inspect(rival)}")
@@ -1466,16 +1576,16 @@ defmodule LoomScenarioFuzzTest do
 
   # Settling: a worker serves every attempt waiting for one.
   defp serve(state, run) do
-    case Reads.pending(state.i, state.ctx, %{workflow_id: run}) do
+    for build <- [:null, "b1", "b2"], do: serve(state, run, build)
+  end
+
+  defp serve(state, run, build) do
+    case Reads.pending(state.i, state.ctx, built(%{workflow_id: run}, build)) do
       {:ok, %{attempts: attempts}} ->
         for a <- attempts do
-          command = %{
-            workflow_id: run,
-            attempt_id: a.attempt_id,
-            claim_id: "settle-#{a.attempt_id}"
-          }
+          command = %{workflow_id: run, attempt_id: a.attempt_id, claim_id: "settle-#{a.attempt_id}"}
 
-          with {:ok, _} <- Loom.Workers.claim(state.i, state.ctx, command),
+          with {:ok, _} <- Loom.Workers.claim(state.i, state.ctx, built(command, build)),
                {:ok, _} = start <- Loom.Workers.start(state.i, state.ctx, command) do
             started(state, command, start)
             report(state, command, :completed, %{"attempt" => a.attempt_id, "n" => 0}, %{})
@@ -1672,8 +1782,15 @@ defmodule LoomScenarioFuzzTest do
           )
 
         resume = Loom.resume(state.i, state.ctx, Loom.Workflow.resumption(snap, "probe-resume"))
+        {:ok, setting} = Reads.worker_build(state.i, state.ctx)
+
+        offered =
+          for build <- [:null, "b1", "b2"],
+              do: {build, Reads.pending(state.i, state.ctx, built(%{workflow_id: run}, build))}
 
         "#{run}\n  cancel: #{inspect(cancel)} resume: #{inspect(resume)}\n" <>
+          "  pinned: #{inspect(snap.worker_build)} setting: #{inspect(Map.take(setting, [:current, :ramp, :rolled_back]))}\n" <>
+          "  offered: #{inspect(offered, limit: 30)}\n" <>
           "  attempts: #{inspect(for s <- snap.steps, a <- s.attempts, do: {s.id, a.attempt_id, a.status, a.reconciliation.status, a.reconciliation.outcome, a.retry.status})}\n" <>
           "  continuation: #{inspect(Map.get(snap, :continuation), limit: 40)}\n" <>
           "  admission_hold: #{inspect(Map.get(snap, :admission_hold))}\n" <>
