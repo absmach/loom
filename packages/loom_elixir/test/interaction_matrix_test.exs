@@ -530,19 +530,23 @@ defmodule LoomInteractionMatrixTest do
   end
 
   test "a breakpoint elsewhere in the run parks its queued remote attempt", %{i: i} do
-    d = new("remote-bp") |> remote("r", []) |> work("a", []) |> work("b", ["a"])
+    # `a` waits until the remote attempt is on offer, so the breakpoint before
+    # `b` pauses a run whose attempt is queued for workers.
+    d =
+      new("remote-bp")
+      |> remote("r", [])
+      |> Loom.Workflow.wait("a", "go", 600_000)
+      |> work("b", ["a"])
+
     run = submit(i, d, "remote-bp", breakpoints: [%{step_id: "b"}])
+    attempt = offered(i, run)
+    assert attempt in discovered(i)
+    eventually(fn -> step(i, run, "a").status == :waiting_signal end)
+
+    {:ok, _} =
+      Loom.resolve_step(i, @context, command(run, "go", %{step_id: "a", outcome: :completed}))
+
     eventually(fn -> status(i, run) == :paused end)
-
-    attempt =
-      eventually(fn ->
-        case step(i, run, "r").attempts do
-          [%{status: :running, attempt_id: a}] -> a
-          _ -> nil
-        end
-      end)
-
-    Process.sleep(100)
     refute attempt in discovered(i)
     assert {:ok, %{attempts: []}} = Loom.Workers.pending(i, @context, %{workflow_id: run})
 

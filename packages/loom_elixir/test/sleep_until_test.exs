@@ -47,7 +47,9 @@ defmodule LoomSleepUntilTest do
       )
       |> Loom.Workflow.operation("wake", "wake", "1")
 
-    at = System.system_time(:millisecond) + 400
+    # Far enough ahead that the step always starts before it, even under load:
+    # a step starting after `at` would never sleep (one attempt, not two).
+    at = System.system_time(:millisecond) + 2_000
 
     {:ok, %{workflow_id: run}} =
       Loom.submit(i, context, Loom.Workflow.submission(definition, "w", "w", %{"at" => at}))

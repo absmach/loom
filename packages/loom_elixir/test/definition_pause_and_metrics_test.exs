@@ -216,7 +216,7 @@ defmodule LoomDefinitionPauseAndMetricsTest do
       )
 
     {:ok, _} = Loom.create_schedule(i, @context, command)
-    run = await_accepted(i, 300)
+    run = await_accepted(i, System.monotonic_time(:millisecond) + 10_000)
     assert {:ok, %{status: :held}} = Loom.get(i, @context, run)
     {:ok, _} = pause(i, "billing", "resume-billing", false)
     {:ok, _} = await(i, run, :completed)
@@ -267,12 +267,16 @@ defmodule LoomDefinitionPauseAndMetricsTest do
              )
   end
 
-  defp await_accepted(_, 0), do: flunk("occurrence was not accepted")
-
-  defp await_accepted(i, n) do
+  # Until a deadline, not a count of polls: under load a schedule tick may come late.
+  defp await_accepted(i, until) do
     case Loom.schedule_history(i, @context, "nightly") do
-      {:ok, %{occurrences: [%{status: :accepted, workflow_id: id}]}} -> id
-      _ -> Process.sleep(10) && await_accepted(i, n - 1)
+      {:ok, %{occurrences: [%{status: :accepted, workflow_id: id}]}} ->
+        id
+
+      _ ->
+        if System.monotonic_time(:millisecond) > until,
+          do: flunk("occurrence was not accepted"),
+          else: Process.sleep(10) && await_accepted(i, until)
     end
   end
 end
