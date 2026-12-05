@@ -21,7 +21,8 @@ run(Options) ->
 repair(Store, Id) ->
     loom_store:transaction(Store, fun() ->
         case loom_store:get(Store, projects, Id) of
-            {ok, P} ->
+            %% Only a run the engine recorded: anything else is left as it is.
+            {ok, P = #project{planning_context = #{workflow := _}}} ->
                 Es = loom_store:workflow_records(Store, executions, Id),
                 Tasks = loom_store:workflow_records(Store, tasks, Id),
                 Now = loom_clock:now_ms(),

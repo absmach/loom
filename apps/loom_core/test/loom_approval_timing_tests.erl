@@ -43,6 +43,9 @@ atomic_retention_test_() -> {timeout, 60, fun() ->
         event_history_limit => 1, authorization => #{module => ?MODULE, options => #{}}, operations => #{}}),
     unlink(I),
     try
+        %% Let start-up recovery finish first: run late, it would pick up the
+        %% active run written below and save it alongside this test.
+        ok = gen_server:call(loom_instance:service(I, loom_instance_recovery), ready),
         Options = loom_instance:options(I), Store = loom_services:store(Options),
         {ok, [D]} = file:consult("test/fixtures/embedded_workflow.term"),
         Command = #{schema_version => 1, command_id => <<"timing">>, host_run_id => <<"timing">>, definition => D, input => #{}},

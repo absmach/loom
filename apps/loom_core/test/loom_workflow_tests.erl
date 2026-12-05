@@ -1004,8 +1004,10 @@ outstanding_queued_restart_test_() -> {timeout, 30, fun() -> with_postgres(fun()
         _ = await(fun() -> S = snapshot(I, Queued), case maps:get(attempts, hd(maps:get(steps, S))) of
             [#{status := queued}] -> {ok, S}; _ -> false end end),
         O = loom_instance:options(I), stop(I), loom_pg_test_instance:checkpoint(),
+        %% Explicit recovery suspends both runs; automatic recovery would keep
+        %% the queued attempt for its step (restart_recovery_test.exs).
         Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => postgres_test,
-            capacity => #{max_workers => 1, max_outstanding => 2}},
+            capacity => #{max_workers => 1, max_outstanding => 2}, restart_recovery => explicit},
         {ok, I2} = loom_pg_test_instance:start_link(Restart), unlink(I2),
         try
             ActiveS = await_status(I2, Active, suspended), QueuedS = await_status(I2, Queued, suspended),
@@ -1932,7 +1934,9 @@ continuation_queued_restart_test_() -> {timeout, 30, fun() -> with_postgres(fun(
         await(fun() -> case loom_store:list_by(Store, executions, fun(E) -> E#execution.project_id =:= Id andalso E#execution.status =:= queued end) of
             [_] -> {ok, true}; _ -> false end end),
         stop(I), loom_pg_test_instance:checkpoint(),
-        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => postgres_test},
+        %% Explicit: automatic recovery would keep the queued attempt and go on.
+        Restart = (maps:with([operations, authorization], O))#{id => maps:get(instance_id, O), storage => postgres_test,
+            restart_recovery => explicit},
         {ok, I2} = loom_pg_test_instance:start_link(Restart), unlink(I2),
         try
             %% Recovery publishes suspended state during init, before the queued
