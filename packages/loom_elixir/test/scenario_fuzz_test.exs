@@ -632,7 +632,7 @@ defmodule LoomScenarioFuzzTest do
 
   defp run_action(:submit, state, n) do
     d = definition(n)
-    command = Loom.Workflow.submission(d, "sub-#{n}", "run-#{n}", %{})
+    command = Loom.Workflow.submission(d, "sub-#{n}", "run-#{n}", %{}, submit_options(n))
     {:ok, gate} = Loom.definition_pause(state.i, state.ctx, d.name)
     result = Loom.submit(state.i, state.ctx, command)
     held(state, gate, result)
@@ -653,6 +653,17 @@ defmodule LoomScenarioFuzzTest do
   end
 
   defp run_action(:resubmit, %{submissions: []} = state, _), do: {:skip, state}
+
+  defp submit_options(n) do
+    [
+      {5, :delay_ms, fn -> Enum.random(50..1_500) end},
+      {5, :ttl_ms, fn -> Enum.random(1_000..3_000) end},
+      {3, :priority, fn -> Enum.random([:low, :normal, :high, :critical]) end},
+      {5, :tags, fn -> ["fuzz", "t#{rem(n, 3)}"] end}
+    ]
+    |> Enum.filter(fn {one_in, _, _} -> :rand.uniform(one_in) == 1 end)
+    |> Enum.map(fn {_, key, value} -> {key, value.()} end)
+  end
 
   # Pause or resume a definition that recurs (children, the shared name):
   # hold new runs (sometimes releasing at a rate or expiring them), or refuse them.
@@ -1657,6 +1668,7 @@ defmodule LoomScenarioFuzzTest do
     check_compensations(state, snaps)
     check_rewound_compensated(state, snaps)
     check_continued(state, snaps)
+    check_start_at(state, snaps)
     check_branches(state, snaps)
     check_agents(state, snaps)
     check_remote(state, snaps)
@@ -1802,6 +1814,20 @@ defmodule LoomScenarioFuzzTest do
   # A continued run's successors are exactly the runs its own (not reused)
   # steps name, one per step that continued; a successor no step names was
   # started by a step the run stopped before it finished, and is cancelled.
+  # A delayed run queues no attempt of its own before its start time. A reused
+  # step (rewind) keeps the attempts of the run it was copied from.
+  defp check_start_at(state, snaps) do
+    for snap <- Map.values(snaps),
+        at = Map.get(snap, :start_at_unix_ms, :null),
+        is_integer(at),
+        step <- snap.steps,
+        Map.get(step, :reused) != true,
+        a <- step.attempts,
+        is_integer(a.queued_at_unix_ms) and a.queued_at_unix_ms < at do
+      fail!(state, "#{snap.workflow_id} queued #{a.attempt_id} at #{a.queued_at_unix_ms}, before its start at #{at}")
+    end
+  end
+
   defp check_continued(state, snaps) do
     successors =
       for snap <- Map.values(snaps),
