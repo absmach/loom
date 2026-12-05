@@ -34,7 +34,21 @@ fail_fast(Fun) ->
 
 outer(H={loom_store_pg,#{pool:=Pool}},Mode,Fun) ->
     Deadline=erlang:monotonic_time(millisecond)+maps:get(transaction_timeout_ms,maps:get(config,Pool)),
-    checkout(Pool,fun(P)->admit(H,P,Mode,Fun,Deadline) end,Deadline,10).
+    queued(H,Mode,Deadline,fun()->checkout(Pool,fun(P)->admit(H,P,Mode,Fun,Deadline) end,Deadline,10) end).
+
+%% A writer waits for its turn before it borrows a connection (see
+%% loom_pg_writer_gate), so waiting writers never crowd readers out of the
+%% pool. A public call waits as long as the instance writer lock would let it
+%% (lock_timeout_ms); the engine's own work waits as long as its transaction may.
+queued({loom_store_pg,#{writer_gate:=Gate,pool:=#{config:=C}}},write,Deadline,Run) ->
+    Left=Deadline-erlang:monotonic_time(millisecond),
+    Wait=case erlang:get(?FAIL_FAST) of true->min(Left,maps:get(lock_timeout_ms,C)); _->Left end,
+    case loom_pg_writer_gate:enter(Gate,max(Wait,0)) of
+        {ok,Ref} -> try Run() after loom_pg_writer_gate:leave(Gate,Ref) end;
+        {error,timeout} -> fail(lock_timeout);
+        {error,owner_lost} -> fail(owner_lost)
+    end;
+queued(_,_,_,Run) -> Run().
 
 %% The engine's own work (a run's coordinator and steps, timers, recovery)
 %% cannot hand an exhausted pool back to a caller: turned away, it could only

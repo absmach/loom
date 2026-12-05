@@ -34,7 +34,7 @@ postgres()->
         ?assertEqual([],loom_store:list(Other,projects)),
         ?assertError({postgres,incompatible_transaction},loom_store:transaction(H,fun()->loom_store:get(Other,projects,<<"a">>) end)),
         loom_store_pg:close(Other),
-        races(H), writer_admission(H), snapshots(H), counter_order(H), killed_transaction(H), acknowledged_cleanup(Pool), index_plans(H), receipt_index(Admin,<<"shared">>), serialization(H,Admin), authorized_commands(H), deadlock(H,Admin),
+        races(H), writer_admission(H), readers_beside_writers(H), snapshots(H), counter_order(H), killed_transaction(H), acknowledged_cleanup(Pool), index_plans(H), receipt_index(Admin,<<"shared">>), serialization(H,Admin), authorized_commands(H), deadlock(H,Admin),
         owner_checks(H,Pool,Admin), frozen_owner(Pool,Admin), inflight_fence(Pool,Admin), importing(Pool,Admin), cross_vm(Pool,C,Admin),
         lost_commit(C),
         ?assertError({postgres,explicit_instance_required},loom_store_pg:init())
@@ -225,6 +225,22 @@ writer_admission(H)->
         end),Parent!{writer_calls,get(calls)}
     end)||_<-lists:seq(1,12)],
     [receive {writer_calls,N}->?assertEqual(1,N) after 10000->error(writer_admission_timeout) end||_<-Workers],
+    downs(Workers).
+
+%% Writers queue for the instance writer lock without holding pooled
+%% connections: a public read is answered at once while six slow writers wait,
+%% though the pool has only four connections.
+readers_beside_writers(H)->
+    Parent=self(),
+    Workers=[spawn_monitor(fun()->
+        ok=loom_store:transaction(H,fun()->timer:sleep(300),loom_store:next_event_id(H),ok end),
+        Parent!writer_done
+    end)||_<-lists:seq(1,6)],
+    timer:sleep(100),
+    Started=erlang:monotonic_time(millisecond),
+    ?assertMatch({ok,_},loom_pg_tx:fail_fast(fun()->loom_store:get(H,projects,<<"a">>) end)),
+    ?assert(erlang:monotonic_time(millisecond)-Started<250),
+    [receive writer_done->ok after 10000->error(writer_timeout) end||_<-Workers],
     downs(Workers).
 
 shared(H)->

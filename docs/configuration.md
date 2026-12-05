@@ -82,6 +82,12 @@ flow releases, recovery) is never shed: it waits its turn, with backoff, for as
 long as `transaction_timeout_ms` allows. An overloaded pool therefore slows an
 instance down without stopping it; only a store unreachable for longer than that
 fails the work that was waiting.
+
+An instance's writes commit one at a time. A writer waits for its turn inside
+the VM before it borrows a connection, so writers never fill the pool while
+they wait: the other connections stay free for reads. A public write waits for
+its turn up to `lock_timeout_ms`, then returns `unavailable`; the engine's own
+writes wait up to `transaction_timeout_ms`.
 Pool names must come from finite trusted atoms, never tenant IDs converted into
 atoms. Use direct sessions to a writable PostgreSQL 18 primary. The checked fixture
 pins 18.6 with durable server settings; replicas and transaction-mode connection

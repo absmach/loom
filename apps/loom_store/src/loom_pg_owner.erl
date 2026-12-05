@@ -40,10 +40,11 @@ init({Parent,Id,Pool=#{config:=C}}) ->
             link(P),
             try acquire(P,Id) of
                 {Epoch,Backend,Lock} ->
+                    {ok,Gate}=loom_pg_writer_gate:start_link(self()),
                     H={loom_store_pg,#{instance=>Id,pool=>Pool,owner=>self(),epoch=>Epoch,
-                        session=>Backend,lock_id=>Lock}},
+                        session=>Backend,lock_id=>Lock,writer_gate=>Gate}},
                     erlang:send_after(250,self(),probe),
-                    {ok,#{parent=>Parent,connection=>P,handle=>H,config=>C}}
+                    {ok,#{parent=>Parent,connection=>P,handle=>H,config=>C,gate=>Gate}}
             catch throw:Reason -> epgsql:close(P),{stop,Reason};
                   _:_ -> epgsql:close(P),{stop,postgres_unavailable} end;
         {error,Reason} -> {stop,Reason}
@@ -69,6 +70,7 @@ handle_call(_,_,S) -> {reply,{error,unsupported},S}.
 handle_cast(_,S) -> {noreply,S}.
 handle_info({'DOWN',_,process,Parent,_},S=#{parent:=Parent}) -> {stop,normal,S};
 handle_info({'EXIT',P,_},S=#{connection:=P}) -> lost(S);
+handle_info({'EXIT',G,_},S=#{gate:=G}) -> lost(S);
 handle_info(probe,S=#{connection:=P,config:=C}) ->
     %% A separate watchdog also bounds a black-holed heartbeat socket.
     Watch=spawn(fun()-> receive done->ok after maps:get(connect_timeout_ms,C)->exit(P,kill) end end),
