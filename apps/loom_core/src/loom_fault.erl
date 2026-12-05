@@ -25,6 +25,9 @@
 -module(loom_fault).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([inject/2, clear/1, list/1, enabled/1, hit/3, partitioned/1, crash/3]).
+-ifdef(TEST).
+-export([fire/1, table/0]).
+-endif.
 
 -define(TABLE, loom_faults).
 
@@ -89,9 +92,12 @@ hit(Options, Kind, Where) ->
 
 fire([]) -> false;
 fire([{Key, #{times := Times}, _} | Rest]) ->
-    case ets:update_counter(?TABLE, Key, {3, 1}) of
+    %% A fault cleared since it was read (clear/1 races every check) no longer
+    %% fires; a fault check must never fail the engine path that asks.
+    try ets:update_counter(?TABLE, Key, {3, 1}) of
         N when N =< Times -> true;
         _ -> fire(Rest)
+    catch error:badarg -> fire(Rest)
     end.
 
 matches(F, Where, Step) ->
