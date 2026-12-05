@@ -48,6 +48,25 @@ defmodule LoomScenarioFuzzTest do
       do: Loom.Operation.result(envelope, :completed, %{"done" => name}, receipt_ref: "r")
   end
 
+  # A step run by a remote worker: the tester's `worker` action claims, starts
+  # and completes its attempts. It never runs here. Inspection reports what the
+  # worker recorded, and an attempt it never finished as safe to retry: the
+  # worker has no effects of its own.
+  defmodule Remote do
+    @behaviour Loom.Operation
+    def execute(_, _), do: raise("a remote step ran in the instance")
+
+    def inspect(envelope, %{ledger: ledger}) do
+      case :ets.lookup(ledger, {:remote, envelope.attempt_id}) do
+        [{_, :completed, output}] ->
+          Loom.Operation.result(envelope, :completed, output, receipt_ref: "w")
+
+        _ ->
+          Loom.Operation.result(envelope, :safely_retryable, %{}, receipt_ref: "w")
+      end
+    end
+  end
+
   # A journaled step making `calls` charges through a provider that deduplicates
   # on the idempotency key, as a payment API does. Its output lists each charge,
   # so the result Loom recorded can be compared with what the provider holds.
@@ -320,6 +339,14 @@ defmodule LoomScenarioFuzzTest do
       operations: %{
         {"work", "1"} => %{module: Work, options: options, effect: :idempotent_mutation},
         {"lookup", "1"} => %{module: Lookup, options: options, effect: :read_only},
+        # The shortest lease: an abandoned claim soon goes through the lost-worker rules.
+        {"remote", "1"} => %{
+          module: Remote,
+          options: options,
+          effect: :idempotent_mutation,
+          dispatch: :remote,
+          lease_ms: 3000
+        },
         {"undo", "1"} => %{module: Undo, options: options, effect: :idempotent_mutation},
         {"agent", "1"} => %{
           module: Agent,
@@ -357,6 +384,7 @@ defmodule LoomScenarioFuzzTest do
       defs: %{},
       cancelled: MapSet.new(),
       messages: %{},
+      claims: %{},
       submissions: [],
       decisions: [],
       seen: %{},
@@ -403,7 +431,7 @@ defmodule LoomScenarioFuzzTest do
 
       kinds =
         [:work, :work, :charge, :charge, :sleep, :gate, :wait, :lookup, :child, :session] ++
-          [:timed_wait, :agent, :agent] ++
+          [:timed_wait, :agent, :agent, :remote, :remote] ++
           if(lookups == [], do: [], else: [:map, :map])
 
       d =
@@ -419,6 +447,17 @@ defmodule LoomScenarioFuzzTest do
               "work",
               "1",
               [input: %{"name" => id, "fail" => fail}, dependencies: deps] ++ retry ++ undo
+            )
+
+          :remote ->
+            retry = Enum.random([[], [retry: %{max_attempts: 3, initial_delay_ms: 0}]])
+
+            Loom.Workflow.operation(
+              d,
+              id,
+              "remote",
+              "1",
+              [input: %{"name" => id}, dependencies: deps] ++ retry
             )
 
           :charge ->
@@ -553,6 +592,7 @@ defmodule LoomScenarioFuzzTest do
       {:signal, 4},
       {:message, 3},
       {:answer, 3},
+      {:worker, 5},
       {:cancel, 1},
       {:pause, 2},
       {:unpause, 3},
@@ -734,6 +774,25 @@ defmodule LoomScenarioFuzzTest do
         end
 
         {result, state}
+    end
+  end
+
+  # A remote worker: claims a pending attempt, or carries on with a claim it
+  # holds. It may start and complete at once, report a failure, or leave the
+  # claim open (to finish later, or let its lease lapse). A rival claim on a
+  # claimed attempt must be refused.
+  defp run_action(:worker, state, n) do
+    held = Map.to_list(state.claims)
+
+    if held != [] and :rand.uniform(3) == 1 do
+      {attempt, claim} = Enum.random(held)
+      state = %{state | claims: Map.delete(state.claims, attempt)}
+      {finish(state, claim, n), state}
+    else
+      case pending(state) do
+        [] -> {:skip, state}
+        found -> claim(state, Enum.random(found), n)
+      end
     end
   end
 
@@ -1054,6 +1113,128 @@ defmodule LoomScenarioFuzzTest do
     end
   end
 
+  ## Remote workers
+
+  # Every attempt a worker may claim now, as {run, attempt_id}.
+  defp pending(state) do
+    for snap <- snapshots(state),
+        snap.status not in @terminal,
+        Enum.any?(snap.steps, &(&1.status == :running)),
+        {:ok, %{attempts: attempts}} <-
+          [Loom.Workers.pending(state.i, state.ctx, %{workflow_id: snap.workflow_id})],
+        a <- attempts,
+        do: {snap.workflow_id, a.attempt_id}
+  end
+
+  defp claim(state, {run, attempt}, n) do
+    command = %{workflow_id: run, attempt_id: attempt, claim_id: "claim-#{n}"}
+
+    case Loom.Workers.claim(state.i, state.ctx, command) do
+      {:ok, reply} = result ->
+        # A lapsed claim its worker never started is offered again; a started
+        # attempt never is.
+        case :ets.lookup(state.ledger, {:started, attempt}) do
+          [] -> :ok
+          [{_, by}] -> fail!(state, "#{attempt} was claimed again after #{by} started it")
+        end
+
+        # The same claim again replays; another claim is refused.
+        again = Loom.Workers.claim(state.i, state.ctx, command)
+
+        unless again == {:ok, reply},
+          do: fail!(state, "repeating claim #{attempt} gave #{inspect(again)}")
+
+        rival = Loom.Workers.claim(state.i, state.ctx, %{command | claim_id: "rival-#{n}"})
+
+        unless match?({:error, _}, rival),
+          do: fail!(state, "a rival claim on #{attempt} gave #{inspect(rival)}")
+
+        case :rand.uniform(4) do
+          1 -> {result, %{state | claims: Map.put(state.claims, attempt, command)}}
+          _ -> {finish(state, command, n), state}
+        end
+
+      other ->
+        {other, state}
+    end
+  end
+
+  # Starts (once) and reports an outcome: mostly completed, sometimes a failure.
+  # A worker back after its lease lapsed still reports: a start refused then
+  # leaves the completion to be refused too, unless the attempt had started.
+  defp finish(state, command, n) do
+    started(state, command, Loom.Workers.start(state.i, state.ctx, command))
+
+    {outcome, output, extra} =
+      case :rand.uniform(10) do
+        9 -> {:failed, %{"reason" => "worker"}, %{retryable: true}}
+        10 -> {:failed, %{"reason" => "worker"}, %{retryable: false}}
+        _ -> {:completed, %{"attempt" => command.attempt_id, "n" => n}, %{}}
+      end
+
+    report(state, command, outcome, output, extra)
+  end
+
+  # Only one claim ever starts an attempt.
+  defp started(state, command, {:ok, _}) do
+    key = {:started, command.attempt_id}
+
+    unless :ets.insert_new(state.ledger, {key, command.claim_id}) or
+             :ets.lookup(state.ledger, key) == [{key, command.claim_id}],
+           do: fail!(state, "#{command.attempt_id} started under two claims")
+  end
+
+  defp started(_, _, _), do: :ok
+
+  defp report(state, command, outcome, output, extra) do
+    completion =
+      Map.merge(command, %{outcome: outcome, output: output, receipt_ref: "w"})
+      |> Map.merge(extra)
+
+    case Loom.Workers.complete(state.i, state.ctx, completion) do
+      {:ok, reply} = result ->
+        # What the worker did, for inspection and the final check.
+        :ets.insert(state.ledger, {{:remote, command.attempt_id}, outcome, output})
+        again = Loom.Workers.complete(state.i, state.ctx, completion)
+
+        unless again == {:ok, reply},
+          do: fail!(state, "repeating completion of #{command.attempt_id} gave #{inspect(again)}")
+
+        changed = %{completion | output: %{"other" => true}}
+
+        if match?({:ok, _}, Loom.Workers.complete(state.i, state.ctx, changed)),
+          do: fail!(state, "a changed completion of #{command.attempt_id} was accepted")
+
+        result
+
+      other ->
+        other
+    end
+  end
+
+  # Settling: a worker serves every attempt waiting for one.
+  defp serve(state, run) do
+    case Loom.Workers.pending(state.i, state.ctx, %{workflow_id: run}) do
+      {:ok, %{attempts: attempts}} ->
+        for a <- attempts do
+          command = %{
+            workflow_id: run,
+            attempt_id: a.attempt_id,
+            claim_id: "settle-#{a.attempt_id}"
+          }
+
+          with {:ok, _} <- Loom.Workers.claim(state.i, state.ctx, command),
+               {:ok, _} = start <- Loom.Workers.start(state.i, state.ctx, command) do
+            started(state, command, start)
+            report(state, command, :completed, %{"attempt" => a.attempt_id, "n" => 0}, %{})
+          end
+        end
+
+      _ ->
+        :ok
+    end
+  end
+
   ## Invariants
 
   # Every command answers {:ok, _} or {:error, %{code: atom}}; never a crash or
@@ -1172,7 +1353,11 @@ defmodule LoomScenarioFuzzTest do
     error -> "unavailable: #{Exception.message(error)}"
   end
 
-  defp settle(state), do: settle(state, 1)
+  # Workers come back first and report on every claim they still hold.
+  defp settle(state) do
+    for {_, claim} <- state.claims, do: finish(state, claim, 0)
+    settle(%{state | claims: %{}}, 1)
+  end
 
   defp settle(state, round) when round > 300 do
     stuck =
@@ -1256,6 +1441,8 @@ defmodule LoomScenarioFuzzTest do
         recover(state, snap, id)
 
       true ->
+        serve(state, snap.workflow_id)
+
         for step <- snap.steps do
           case step.status do
             :waiting_gate ->
@@ -1373,6 +1560,7 @@ defmodule LoomScenarioFuzzTest do
     check_continued(state, snaps)
     check_branches(state, snaps)
     check_agents(state, snaps)
+    check_remote(state, snaps)
 
     for snap <- Map.values(snaps),
         snap.status == :completed,
@@ -1396,6 +1584,26 @@ defmodule LoomScenarioFuzzTest do
   end
 
   # A completed lookup, computed or reused from the cache, matches its own input.
+  # A remote step's output is what a worker reported for one of its attempts,
+  # unchanged (a rewound or forked run may reuse another run's attempt).
+  defp check_remote(state, snaps) do
+    for snap <- Map.values(snaps),
+        step <- snap.steps,
+        step.status == :completed,
+        output <- [Map.get(step, :output)],
+        is_map(output),
+        Map.has_key?(output, "attempt") do
+      reported = :ets.lookup(state.ledger, {:remote, output["attempt"]})
+
+      unless reported == [{{:remote, output["attempt"]}, :completed, output}],
+        do:
+          fail!(
+            state,
+            "#{snap.workflow_id}/#{step.id} output #{inspect(output)}, worker reported #{inspect(reported)}"
+          )
+    end
+  end
+
   defp check_lookups(state, snaps) do
     for {run, d} <- state.defs,
         def_step <- d.steps,

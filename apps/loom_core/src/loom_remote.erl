@@ -261,9 +261,12 @@ await(O, I) ->
         %% start receipt the worker never had permission to execute. Release the
         %% claim and offer the same attempt again.
         {_, false, error} when map_get(state, R) =:= claimed, not is_map_key(start_reply, R),
-                P#project.status =:= active, not map_get(cancel_requested, R) ->
-            ok = release_unstarted(O, E#execution.id),
-            loom_remote_wake:notify(maps:get(instance_id, I), maps:get(scope, I)),
+                E#execution.status =:= running, P#project.status =:= active,
+                not map_get(cancel_requested, R) ->
+            case release_unstarted(O, E#execution.id) of
+                released -> loom_remote_wake:notify(maps:get(instance_id, I), maps:get(scope, I));
+                kept -> timer:sleep(100)
+            end,
             await(O, I);
         {_, false, _} -> uncertain(I);
         _ -> receive after 100 -> await(O, I) end
@@ -276,11 +279,11 @@ release_unstarted(O, Id) ->
                 Held = maps:is_key(start_reply, R) orelse maps:get(cancel_requested, R)
                     orelse now_ms() < maps:get(lease_until, R),
                 case Held of
-                    true -> ok;
-                    false -> save(O, E, (maps:without([worker_id, worker_instance, worker_build, claim_id,
-                        lease_until, sequence, claim_reply, pool_granted], R))#{state => queued})
+                    true -> kept;
+                    false -> ok = save(O, E, (maps:without([worker_id, worker_instance, worker_build, claim_id,
+                        lease_until, sequence, claim_reply, pool_granted], R))#{state => queued}), released
                 end;
-            _ -> ok
+            _ -> kept
         end
     end).
 inspect(O, I) ->
