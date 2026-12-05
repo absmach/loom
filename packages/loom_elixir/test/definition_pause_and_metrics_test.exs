@@ -71,6 +71,17 @@ defmodule LoomDefinitionPauseAndMetricsTest do
     )
   end
 
+  # The run may still be starting: a cancel made at a revision it has since
+  # moved past is refused (stale_revision), so read it again and retry.
+  defp cancel_live(i, run, command_id) do
+    {:ok, snapshot} = Loom.get(i, @context, run)
+
+    case Loom.cancel(i, @context, Loom.Workflow.cancellation(snapshot, command_id, "done")) do
+      {:error, %{code: :stale_revision}} -> cancel_live(i, run, command_id)
+      result -> result
+    end
+  end
+
   defp gate_run(i, id) do
     {:ok, %{workflow_id: run}} =
       Loom.submit(i, @context, Loom.Workflow.submission(Loom.Testing.fixture(), id, id, %{}))
@@ -173,8 +184,7 @@ defmodule LoomDefinitionPauseAndMetricsTest do
     assert {:error, %{code: :idempotency_conflict}} =
              Loom.submit(i, @context, %{submission | input: %{"changed" => true}})
 
-    {:ok, early} = Loom.get(i, @context, receipt.workflow_id)
-    {:ok, _} = Loom.cancel(i, @context, Loom.Workflow.cancellation(early, "cancel-early", "done"))
+    {:ok, _} = cancel_live(i, receipt.workflow_id, "cancel-early")
 
     assert {:error, %{code: :definition_paused}} =
              Loom.submit(
