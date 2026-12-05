@@ -425,7 +425,9 @@ defmodule LoomScenarioFuzzTest do
   defp definition(n) do
     count = Enum.random(1..5)
 
-    Enum.reduce(1..count, {new("fuzz-#{n}"), []}, fn k, {d, ids} ->
+    name = Enum.random(["fuzz-#{n}", "fuzz-#{n}", "fuzz-shared"])
+
+    Enum.reduce(1..count, {new(name), []}, fn k, {d, ids} ->
       id = "s#{k}"
 
       deps =
@@ -608,7 +610,8 @@ defmodule LoomScenarioFuzzTest do
       {:fork, 2},
       {:move_timer, 2},
       {:breakpoint, 2},
-      {:resolve, 1}
+      {:resolve, 1},
+      {:hold_definition, 2}
     ]
 
     weighted = if durable?(state.spec), do: [{:restart, 2} | weighted], else: weighted
@@ -630,7 +633,9 @@ defmodule LoomScenarioFuzzTest do
   defp run_action(:submit, state, n) do
     d = definition(n)
     command = Loom.Workflow.submission(d, "sub-#{n}", "run-#{n}", %{})
+    {:ok, gate} = Loom.definition_pause(state.i, state.ctx, d.name)
     result = Loom.submit(state.i, state.ctx, command)
+    held(state, gate, result)
 
     case result do
       {:ok, %{workflow_id: run} = receipt} ->
@@ -648,6 +653,63 @@ defmodule LoomScenarioFuzzTest do
   end
 
   defp run_action(:resubmit, %{submissions: []} = state, _), do: {:skip, state}
+
+  # Pause or resume a definition that recurs (children, the shared name):
+  # hold new runs (sometimes releasing at a rate or expiring them), or refuse them.
+  defp run_action(:hold_definition, state, n) do
+    name = Enum.random(["fuzz-child", "fuzz-shared"])
+    {:ok, current} = Loom.definition_pause(state.i, state.ctx, name)
+
+    command =
+      if current.paused do
+        %{paused: false}
+      else
+        Map.put(
+          Enum.random([
+            %{mode: :hold},
+            %{mode: :hold, release_per_second: 2},
+            %{mode: :hold, max_hold_ms: 1_000},
+            %{mode: :hold, max_held: 1},
+            %{mode: :reject}
+          ]),
+          :paused,
+          true
+        )
+      end
+
+    {Loom.set_definition_pause(
+       state.i,
+       state.ctx,
+       Map.merge(command, %{
+         command_id: "definition-#{n}",
+         name: name,
+         expected_revision: current.revision,
+         reason: "fuzz"
+       })
+     ), state}
+  end
+
+  # A paused definition refuses (reject) or holds (hold) a new run: held, it
+  # has started no step.
+  defp held(state, %{paused: true, mode: :reject}, result) do
+    unless match?({:error, %{code: :definition_paused}}, result),
+      do: fail!(state, "a rejecting paused definition accepted a run: #{inspect(result)}")
+  end
+
+  defp held(state, %{paused: true, mode: :hold}, {:ok, %{workflow_id: run}}) do
+    {:ok, snap} = Loom.get(state.i, state.ctx, run)
+
+    # A hold with max_hold_ms may already have expired (cancelled, unstarted).
+    unless snap.status in [:held, :cancelled] and Enum.all?(snap.steps, &(&1.attempt_count == 0)),
+      do: fail!(state, "a run submitted under a definition hold is #{snap.status}")
+  end
+
+  defp held(state, %{paused: true, mode: :hold}, result) do
+    unless match?({:error, %{code: :definition_hold_full}}, result),
+      do: fail!(state, "a held submission returned #{inspect(result)}")
+  end
+
+  defp held(_, _, _), do: :ok
 
   defp run_action(:resubmit, state, _) do
     {command, receipt} = Enum.random(state.submissions)
@@ -1376,6 +1438,22 @@ defmodule LoomScenarioFuzzTest do
 
   # Workers come back first and report on every claim they still hold.
   defp settle(state) do
+    # Every definition resumes, so held runs are released.
+    for name <- ["fuzz-child", "fuzz-shared"] do
+      {:ok, current} = Loom.definition_pause(state.i, state.ctx, name)
+
+      if current.paused do
+        {:ok, _} =
+          Loom.set_definition_pause(state.i, state.ctx, %{
+            command_id: "settle-definition-#{name}",
+            name: name,
+            expected_revision: current.revision,
+            paused: false,
+            reason: "settle"
+          })
+      end
+    end
+
     for {_, claim} <- state.claims, do: finish(state, claim, 0)
     settle(%{state | claims: %{}}, 1)
   end
