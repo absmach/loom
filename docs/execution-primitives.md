@@ -52,7 +52,12 @@ budget admission; an attempt refused for that reason ends `cancelled` with reaso
 effects first (inspection that finds an attempt safe to repeat settles it too, even
 when another failed step means it will never be retried, and so does a step that
 already failed with its attempt left uncertain, such as a journaled call lost while
-the run was stopping). Existing diagnostic child links are
+the run was stopping). A child step counts as settled once its child run has
+ended, even if the parent still shows that step `uncertain` (a parent stopping
+because its child suspended leaves it so). A remote attempt cancelled before any
+worker started it carries Loom's not-started proof (`loom:not-started:<attempt>`):
+it has no effect to settle, so it blocks neither resume nor cancel, and resume
+runs its step again. Existing diagnostic child links are
 separate and do not retroactively create a budget tree. Opt-in remote reattachment
 covers compatible loops, waits and child steps. Local effects retain the existing
 explicit reconciliation rules.

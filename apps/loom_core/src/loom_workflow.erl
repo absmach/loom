@@ -455,7 +455,7 @@ prepare_fresh(Type, Project, Command, Digest, Options) ->
     W = metadata(Project),
     MayCancelHold = Type =:= cancel andalso (Project#project.status =:= held orelse
         (Project#project.status =:= suspended andalso
-        loom_admission_hold:cancellable(Project, loom_store:workflow_records(loom_services:store(Options), executions, Project#project.id)))),
+        loom_admission_hold:cancellable(Project, loom_store:workflow_records(loom_services:store(Options), executions, Project#project.id), Options))),
     %% Pause and unpause may omit the revision: an operator stopping an agent
     %% should not race the run's own progress.
     Expected = case lists:member(Type, [pause, unpause, resolve_step, reschedule_timer, set_breakpoints, answer]) of

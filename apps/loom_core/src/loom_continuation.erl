@@ -216,9 +216,11 @@ safe_attempt(E = #execution{status = superseded}, _) -> is_map(certificate(E));
 %% to settle; every other attempt keeps the original rule below.
 safe_attempt(E = #execution{status = failed, result = #{automatic_retry := _}}, _) -> loom_retry:retried(E);
 safe_attempt(#execution{status = yielded}, _) -> true;
-safe_attempt(#execution{status = Status, result = R}, _) ->
+%% A remote attempt cancelled before any worker started it carries Loom's own
+%% proof that it never ran: there is no effect to settle.
+safe_attempt(E = #execution{status = Status, result = R}, _) ->
     case maps:is_key(intent, R) of
-        true -> Status =:= completed;
+        true -> Status =:= completed orelse (Status =:= cancelled andalso loom_remote:unstarted_cancellation(E) =/= false);
         false -> maps:is_key(capacity, R) andalso not lists:member(Status, [queued, running])
     end.
 safe_task(#task{status = completed}, _, _) -> true;
@@ -227,7 +229,7 @@ safe_task(#task{worker_type = gate, status = Status}, _, _) when Status =:= reje
 safe_task(#task{id = Id}, _, #execution{task_id = Id}) -> true;
 safe_task(T, Attempts, _) -> not lists:any(fun(E) -> E#execution.task_id =:= T#task.id andalso
     maps:is_key(intent, E#execution.result) andalso not loom_retry:retried(E)
-    andalso E#execution.status =/= yielded end, Attempts).
+    andalso E#execution.status =/= yielded andalso loom_remote:unstarted_cancellation(E) =:= false end, Attempts).
 compatible(W, Options) ->
     Current = Options#{budget_microunits => loom_budget_control:limit(Options)},
     maps:get(loop_version, W, 1) =:= 1 andalso

@@ -2,7 +2,7 @@
 %% definitions retain fail-on-denial semantics; only admission_policy=suspend opts in.
 -module(loom_admission_hold).
 -include_lib("loom_store/include/loom_store.hrl").
--export([record/2, projection/3, holds/2, check/2, cancellable/2, cancel/3]).
+-export([record/2, projection/3, holds/2, check/2, cancellable/3, cancel/3]).
 
 record(P, E) ->
     W = loom_workflow:metadata(P),
@@ -59,15 +59,18 @@ probe(P, TaskId, Options) ->
 
 projection(P, Options, Attempts) ->
     #{policy => maps:get(admission_policy, maps:get(definition, loom_workflow:metadata(P)), fail),
-        holds => holds(P, Options), cancellable => cancellable(P, Attempts)}.
+        holds => holds(P, Options), cancellable => cancellable(P, Attempts, Options)}.
 
-cancellable(P, Attempts) ->
-    W = loom_workflow:metadata(P),
+cancellable(P, Attempts, Options) ->
+    W = loom_workflow:metadata(P), Store = loom_services:store(Options),
     P#project.status =:= suspended andalso
         %% A parent with an unresolved child has effects outside its own attempt
         %% list. Never let an empty local list certify that child's cleanup.
-        lists:all(fun(Task) -> lists:member(maps:get(Task, maps:get(statuses, W), uncertain),
-            [completed, failed, cancelled, rejected]) end, maps:keys(maps:get(children, W, #{}))) andalso
+        %% The child's own run is the evidence: a restart marks the parent's
+        %% step uncertain even when that run had already ended.
+        maps:fold(fun(Task, Entry, Acc) -> Acc andalso (lists:member(maps:get(Task, maps:get(statuses, W), uncertain),
+            [completed, failed, cancelled, rejected]) orelse children_ended(Entry, Store)) end,
+            true, maps:get(children, W, #{})) andalso
         lists:all(fun(E) ->
             settled(E, maps:get(statuses, W)) andalso
             case maps:get(runtime_session, maps:get(remote_worker, E#execution.result, #{}), none) of
@@ -76,6 +79,16 @@ cancellable(P, Attempts) ->
                 _ -> false
             end
         end, Attempts).
+
+%% Every run the step planned has ended, or was never submitted (a suspended
+%% parent submits nothing, and a cancelled one is no ancestor a child may join).
+children_ended(#{items := Items}, Store) -> lists:all(fun(I) -> children_ended(I, Store) end, Items);
+children_ended(#{workflow_id := Id}, Store) ->
+    case loom_store:get(Store, projects, Id) of
+        {error, not_found} -> true;
+        {ok, #project{status = Status}} -> lists:member(Status, [completed, failed, cancelled, rejected])
+    end;
+children_ended(_, _) -> false.
 
 %% An attempt is settled when it ended, or when inspection found it safe to
 %% repeat: its effect is then known not to matter, whether or not it is ever
@@ -97,7 +110,7 @@ cancel(Project, Options, Audit) ->
             false -> loom_workflow:error_result(stale_revision);
             true ->
                 Attempts = loom_store:workflow_records(Store, executions, Project#project.id),
-                case cancellable(Current, Attempts) of
+                case cancellable(Current, Attempts, Options) of
                     false -> loom_workflow:error_result(incomplete_operation);
                     true ->
                         Tasks = loom_store:workflow_records(Store, tasks, Project#project.id),
