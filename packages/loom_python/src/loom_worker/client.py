@@ -403,7 +403,9 @@ class Client:
                      output: Any = None) -> Any:
         """Complete (``outcome="completed"``, with ``output``) or skip
         (``"skipped"``) a step that waits with no attempt running; its dependents
-        proceed. Raises LoomError ``step_not_resolvable`` otherwise."""
+        proceed. In a suspended run, states what happened to a step whose
+        attempt is uncertain: ``"completed"`` (with ``output``) or ``"failed"``.
+        Raises LoomError ``step_not_resolvable`` otherwise."""
         body = {"command_id": command_id, "step_id": step_id, "outcome": outcome, "reason": reason}
         if outcome == "completed":
             body["output"] = self._encode(output)

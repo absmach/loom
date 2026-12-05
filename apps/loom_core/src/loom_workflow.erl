@@ -462,7 +462,8 @@ prepare_fresh(Type, Project, Command, Digest, Options) ->
         true -> maps:get(expected_revision, Command, maps:get(revision, W));
         false -> maps:get(expected_revision, Command)
     end,
-    case {Expected =:= maps:get(revision, W), Project#project.status =:= active orelse MayCancelHold} of
+    MayResolve = Type =:= resolve_step andalso Project#project.status =:= suspended,
+    case {Expected =:= maps:get(revision, W), Project#project.status =:= active orelse MayCancelHold orelse MayResolve} of
         {false, _} -> error_result(stale_revision);
         {true, true} ->
             case command_action(Type, Project, Command, Options) of
@@ -505,8 +506,32 @@ command_action(answer, Project, #{step_id := StepId} = Command, Options) ->
                 none -> error_result(question_not_waiting)
             end
     end;
+%% In a suspended run, a step whose latest attempt is uncertain and that nothing
+%% could settle (a remote worker gone for good, an effect no inspection can
+%% see): an operator states what happened, completed or failed, and answers for it.
+command_action(resolve_step, Project = #project{status = suspended}, #{step_id := StepId} = Command, Options) ->
+    W = metadata(Project), Store = loom_services:store(Options),
+    case maps:find(StepId, maps:get(task_ids, W)) of
+        error -> error_result(unknown_step);
+        {ok, TaskId} ->
+            Output = maps:get(output, Command, null), Outcome = maps:get(outcome, Command),
+            Limit = maps:get(max_output_bytes, maps:get(limits, maps:get(definition, W))),
+            Attempts = lists:reverse(lists:keysort(#execution.attempt, [E || E <- loom_store:workflow_records(Store,
+                executions, Project#project.id), E#execution.task_id =:= TaskId])),
+            case {maps:get(TaskId, maps:get(statuses, W), undefined), Attempts,
+                    lists:member(Outcome, [completed, failed]), iolist_size(json:encode(Output)) =< Limit} of
+                {_, _, _, false} -> error_result(output_limit_exceeded);
+                {uncertain, [#execution{status = uncertain, id = Id, result = R} | _], true, true} ->
+                    case maps:get(status, maps:get(reconciliation, R, #{}), not_checked) of
+                        checking -> error_result(reconciliation_in_progress);
+                        _ -> {ok, {resolve_uncertain, TaskId, Id, Outcome, Output}}
+                    end;
+                _ -> error_result(step_not_resolvable)
+            end
+    end;
 %% A step waiting with no attempt running: a signal wait, a sleep, a join, or a
 %% journaled step that yielded at one of them.
+command_action(resolve_step, _, #{outcome := failed}, _) -> error_result(step_not_resolvable);
 command_action(resolve_step, Project, #{step_id := StepId} = Command, _) ->
     W = metadata(Project),
     case maps:find(StepId, maps:get(task_ids, W)) of

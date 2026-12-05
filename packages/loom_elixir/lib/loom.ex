@@ -660,6 +660,15 @@ defmodule Loom do
   optional. Refused with `step_not_resolvable` for a step that is running,
   not yet ready, waiting for a gate decision or a child run, or finished;
   `unknown_step` for a step not in the run. Policy action `resolve_step`.
+
+  In a **suspended** run, it also settles a step whose latest attempt is
+  `uncertain` and that nothing could settle: a remote worker gone for good after
+  starting, an effect neither the worker nor the operation's `inspect/2` can see.
+  The operator states the outcome, `:completed` (with `output`) or `:failed`.
+  It is recorded as an inspection's definite result would be (the attempt's
+  receipt is `loom:resolved:<command_id>`), so the run can then be resumed,
+  retried or cancelled, and `workflow_step_resolved` records who stated it and
+  why. `:failed` is accepted only there.
   """
   @spec resolve_step(instance(), context(), map()) :: result()
   def resolve_step(instance, context, command),

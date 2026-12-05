@@ -374,6 +374,8 @@ func (c *Client) RescheduleTimer(ctx context.Context, id, stepID string, wakeAt 
 
 // ResolveStep completes (outcome "completed", with output) or skips (outcome
 // "skipped") a step that waits with no attempt running; its dependents proceed.
+// In a suspended run it states what happened to a step whose attempt is
+// uncertain: "completed" (with output) or "failed".
 func (c *Client) ResolveStep(ctx context.Context, id, stepID, outcome string, output any, reason, commandID string) (map[string]any, error) {
 	body := map[string]any{"command_id": commandID, "step_id": stepID, "outcome": outcome, "reason": reason}
 	if outcome == "completed" {

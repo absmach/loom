@@ -113,8 +113,10 @@ arbitrary remote API or filesystem write atomic with workflow state.
 An interrupted effect can have happened even when its result was not received.
 Loom suspends uncertain work and does not automatically replay it. The effect class
 is a declaration, not an exactly-once guarantee. Optional `inspect/2` and `cancel/3`
-callbacks let the host recover evidence or request a fence. Inspection does not
-resume a workflow. Retry requires verified retry-safe evidence; continuation after
+callbacks let the host recover evidence or request a fence; for a remote attempt
+no worker reported on, `inspect/2` is asked too. Inspection does not resume a
+workflow. When nothing can tell, an operator can state the outcome of a suspended
+run's uncertain step with `resolve_step`, so no run is left with no way on or out. Retry requires verified retry-safe evidence; continuation after
 verified completion preserves the original attempt and limits.
 
 `Loom.Effects` can commit a PostgreSQL business mutation and its receipt in the same

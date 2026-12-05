@@ -2,7 +2,9 @@ defmodule LoomRemoteLapseTest do
   # A remote worker that claims an attempt and disappears before starting it
   # never had permission to execute: when its lease lapses, the claim is
   # released and the same attempt is offered to the next worker. A worker that
-  # started does have that permission, so its lapsed attempt stays a lost worker.
+  # started does have that permission, so its lapsed attempt stays a lost worker:
+  # the host's inspect/2 may settle it, and failing that an operator states what
+  # happened (resolve_step), so the run can always go on or end.
   use ExUnit.Case, async: false
 
   defmodule Policy do
@@ -13,6 +15,15 @@ defmodule LoomRemoteLapseTest do
   defmodule NeverHere do
     @behaviour Loom.Operation
     def execute(_, _), do: raise("a remote step ran in the instance")
+  end
+
+  # The host can check the system the operation acted on.
+  defmodule Checked do
+    @behaviour Loom.Operation
+    def execute(_, _), do: raise("a remote step ran in the instance")
+
+    def inspect(envelope, _),
+      do: Loom.Operation.result(envelope, :completed, %{"checked" => true}, receipt_ref: "host")
   end
 
   @context %{
@@ -44,19 +55,69 @@ defmodule LoomRemoteLapseTest do
                effect: :idempotent_mutation,
                dispatch: :remote,
                lease_ms: 3000
+             },
+             {"checked", "1"} => %{
+               module: Checked,
+               options: %{},
+               effect: :idempotent_mutation,
+               dispatch: :remote,
+               lease_ms: 3000
              }
            }
          ]}
       )
 
+    %{i: i, run: submit(i, "remote", "lapse")}
+  end
+
+  defp submit(i, op, id) do
     d =
       Loom.Workflow.new("remote", definition_version: "1", policy_version: "1", limits: @limits)
-      |> Loom.Workflow.operation("r", "remote", "1", input: %{})
+      |> Loom.Workflow.operation("r", op, "1", input: %{})
 
     {:ok, %{workflow_id: run}} =
-      Loom.submit(i, @context, Loom.Workflow.submission(d, "lapse", "lapse", %{}))
+      Loom.submit(i, @context, Loom.Workflow.submission(d, id, id, %{}))
 
-    %{i: i, run: run}
+    run
+  end
+
+  # A worker that starts the attempt, then is gone for good.
+  defp lost(i, run) do
+    attempt = offered(i, run)
+    started = command(run, attempt, "started")
+    assert {:ok, _} = Loom.Workers.claim(i, @context, started)
+    assert {:ok, _} = Loom.Workers.start(i, @context, started)
+    {:ok, snap} = Loom.Testing.await_status(i, @context, run, :suspended, timeout: 10_000)
+    {attempt, snap}
+  end
+
+  defp inspect_attempt(i, run, attempt, id) do
+    {:ok, snap} = Loom.get(i, @context, run)
+    {:ok, _} = Loom.reconcile(i, @context, Loom.Workflow.reconciliation(snap, "r", attempt, id))
+
+    Enum.find_value(1..200, fn _ ->
+      {:ok, s} = Loom.get(i, @context, run)
+      a = hd(hd(s.steps).attempts)
+      (a.reconciliation.status == :checked && s) || (Process.sleep(25) && nil)
+    end) || flunk("never inspected")
+  end
+
+  defp resolve(i, run, outcome, extra \\ %{}) do
+    Loom.resolve_step(
+      i,
+      @context,
+      Map.merge(
+        %{
+          schema_version: 1,
+          command_id: "resolve-#{outcome}",
+          workflow_id: run,
+          step_id: "r",
+          outcome: outcome,
+          reason: "the worker's host is gone; checked by hand"
+        },
+        extra
+      )
+    )
   end
 
   defp offered(i, run, timeout \\ 10_000) do
@@ -109,5 +170,64 @@ defmodule LoomRemoteLapseTest do
 
     {:ok, snap} = Loom.Testing.await_status(i, @context, run, :suspended, timeout: 10_000)
     assert [%{status: :uncertain}] = hd(snap.steps).attempts
+  end
+
+  test "the host's inspect settles an attempt no worker reported on", %{i: i} do
+    run = submit(i, "checked", "checked")
+    {attempt, _} = lost(i, run)
+    snap = inspect_attempt(i, run, attempt, "inspect")
+    assert hd(hd(snap.steps).attempts).reconciliation.outcome == :completed
+
+    {:ok, _} = Loom.resume(i, @context, Loom.Workflow.resumption(snap, "go-on"))
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+    assert hd(done.steps).output == %{"checked" => true}
+  end
+
+  test "an operator states that a lost attempt completed, and the run goes on", %{
+    i: i,
+    run: run
+  } do
+    {attempt, _} = lost(i, run)
+    # Nothing can see what the worker did.
+    snap = inspect_attempt(i, run, attempt, "inspect")
+    assert hd(hd(snap.steps).attempts).reconciliation.outcome == :uncertain
+
+    assert {:error, %{code: :workflow_not_active}} =
+             Loom.cancel(i, @context, Loom.Workflow.cancellation(snap, "stop", "operator"))
+
+    assert {:error, %{code: :step_not_resolvable}} = resolve(i, run, :skipped)
+    assert {:ok, receipt} = resolve(i, run, :completed, %{output: %{"by_hand" => true}})
+    assert {:ok, ^receipt} = resolve(i, run, :completed, %{output: %{"by_hand" => true}})
+
+    {:ok, snap} = Loom.get(i, @context, run)
+    assert [%{status: :completed}] = hd(snap.steps).attempts
+    {:ok, %{events: events}} = Loom.events(i, @context, run, limit: 100)
+    resolved = Enum.find(events, &(to_string(&1.type) == "workflow_step_resolved"))
+    assert resolved.data["actor_id"] == "worker"
+    assert resolved.data["attempt_id"] == attempt
+
+    {:ok, _} = Loom.resume(i, @context, Loom.Workflow.resumption(snap, "go-on"))
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+    assert hd(done.steps).output == %{"by_hand" => true}
+  end
+
+  test "an operator states that a lost attempt failed, and the run can be cancelled", %{
+    i: i,
+    run: run
+  } do
+    lost(i, run)
+    assert {:ok, _} = resolve(i, run, :failed, %{output: %{"reason" => "worker gone"}})
+    {:ok, snap} = Loom.get(i, @context, run)
+    assert hd(snap.steps).status == :failed
+
+    assert {:ok, _} =
+             Loom.cancel(i, @context, Loom.Workflow.cancellation(snap, "stop", "operator"))
+
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :cancelled, timeout: 10_000)
+  end
+
+  test "outside a suspended run, a step cannot be resolved as failed", %{i: i, run: run} do
+    offered(i, run)
+    assert {:error, %{code: :step_not_resolvable}} = resolve(i, run, :failed)
   end
 end

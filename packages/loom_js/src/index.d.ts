@@ -132,7 +132,7 @@ export class Client {
   setBreakpoints(runId: string, body: { command_id: string; breakpoints: { step_id: string; key_prefix?: string }[]; expected_revision?: number }): Promise<{ accepted: boolean }>;
   /** Move a sleeping or waiting step's timer: exactly one of wake_at_unix_ms and delay_ms (0: now). */
   rescheduleTimer(runId: string, body: { command_id: string; step_id: string; wake_at_unix_ms?: number; delay_ms?: number; reason: string; expected_revision?: number }): Promise<{ accepted: boolean; deadline_unix_ms: number }>;
-  resolveStep(runId: string, body: { command_id: string; step_id: string; outcome: "completed" | "skipped"; output?: Json; reason: string; expected_revision?: number }): Promise<any>;
+  resolveStep(runId: string, body: { command_id: string; step_id: string; outcome: "completed" | "skipped" | "failed"; output?: Json; reason: string; expected_revision?: number }): Promise<any>;
   waitFor(runId: string, options?: { statuses?: string[]; timeoutMs?: number; intervalMs?: number }): Promise<any>;
   events(runId: string, options?: { afterSequence?: number; limit?: number; types?: string[] }): Promise<any>;
   journal(runId: string, stepId: string): Promise<any>;

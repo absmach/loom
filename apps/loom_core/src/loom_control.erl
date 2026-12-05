@@ -260,6 +260,11 @@ command(Type, Instance, Context, Command) ->
                                             {ok, _} -> {ok, Reply};
                                             Error -> Error
                                         end;
+                                    {ok, Reply, Prepared, {resolve_uncertain, _, _, _, _} = Resolve} ->
+                                        case loom_reconciler:resolve(Prepared, Options, Context, Command, Resolve) of
+                                            {ok, _} -> {ok, Reply};
+                                            Error -> Error
+                                        end;
                                     {error, _} = Error -> Error;
                                     _ -> loom_workflow:error_result(unavailable)
                                 end

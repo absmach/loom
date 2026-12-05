@@ -1373,6 +1373,13 @@ Loom.resolve_step(i, context, %{command_id: "unstick-1", workflow_id: run,
 - **Authority:** policy action `resolve_step`: it replaces the step's own evidence
   with an operator's, so grant it like other operator commands. `expected_revision`
   is optional; the same command ID returns the same receipt.
+- **An effect nothing can see:** in a **suspended** run, a step whose latest attempt
+  is `uncertain` and that no inspection settled (a remote worker gone for good after
+  it started, an effect neither the worker nor the operation's `inspect/2` can
+  check) can be resolved as `completed` (with `output`) or `failed`. The operator
+  answers for that statement: it is recorded as a definite inspection result would
+  be, with the receipt `loom:resolved:<command_id>`, so the run can then be
+  resumed, retried or cancelled. `failed` is accepted only here; `skipped` is not.
 
 ## Moving a step's timer
 

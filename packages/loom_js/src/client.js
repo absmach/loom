@@ -496,7 +496,9 @@ export class Client {
 
   /**
    * Complete or skip a stuck step: { command_id, step_id, outcome: "completed" | "skipped",
-   * output?, reason }. The step must be waiting with no attempt running.
+   * output?, reason }. The step must be waiting with no attempt running. In a suspended
+   * run, state what happened to a step whose attempt is uncertain: "completed" (with
+   * output) or "failed".
    */
   async resolveStep(runId, body) {
     const encoded = "output" in body ? { ...body, output: await this.codec.encode(body.output) } : body;

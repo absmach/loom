@@ -74,6 +74,11 @@ handle_call({Tag, Type, Context, Command}, _, State = #state{options = #{profile
                         {ok, Updated} -> {reply, {ok, Reply}, workflow_status(Updated, Statuses, State)};
                         Error -> {reply, Error, State}
                     catch error:stale_revision -> {reply, loom_workflow:error_result(stale_revision), State} end;
+                {resolve_uncertain, _, _, _, _} = Resolve ->
+                    case loom_reconciler:resolve(Project, State#state.options, Context, Command, Resolve) of
+                        {ok, Updated} -> {reply, {ok, Reply}, State#state{project = Updated}};
+                        Error -> {reply, Error, State}
+                    end;
                 {resolve, Id, Outcome, Output} ->
                     Statuses = (maps:get(statuses, loom_workflow:metadata(Project)))#{Id => Outcome},
                     Audit = (command_audit(Context, Command))#{<<"step_id">> => maps:get(step_id, Command),

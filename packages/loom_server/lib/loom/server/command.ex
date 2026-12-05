@@ -81,7 +81,7 @@ defmodule Loom.Server.Command do
       :command_id,
       {:expected_revision, :optional},
       :step_id,
-      {:outcome, {:enum, [:completed, :skipped]}},
+      {:outcome, {:enum, [:completed, :skipped, :failed]}},
       {:output, {:optional, :json}},
       :reason
     ],

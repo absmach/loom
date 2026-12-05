@@ -2,7 +2,7 @@
 -module(loom_remote).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([rank/1, placement/5]).
--export([request/4, initialize/2, await/2, inspect/2, request_cancel/2, merge/2, projection/1, discover/3, admit/3, mark/2, observable/3, unstarted_cancellation/1]).
+-export([request/4, initialize/2, await/2, inspect/2, report/2, request_cancel/2, merge/2, projection/1, discover/3, admit/3, mark/2, observable/3, unstarted_cancellation/1]).
 initialize(#{dispatch := remote}, R) -> R#{remote_worker => #{state => queued, cancel_requested => false}};
 initialize(_, R) -> R.
 request(Instance, Action, Context, Command) ->
@@ -286,6 +286,16 @@ release_unstarted(O, Id) ->
             _ -> kept
         end
     end).
+%% What the mailbox knows of an attempt: a worker's report, a runtime session
+%% still live, or nothing.
+report(O, I) ->
+    {ok, E} = loom_store:get(loom_services:store(O), executions, maps:get(attempt_id, I)),
+    R = maps:get(remote_worker, E#execution.result),
+    case {runtime_stopped(R), maps:find(reported_result, R)} of
+        {false, _} -> runtime_live;
+        {true, {ok, Result}} -> {reported, Result};
+        {true, error} -> none
+    end.
 inspect(O, I) ->
     {ok, E} = loom_store:get(loom_services:store(O), executions, maps:get(attempt_id, I)),
     R = maps:get(remote_worker, E#execution.result),

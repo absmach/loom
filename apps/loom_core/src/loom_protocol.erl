@@ -614,10 +614,12 @@ schema(unpause) -> schema(pause);
 schema(answer) -> object(#{schema_version => version, command_id => id, workflow_id => id,
     expected_revision => {optional, revision}, step_id => id, key => {optional, id}, answer => json});
 %% An operator completes (with an output) or skips a step that waits with no
-%% attempt running (loom_task): its dependents proceed. `expected_revision` is optional.
+%% attempt running (loom_task): its dependents proceed. In a suspended run, an
+%% operator states the outcome of a step whose attempt is uncertain: completed
+%% or failed (loom_reconciler:resolve/5). `expected_revision` is optional.
 schema(resolve_step) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => {optional, revision}, step_id => id,
-    outcome => {enum, [completed, skipped]}, output => {optional, json}, reason => {text, 4096}});
+    outcome => {enum, [completed, skipped, failed]}, output => {optional, json}, reason => {text, 4096}});
 %% An operator moves the timer of a step that sleeps or waits (loom_task): its
 %% wake time, or its wait's timeout. Exactly one of `wake_at_unix_ms` and `delay_ms`.
 schema(reschedule_timer) -> object(#{schema_version => version, command_id => id,

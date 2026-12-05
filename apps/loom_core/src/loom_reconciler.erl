@@ -3,7 +3,7 @@
 -module(loom_reconciler).
 -behaviour(gen_server).
 -include_lib("loom_store/include/loom_store.hrl").
--export([start_link/2, projection/1]).
+-export([start_link/2, projection/1, resolve/5]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 start_link(Registry, Options) -> gen_server:start_link(?MODULE, {Registry, Options}, []).
@@ -162,6 +162,35 @@ recovery_options(#execution{result = #{remote_submission := #{remote_ref := Ref}
     Entry#{options => (maps:get(options, Entry))#{loom_remote_ref => Ref}};
 recovery_options(_, Entry) -> Entry#{options => maps:remove(loom_remote_ref, maps:get(options, Entry))}.
 
+%% An operator's statement of an uncertain attempt's outcome (resolve_step on a
+%% suspended run). Recorded as an inspection's definite result would be, so
+%% resume, retry and cancel treat it alike, but its receipt and the run's
+%% `workflow_step_resolved` event say who stated it and why: it is not evidence.
+resolve(P, Options, Context, Command, {resolve_uncertain, TaskId, AttemptId, Outcome, Output}) ->
+    Store = loom_services:store(Options),
+    loom_store:transaction(Store, fun() ->
+        {ok, E} = loom_store:get(Store, executions, AttemptId),
+        {ok, T} = loom_store:get(Store, tasks, TaskId),
+        Now = loom_clock:now_ms(), Id = maps:get(command_id, Command),
+        Actor = maps:get(id, maps:get(actor, Context)), Reason = maps:get(reason, Command),
+        Identity = maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id,
+            operation_id, generation, input_digest], maps:get(intent, E#execution.result, #{})),
+        Result = Identity#{outcome => Outcome, output => Output, receipt_ref => <<"loom:resolved:", Id/binary>>},
+        Resolved = #{command_id => Id, actor_id => Actor, reason => Reason, at => Now},
+        Check = maps:get(reconciliation, E#execution.result, #{}),
+        NextE = E#execution{status = Outcome, finished_at = Now, result = (E#execution.result)#{
+            operation_result => Result, resolved => Resolved,
+            reconciliation => Check#{status => checked, action => resolve, outcome => Outcome, checked_at => Now}}},
+        NextT = T#task{status = Outcome, execution_history = T#task.execution_history ++
+            [#{operation_result => Result, resolved => Resolved}]},
+        W = loom_workflow:metadata(P),
+        Audit = #{<<"actor_id">> => Actor, <<"command_id">> => Id, <<"step_id">> => maps:get(step_id, Command),
+            <<"attempt_id">> => AttemptId, <<"outcome">> => atom_to_binary(Outcome), <<"reason">> => Reason,
+            <<"expected_revision">> => maps:get(expected_revision, Command, null)},
+        {ok, loom_workflow:save(P, (maps:get(statuses, W))#{TaskId => Outcome}, Options, workflow_step_resolved,
+            Audit, [{executions, NextE}, {tasks, NextT}])}
+    end).
+
 request_event(reconcile) -> operation_reconciliation_requested;
 request_event(cancel_effect) -> operation_cancellation_requested.
 unsupported(reconcile) -> inspection_unsupported;
@@ -181,8 +210,19 @@ supported(Action, Module, _, Entry) ->
 invoke(cancel_effect, Envelope, _, #{dispatch := remote, remote_options := Options}) ->
     loom_remote:request_cancel(Options, maps:get(attempt_id, Envelope)),
     {ok, loom_remote:inspect(Options, Envelope)};
-invoke(reconcile, Envelope, _, #{dispatch := remote, remote_options := Options}) ->
-    {ok, loom_remote:inspect(Options, Envelope)};
+invoke(reconcile, Envelope, Command, #{dispatch := remote, remote_options := Options, module := Module} = Entry) ->
+    case loom_remote:report(Options, Envelope) of
+        {reported, Result} -> {ok, Result};
+        %% A runtime session may still be acting: only the worker can tell.
+        runtime_live -> {ok, loom_remote:inspect(Options, Envelope)};
+        %% No worker report: the host may still check the system the operation
+        %% acted on, as it does for an embedded attempt.
+        none ->
+            case code:ensure_loaded(Module) =:= {module, Module} andalso erlang:function_exported(Module, inspect, 2) of
+                true -> invoke(reconcile, Envelope, Command, maps:without([dispatch, remote_options], Entry));
+                false -> {ok, loom_remote:inspect(Options, Envelope)}
+            end
+    end;
 invoke(Action, Envelope, Command, #{module := Module, options := Options}) ->
     try case Action of
         reconcile -> Module:inspect(Envelope, Options);
