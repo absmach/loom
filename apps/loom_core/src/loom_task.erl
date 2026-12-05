@@ -458,6 +458,7 @@ persist(T, #{options := O} = D) ->
     end ++ maps:get(writes, D, []),
     case loom_store:get(Store, projects, T#task.project_id) of
         {ok, P = #project{planning_context = #{workflow := W}}} ->
+            Held = [case Write of {executions, X} -> {executions, loom_remote:hold(P, X)}; _ -> Write end || Write <- Writes],
             cache_result(Store, P, T, maps:get(execution, D, undefined)),
             case maps:get(execution, D, undefined) of
                 undefined -> ok;
@@ -484,7 +485,7 @@ persist(T, #{options := O} = D) ->
                 _ -> {task_status_changed, #{}}
             end,
             loom_workflow:save(P, Statuses, O, Event,
-                Audit#{<<"task_id">> => T#task.id, <<"status">> => atom_to_binary(T#task.status)}, Writes), ok;
+                Audit#{<<"task_id">> => T#task.id, <<"status">> => atom_to_binary(T#task.status)}, Held), ok;
         _ -> loom_store:commit(Store, [], Writes, [#event{project_id = T#task.project_id,
             task_id = T#task.id, type = task_status_changed, payload = #{status => T#task.status},
             at = loom_clock:now_ms()}])

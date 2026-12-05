@@ -782,6 +782,7 @@ defmodule LoomScenarioFuzzTest do
   # claim open (to finish later, or let its lease lapse). A rival claim on a
   # claimed attempt must be refused.
   defp run_action(:worker, state, n) do
+    offered_while_paused(state)
     held = Map.to_list(state.claims)
 
     if held != [] and :rand.uniform(3) == 1 do
@@ -1124,6 +1125,22 @@ defmodule LoomScenarioFuzzTest do
           [Loom.Workers.pending(state.i, state.ctx, %{workflow_id: snap.workflow_id})],
         a <- attempts,
         do: {snap.workflow_id, a.attempt_id}
+  end
+
+  # A paused run offers no remote attempt. Runs are read first: only an
+  # unpause (an action, never concurrent) lets one offer again, while a
+  # breakpoint may pause a run at any moment.
+  defp offered_while_paused(state) do
+    paused = for snap <- snapshots(state), snap.status == :paused, into: MapSet.new(), do: snap.workflow_id
+
+    {:ok, %{attempts: found}} =
+      Loom.Workers.discover(state.i, state.ctx, %{
+        operations: [%{operation: "remote", version: "1"}],
+        limit: 64
+      })
+
+    for a <- found, MapSet.member?(paused, a.workflow_id),
+        do: fail!(state, "discovery offered #{a.attempt_id} of paused run #{a.workflow_id}")
   end
 
   defp claim(state, {run, attempt}, n) do

@@ -50,9 +50,11 @@ hit(P, Step, Key, Options) ->
             Pause = #{command_id => Id, reason => <<"breakpoint">>, actor_id => <<"loom">>,
                 paused_at_unix_ms => loom_clock:now_ms(), breakpoint => Hit},
             Audit = #{<<"step_id">> => Step, <<"key">> => case Key of none -> null; _ -> Key end},
-            _ = loom_workflow:save(P#project{planning_context = #{workflow =>
-                W#{pause => Pause, breakpoints => Before ++ After}}},
-                maps:get(statuses, W), Options, workflow_breakpoint_hit, Audit, []),
+            _ = loom_store:transaction(loom_services:store(Options), fun() ->
+                loom_workflow:save(P#project{planning_context = #{workflow =>
+                    W#{pause => Pause, breakpoints => Before ++ After}}},
+                    maps:get(statuses, W), Options, workflow_breakpoint_hit, Audit, loom_remote:park(P, Options))
+            end),
             case Key of none -> paused; _ -> {paused, Id} end
     end.
 

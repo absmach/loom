@@ -135,9 +135,12 @@ handle_call({Tag, Type, Context, Command}, _, State = #state{options = #{profile
                     Pause = #{command_id => maps:get(command_id, Command), reason => maps:get(reason, Command),
                         actor_id => maps:get(id, maps:get(actor, Context)), paused_at_unix_ms => loom_clock:now_ms()},
                     Audit = (command_audit(Context, Command))#{<<"reason">> => maps:get(reason, Command)},
+                    Options = State#state.options,
                     paused_reply(Reply, State, fun() ->
-                        loom_workflow:save(Project#project{planning_context = #{workflow => W#{pause => Pause}}},
-                            maps:get(statuses, W), State#state.options, workflow_paused, Audit, [])
+                        loom_store:transaction(loom_services:store(Options), fun() ->
+                            loom_workflow:save(Project#project{planning_context = #{workflow => W#{pause => Pause}}},
+                                maps:get(statuses, W), Options, workflow_paused, Audit, loom_remote:park(Project, Options))
+                        end)
                     end);
                 unpause ->
                     Audit = (command_audit(Context, Command))#{<<"reason">> => maps:get(reason, Command)},
@@ -283,8 +286,13 @@ paused_reply(Reply, State, Save) ->
 %% call (it waits for loom_journal:pause_signal/0), as a signal would.
 unpause(Project, Audit, State) ->
     W = loom_workflow:metadata(Project),
-    Saved0 = loom_workflow:save(Project#project{planning_context = #{workflow => maps:remove(pause, W)}},
-        maps:get(statuses, W), State#state.options, workflow_unpaused, Audit, []),
+    Options = State#state.options,
+    Saved0 = loom_store:transaction(loom_services:store(Options), fun() ->
+        loom_workflow:save(Project#project{planning_context = #{workflow => maps:remove(pause, W)}},
+            maps:get(statuses, W), Options, workflow_unpaused, Audit, loom_remote:unpark(Project, Options))
+    end),
+    %% Remote attempts parked by the pause are offered again: wake waiting workers.
+    loom_remote_wake:notify(maps:get(instance_id, Options), maps:get(scope, maps:get(context, W))),
     Signal = loom_journal:pause_signal(),
     lists:foldl(fun({Id, Pid}, Saved) ->
         case maps:get(Id, maps:get(statuses, loom_workflow:metadata(Saved)), none) of

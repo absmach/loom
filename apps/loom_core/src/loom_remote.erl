@@ -2,7 +2,7 @@
 -module(loom_remote).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([rank/1, placement/5]).
--export([request/4, initialize/2, await/2, inspect/2, report/2, request_cancel/2, merge/2, projection/1, discover/3, admit/3, mark/2, observable/3, unstarted_cancellation/1]).
+-export([request/4, initialize/2, await/2, inspect/2, report/2, request_cancel/2, merge/2, projection/1, discover/3, admit/3, mark/2, observable/3, unstarted_cancellation/1, park/2, unpark/2, hold/2]).
 initialize(#{dispatch := remote}, R) -> R#{remote_worker => #{state => queued, cancel_requested => false}};
 initialize(_, R) -> R.
 request(Instance, Action, Context, Command) ->
@@ -41,7 +41,7 @@ pending(O, C, Id) ->
                 Items = [#{attempt_id => E#execution.id, operation => maps:get(operation, I),
                     operation_version => maps:get(operation_version, I)} ||
                     E = #execution{status = running, result = #{intent := I, remote_worker := #{state := queued}}} <- Rows,
-                    P#project.status =:= active, not paused(P), now_ms() < maps:get(deadline_unix_ms, I)],
+                    P#project.status =:= active, now_ms() < maps:get(deadline_unix_ms, I)],
                 {ok, #{schema_version => 1, workflow_id => Id, attempts => Items}};
             Error -> Error end;
         Error -> Error
@@ -92,6 +92,8 @@ update(A, O, C, Cmd, P, E) ->
     Actor = maps:get(id, maps:get(actor, C)), Claim = maps:get(claim_id, Cmd),
     Owned = maps:get(worker_id, R, none) =:= Actor andalso maps:get(claim_id, R, none) =:= Claim,
     case {A, maps:get(state, R), Owned} of
+        %% A paused run offers nothing (park/2).
+        {claim, paused, _} -> err(run_paused);
         {claim, queued, _} -> case live(P, E, R) andalso placed(O, P, E, Cmd, Actor) of
             false -> case live(P, E, R) of true -> err(placement_mismatch); false -> err(lease_expired) end;
             true -> case loom_pool:claim(O,E) of
@@ -263,24 +265,19 @@ await(O, I, Delay) ->
         {{ok, Proof}, _, _} -> Proof;
         {_, true, {ok, Result}} when not CleanupPending -> Result;
         %% Never claimed before its deadline: nothing can have run.
-        {_, false, error} when map_get(state, R) =:= queued -> not_started(I);
+        {_, false, error} when map_get(state, R) =:= queued; map_get(state, R) =:= paused -> not_started(I);
         %% Claimed, but its lease lapsed before the worker started it: without a
         %% start receipt the worker never had permission to execute. Release the
         %% claim and offer the same attempt again.
         {_, false, error} when map_get(state, R) =:= claimed, not is_map_key(start_reply, R),
                 E#execution.status =:= running, P#project.status =:= active,
                 not map_get(cancel_requested, R) ->
-            case paused(P) of
-                %% A paused run starts nothing: the claim waits for the unpause,
-                %% and is released then.
-                true -> await_change(O, I, Delay);
-                false ->
-                    case release_unstarted(O, E#execution.id) of
-                        released -> loom_remote_wake:notify(maps:get(instance_id, I), maps:get(scope, I));
-                        kept -> timer:sleep(100)
-                    end,
-                    await(O, I, 100)
-            end;
+            case release_unstarted(O, E#execution.id) of
+                released -> loom_remote_wake:notify(maps:get(instance_id, I), maps:get(scope, I));
+                parked -> ok;
+                kept -> timer:sleep(100)
+            end,
+            await(O, I, 100);
         {_, false, _} -> uncertain(I);
         _ -> await_change(O, I, Delay)
     end.
@@ -290,17 +287,41 @@ await_change(O, I, Delay) ->
         timeout -> await(O, I, min(Delay * 2, 1000))
     end.
 paused(P) -> maps:is_key(pause, loom_workflow:metadata(P)).
+
+%% A paused run offers no remote attempt. Pausing parks every attempt no worker
+%% has claimed (state `paused`), so discovery and push delivery, which list only
+%% `queued` attempts, skip it with no further read; unpausing queues them again.
+%% Both are writes of the pause's own transaction, and an attempt dispatched or
+%% released while its run is paused is parked as it is written (hold/2). A worker
+%% that claimed before the pause cannot start (start/4): `run_paused`.
+park(P, Options) -> parked(P, Options, queued, paused).
+unpark(P, Options) -> parked(P, Options, paused, queued).
+parked(P, Options, From, To) ->
+    [{executions, E#execution{result = Result#{remote_worker => RW#{state => To}}}} ||
+        E = #execution{status = running, result = Result = #{remote_worker := RW = #{state := S}}}
+            <- loom_store:workflow_records(loom_services:store(Options), executions, P#project.id), S =:= From].
+hold(P, E = #execution{status = running, result = Result = #{remote_worker := RW = #{state := queued}}}) ->
+    case paused(P) of
+        true -> E#execution{result = Result#{remote_worker => RW#{state => paused}}};
+        false -> E
+    end;
+hold(_, E) -> E.
 release_unstarted(O, Id) ->
     Store = loom_services:store(O),
     loom_store:transaction(Store, fun() ->
         case loom_store:get(Store, executions, Id) of
-            {ok, E = #execution{status = running, result = #{remote_worker := R = #{state := claimed}}}} ->
+            {ok, E = #execution{status = running, project_id = Run, result = #{remote_worker := R = #{state := claimed}}}} ->
+                {ok, P} = loom_store:get(Store, projects, Run),
                 Held = maps:is_key(start_reply, R) orelse maps:get(cancel_requested, R)
                     orelse now_ms() < maps:get(lease_until, R),
                 case Held of
                     true -> kept;
-                    false -> ok = save(O, E, (maps:without([worker_id, worker_instance, worker_build, claim_id,
-                        lease_until, sequence, claim_reply, pool_granted], R))#{state => queued}), released
+                    false ->
+                        %% Offered again, unless the run is paused (park/2).
+                        State = case paused(P) of true -> paused; false -> queued end,
+                        ok = save(O, E, (maps:without([worker_id, worker_instance, worker_build, claim_id,
+                            lease_until, sequence, claim_reply, pool_granted], R))#{state => State}),
+                        case State of queued -> released; paused -> parked end
                 end;
             _ -> kept
         end

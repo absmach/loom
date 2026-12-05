@@ -446,6 +446,14 @@ defmodule LoomInteractionMatrixTest do
 
   defp claim(run, attempt, claim), do: %{workflow_id: run, attempt_id: attempt, claim_id: claim}
 
+  # What a worker polling the whole scope is offered.
+  defp discovered(i) do
+    {:ok, %{attempts: attempts}} =
+      Loom.Workers.discover(i, @context, %{operations: [%{operation: "remote", version: "1"}]})
+
+    Enum.map(attempts, & &1.attempt_id)
+  end
+
   defp finish(i, command) do
     Loom.Workers.complete(
       i,
@@ -474,9 +482,83 @@ defmodule LoomInteractionMatrixTest do
     {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
   end
 
+  test "a paused run offers no remote attempt, and offers it again on unpause", %{i: i} do
+    run = submit(i, new("remote-offer") |> remote("r", []), "remote-offer")
+    attempt = offered(i, run)
+    assert attempt in discovered(i)
+    pause(i, run)
+
+    # Neither its own pending list nor discovery over the scope lists it, and
+    # it cannot be claimed.
+    assert {:ok, %{attempts: []}} = Loom.Workers.pending(i, @context, %{workflow_id: run})
+    refute attempt in discovered(i)
+    worker = claim(run, attempt, "w")
+    assert {:error, %{code: :run_paused}} = Loom.Workers.claim(i, @context, worker)
+
+    unpause(i, run)
+    assert offered(i, run) == attempt
+    assert attempt in discovered(i)
+    assert {:ok, _} = Loom.Workers.claim(i, @context, worker)
+    assert {:ok, _} = Loom.Workers.start(i, @context, worker)
+    assert {:ok, _} = finish(i, worker)
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+    assert [%{attempt_id: ^attempt, status: :completed}] = hd(done.steps).attempts
+  end
+
+  test "a waiting worker is woken when a paused run is unpaused", %{i: i} do
+    run = submit(i, new("remote-wake") |> remote("r", []), "remote-wake")
+    attempt = offered(i, run)
+    pause(i, run)
+    owner = self()
+
+    spawn_link(fn ->
+      {:ok, %{attempts: found}} =
+        Loom.Workers.discover(i, @context, %{
+          operations: [%{operation: "remote", version: "1"}],
+          wait_ms: 10_000
+        })
+
+      send(owner, {:found, Enum.map(found, & &1.attempt_id), System.monotonic_time(:millisecond)})
+    end)
+
+    Process.sleep(300)
+    refute_received {:found, _, _}
+    unpaused_at = System.monotonic_time(:millisecond)
+    unpause(i, run)
+    assert_receive {:found, [^attempt], at}, 5_000
+    assert at - unpaused_at < 900
+  end
+
+  test "a breakpoint elsewhere in the run parks its queued remote attempt", %{i: i} do
+    d = new("remote-bp") |> remote("r", []) |> work("a", []) |> work("b", ["a"])
+    run = submit(i, d, "remote-bp", breakpoints: [%{step_id: "b"}])
+    eventually(fn -> status(i, run) == :paused end)
+
+    attempt =
+      eventually(fn ->
+        case step(i, run, "r").attempts do
+          [%{status: :running, attempt_id: a}] -> a
+          _ -> nil
+        end
+      end)
+
+    Process.sleep(100)
+    refute attempt in discovered(i)
+    assert {:ok, %{attempts: []}} = Loom.Workers.pending(i, @context, %{workflow_id: run})
+
+    unpause(i, run)
+    assert offered(i, run) == attempt
+    worker = claim(run, attempt, "w")
+    assert {:ok, _} = Loom.Workers.claim(i, @context, worker)
+    assert {:ok, _} = Loom.Workers.start(i, @context, worker)
+    assert {:ok, _} = finish(i, worker)
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+  end
+
   test "a remote step is not started while its run is paused", %{i: i} do
     run = submit(i, new("remote-held") |> remote("r", []), "remote-held")
-    worker = claim(run, offered(i, run), "w")
+    attempt = offered(i, run)
+    worker = claim(run, attempt, "w")
     assert {:ok, _} = Loom.Workers.claim(i, @context, worker)
     pause(i, run)
 
@@ -486,14 +568,16 @@ defmodule LoomInteractionMatrixTest do
     Process.sleep(200)
     assert status(i, run) == :paused
 
+    # Its lease lapses while paused: parked, not offered.
+    Process.sleep(3_500)
+    refute attempt in discovered(i)
+    assert {:ok, %{attempts: []}} = Loom.Workers.pending(i, @context, %{workflow_id: run})
+
     unpause(i, run)
-    worker = claim(run, offered(i, run), "again")
-
-    eventually(fn ->
-      match?({:ok, _}, Loom.Workers.claim(i, @context, worker)) and
-        match?({:ok, _}, Loom.Workers.start(i, @context, worker))
-    end)
-
+    assert offered(i, run) == attempt
+    worker = claim(run, attempt, "again")
+    assert {:ok, _} = Loom.Workers.claim(i, @context, worker)
+    assert {:ok, _} = Loom.Workers.start(i, @context, worker)
     assert {:ok, _} = finish(i, worker)
     {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
   end
