@@ -449,12 +449,14 @@ correct_usage(Instance, Context, Value) ->
     loom_api:command(fun() -> correct_usage_call(Instance, Context, Value) end).
 
 %% Authorization first, so a pause is not revealed to callers who cannot submit.
-%% Children of an already admitted parent are exempt: pausing a definition must
-%% not hold or fail runs that were started before the pause.
+%% Children of an already admitted parent, and the successor a run continues
+%% as, are exempt: pausing a definition must not hold or fail runs that were
+%% started before the pause. A detached spawn starts an independent run, which
+%% the pause holds or refuses like any new one.
 authorize_unpaused(Options, Context, Command) ->
     case authorize_submission(Options, Context, Command) of
         ok ->
-            case maps:is_key(orchestrated_parent, Options) of
+            case maps:is_key(orchestrated_parent, Options) orelse maps:is_key(continued_from, Options) of
                 true -> ok;
                 false ->
                     case loom_definition_pause:admission(Options, Context, maps:get(name, maps:get(definition, Command))) of

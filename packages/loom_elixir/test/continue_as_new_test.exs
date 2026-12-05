@@ -49,6 +49,20 @@ defmodule LoomContinueAsNewTest do
     end
   end
 
+  # Waits for the test before continuing, so a definition pause can land first.
+  defmodule GateSession do
+    @behaviour Loom.Operation
+    def execute(envelope, %{owner: owner} = options) do
+      if envelope.input["workflow"]["turn"] == 1 do
+        send(owner, {:ready, self()})
+        receive do: (:go -> :ok)
+        Loom.Journal.continue_as_new(options, %{"turn" => 2})
+      else
+        Loom.Operation.result(envelope, :completed, %{"final" => 2})
+      end
+    end
+  end
+
   defmodule Echo do
     @behaviour Loom.Operation
     def execute(envelope, _), do: Loom.Operation.result(envelope, :completed, %{"ok" => true})
@@ -76,6 +90,12 @@ defmodule LoomContinueAsNewTest do
              journaled: true
            },
            {"echo", "1"} => %{module: Echo, options: %{}, effect: :read_only},
+           {"gate.session", "1"} => %{
+             module: GateSession,
+             options: %{owner: self()},
+             effect: :read_only,
+             journaled: true
+           },
            {"held.session", "1"} => %{
              module: HeldSession,
              options: %{owner: self()},
@@ -273,5 +293,37 @@ defmodule LoomContinueAsNewTest do
     Process.sleep(300)
     {:ok, n} = Loom.get(i, @context, next)
     refute n.status == :cancelled
+  end
+
+  # Pausing a definition holds or refuses new runs, never one already admitted:
+  # a successor continues its run, so it starts even when the pause rejects.
+  test "a run continues as new while its definition is paused", %{i: i} do
+    d = new("paused-session") |> Loom.Workflow.operation("turn", "gate.session", "1")
+
+    {:ok, %{workflow_id: first}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "ps", "ps", %{"turn" => 1}))
+
+    assert_receive {:ready, session}, 5_000
+    {:ok, current} = Loom.definition_pause(i, @context, "paused-session")
+
+    {:ok, _} =
+      Loom.set_definition_pause(i, @context, %{
+        command_id: "reject",
+        name: "paused-session",
+        expected_revision: current.revision,
+        paused: true,
+        mode: :reject,
+        reason: "incident"
+      })
+
+    send(session, :go)
+    {:ok, done} = Loom.Testing.await_status(i, @context, first, :completed, timeout: 10_000)
+    assert %{"continued_as" => next} = hd(done.steps).output
+    {:ok, last} = Loom.Testing.await_status(i, @context, next, :completed, timeout: 10_000)
+    assert last.continued_from == first
+
+    # A new run of the definition is still refused.
+    assert {:error, %{code: :definition_paused}} =
+             Loom.submit(i, @context, Loom.Workflow.submission(d, "new", "new", %{"turn" => 2}))
   end
 end
