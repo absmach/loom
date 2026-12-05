@@ -50,11 +50,12 @@ defmodule LoomUncertainReconcileTest do
     end
   end
 
-  # A journaled step making one call, after a pause.
+  # A journaled step making one call once the test lets it go.
   defmodule Note do
     @behaviour Loom.Operation
-    def execute(envelope, options) do
-      Process.sleep(150)
+    def execute(envelope, %{owner: owner} = options) do
+      send(owner, {:note, self()})
+      receive do: (:go -> :ok)
       {:ok, _} = Loom.Journal.step(options, "call", :idempotent_mutation, fn -> {:ok, %{}} end)
       Loom.Operation.result(envelope, :completed, %{}, receipt_ref: "r")
     end
@@ -98,7 +99,7 @@ defmodule LoomUncertainReconcileTest do
            {"decline", "1"} => %{module: Decline, options: %{}, effect: :idempotent_mutation},
            {"note", "1"} => %{
              module: Note,
-             options: %{},
+             options: %{owner: self()},
              effect: :idempotent_mutation,
              journaled: true
            }
@@ -244,6 +245,17 @@ defmodule LoomUncertainReconcileTest do
     {:ok, %{workflow_id: run}} =
       Loom.submit(i, @context, Loom.Workflow.submission(d, "l", "l", %{}))
 
+    # The call is lost only once ship has failed and the run is stopping.
+    assert_receive {:note, note_worker}, 5_000
+
+    Enum.find_value(1..400, fn _ ->
+      {:ok, s} = Loom.get(i, @context, run)
+
+      Enum.any?(s.steps, &(&1.id == "ship" and &1.status == :failed)) ||
+        (Process.sleep(25) && nil)
+    end) || flunk("ship never failed")
+
+    send(note_worker, :go)
     {:ok, _} = Loom.Testing.await_status(i, @context, run, :suspended)
     {:ok, s} = Loom.get(i, @context, run)
     note = Enum.find(s.steps, &(&1.id == "note"))
