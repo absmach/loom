@@ -389,6 +389,7 @@ defmodule LoomScenarioFuzzTest do
       cancelled: MapSet.new(),
       messages: %{},
       claims: %{},
+      schedules: %{},
       submissions: [],
       decisions: [],
       seen: %{},
@@ -611,7 +612,8 @@ defmodule LoomScenarioFuzzTest do
       {:move_timer, 2},
       {:breakpoint, 2},
       {:resolve, 1},
-      {:hold_definition, 2}
+      {:hold_definition, 2},
+      {:schedule, 2}
     ]
 
     weighted = if durable?(state.spec), do: [{:restart, 2} | weighted], else: weighted
@@ -653,6 +655,58 @@ defmodule LoomScenarioFuzzTest do
   end
 
   defp run_action(:resubmit, %{submissions: []} = state, _), do: {:skip, state}
+
+  # Create a one-off or a short interval schedule (random overlap and misfire
+  # policies), or disable one. Its runs join the scenario like any other.
+  defp run_action(:schedule, state, n) do
+    live = for {id, %{enabled: true}} <- state.schedules, do: id
+
+    if live != [] and :rand.uniform(2) == 1 do
+      id = Enum.random(live)
+      {:ok, snap} = Loom.schedule(state.i, state.ctx, id)
+      change = Loom.Schedule.change(snap, "schedule-off-#{n}", false, "fuzz")
+      result = Loom.set_schedule(state.i, state.ctx, change)
+      {result, put_in(state.schedules[id].enabled, false)}
+    else
+      id = "schedule-#{n}"
+      d = definition(n)
+      now = System.system_time(:millisecond)
+
+      options = [
+        misfire: Enum.random([:coalesce, :skip]),
+        # Shorter than the shortest interval, as a schedule requires.
+        misfire_grace_ms: Enum.random([0, 500, 900]),
+        enabled: true,
+        reason: "fuzz"
+      ]
+
+      {kind, command} =
+        if :rand.uniform(2) == 1 do
+          {:once, Loom.Schedule.once(d, id, "create-#{n}", %{}, now + Enum.random(0..800), options)}
+        else
+          overlap = Enum.random([:allow, :forbid, :buffer_one, :cancel_other])
+
+          {overlap,
+           Loom.Schedule.create(
+             d,
+             id,
+             "create-#{n}",
+             %{},
+             [interval_ms: Enum.random(1_000..2_000), start_at_unix_ms: now + 200, overlap: overlap] ++
+               options
+           )}
+        end
+
+      result = Loom.create_schedule(state.i, state.ctx, command)
+
+      schedules =
+        if match?({:ok, _}, result),
+          do: Map.put(state.schedules, id, %{kind: kind, enabled: true}),
+          else: state.schedules
+
+      {result, %{state | schedules: schedules}}
+    end
+  end
 
   defp submit_options(n) do
     [
@@ -1361,6 +1415,7 @@ defmodule LoomScenarioFuzzTest do
       end)
 
     check_crashes(state)
+    check_schedules(state)
     check_attempts(state)
     %{state | seen: seen}
   end
@@ -1449,6 +1504,13 @@ defmodule LoomScenarioFuzzTest do
 
   # Workers come back first and report on every claim they still hold.
   defp settle(state) do
+    for {id, %{enabled: true}} <- state.schedules do
+      {:ok, snap} = Loom.schedule(state.i, state.ctx, id)
+
+      if snap.enabled,
+        do: Loom.set_schedule(state.i, state.ctx, Loom.Schedule.change(snap, "settle-#{id}", false, "settle"))
+    end
+
     # Every definition resumes, so held runs are released.
     for name <- ["fuzz-child", "fuzz-shared"] do
       {:ok, current} = Loom.definition_pause(state.i, state.ctx, name)
@@ -1825,6 +1887,31 @@ defmodule LoomScenarioFuzzTest do
         a <- step.attempts,
         is_integer(a.queued_at_unix_ms) and a.queued_at_unix_ms < at do
       fail!(state, "#{snap.workflow_id} queued #{a.attempt_id} at #{a.queued_at_unix_ms}, before its start at #{at}")
+    end
+  end
+
+  defp check_schedules(state) do
+    for {id, %{kind: kind}} <- state.schedules do
+      {:ok, %{occurrences: occurrences}} =
+        Loom.schedule_history(state.i, state.ctx, id)
+
+      runs = for %{workflow_id: run} <- occurrences, is_binary(run), do: run
+
+      if kind == :once and length(runs) > 1,
+        do: fail!(state, "one-off schedule #{id} started #{inspect(runs)}")
+
+      if kind == :forbid do
+        unfinished =
+          runs
+          |> Enum.reverse()
+          |> Enum.filter(fn run ->
+            {:ok, snap} = Loom.get(state.i, state.ctx, run)
+            snap.status not in @terminal
+          end)
+
+        if length(unfinished) > 1,
+          do: fail!(state, "schedule #{id} forbids overlap but runs #{inspect(unfinished)} overlap")
+      end
     end
   end
 
