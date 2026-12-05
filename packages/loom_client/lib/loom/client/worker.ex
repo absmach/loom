@@ -3,7 +3,9 @@ defmodule Loom.Client.Worker do
   Engine-independent worker protocol. Uses a separate worker credential.
 
   Calls accept JSON-keyed maps. `discover` takes operations and optional after_id/limit;
-  `pending` needs workflow_id. Other calls need workflow_id, attempt_id and claim_id. `heartbeat` adds a positive sequence;
+  `pending` needs workflow_id and, like `discover` and `claim`, takes the worker's
+  labels, worker_instance and build_id: it lists only attempts the worker may claim.
+  Other calls need workflow_id, attempt_id and claim_id. `heartbeat` adds a positive sequence;
   a multi-scope worker credential adds the candidate's `scope` to every call for that attempt.
   `complete` adds outcome, output, receipt_ref, optional usage_microunits and optional
   boolean retryable and retry_after_ms; `false` keeps a `failed` outcome from an
