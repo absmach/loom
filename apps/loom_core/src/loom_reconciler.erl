@@ -213,6 +213,13 @@ invoke(cancel_effect, Envelope, _, #{dispatch := remote, remote_options := Optio
 invoke(reconcile, Envelope, Command, #{dispatch := remote, remote_options := Options, module := Module} = Entry) ->
     case loom_remote:report(Options, Envelope) of
         {reported, Result} -> {ok, Result};
+        %% No worker ever had permission to execute it: Loom's own proof.
+        unstarted ->
+            Id = maps:get(attempt_id, Envelope),
+            ok = loom_remote:request_cancel(Options, Id),
+            {ok, E} = loom_store:get(loom_services:store(Options), executions, Id),
+            {ok, Proof} = loom_remote:unstarted_cancellation(E),
+            {ok, Proof};
         %% A runtime session may still be acting: only the worker can tell.
         runtime_live -> {ok, loom_remote:inspect(Options, Envelope)};
         %% No worker report: the host may still check the system the operation

@@ -2,7 +2,7 @@
 -module(loom_remote).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([rank/1, placement/5]).
--export([request/4, initialize/2, await/2, inspect/2, report/2, request_cancel/2, merge/2, projection/1, discover/3, admit/3, mark/2, observable/3, unstarted_cancellation/1, park/2, unpark/2, hold/2]).
+-export([request/4, initialize/2, await/2, inspect/2, report/2, request_cancel/2, merge/2, projection/1, discover/3, admit/3, mark/2, observable/3, unstarted_cancellation/1, park/2, unpark/2, hold/2, stop_unstarted/1]).
 initialize(#{dispatch := remote}, R) -> R#{remote_worker => #{state => queued, cancel_requested => false}};
 initialize(_, R) -> R.
 request(Instance, Action, Context, Command) ->
@@ -327,15 +327,34 @@ release_unstarted(O, Id) ->
         end
     end).
 %% What the mailbox knows of an attempt: a worker's report, a runtime session
-%% still live, or nothing.
+%% still live, an uncertain attempt no worker ever started, or nothing.
 report(O, I) ->
     {ok, E} = loom_store:get(loom_services:store(O), executions, maps:get(attempt_id, I)),
     R = maps:get(remote_worker, E#execution.result),
     case {runtime_stopped(R), maps:find(reported_result, R)} of
         {false, _} -> runtime_live;
         {true, {ok, Result}} -> {reported, Result};
+        {true, error} when E#execution.status =:= uncertain, not is_map_key(start_reply, R) -> unstarted;
         {true, error} -> none
     end.
+
+%% A remote attempt no worker started (no start receipt, so no permission to
+%% execute) cannot have run. Where nothing will watch it any more, it ends
+%% cancelled with Loom's not-started proof, which resume and cancel accept.
+stop_unstarted(E = #execution{id = Id, result = Result = #{remote_worker := R, intent := I}}) ->
+    Reported = maps:is_key(reported_result, R) andalso not maps:get(not_started, R, false),
+    case maps:is_key(start_reply, R) orelse Reported of
+        true -> false;
+        false ->
+            Proof = maps:get(reported_result, R, (identity(I))#{outcome => cancelled, output => null,
+                receipt_ref => <<"loom:not-started:", Id/binary>>, usage_microunits => 0}),
+            Now = now_ms(),
+            {ok, E#execution{status = cancelled, finished_at = Now, heartbeat_at = Now,
+                result = Result#{budget_usage => 0, budget_receipt => maps:get(receipt_ref, Proof),
+                    operation_result => Proof,
+                    remote_worker => R#{cancel_requested => true, not_started => true, reported_result => Proof}}}}
+    end;
+stop_unstarted(_) -> false.
 inspect(O, I) ->
     {ok, E} = loom_store:get(loom_services:store(O), executions, maps:get(attempt_id, I)),
     R = maps:get(remote_worker, E#execution.result),

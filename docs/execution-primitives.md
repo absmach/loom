@@ -1576,7 +1576,11 @@ operations changed effect or module since it started is suspended).
 every active run is suspended after a restart. Whenever a run is suspended at a
 restart, a queued attempt that was never invoked is cancelled rather than left
 `uncertain`: nothing was sent, so there is nothing to reconcile, and resuming the
-run gives its step a new attempt. The setting is pinned on each run
+run gives its step a new attempt. So is a remote attempt no worker started (never
+claimed, or claimed without a successful `start`): no worker had permission to
+execute it, and it ends `cancelled` with Loom's not-started proof
+(`loom:not-started:<attempt>`). Reconciling such an attempt that an earlier
+version left `uncertain` records the same proof. The setting is pinned on each run
 when it is submitted, so runs started before an upgrade keep the behaviour they
 started with. The opt-in `remote: %{recovery: :reattach}` used by
 [high availability](high-availability.md) still resumes all-remote runs without

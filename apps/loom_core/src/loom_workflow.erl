@@ -228,7 +228,14 @@ sync_status(Project, Statuses, Options, W, AllSettled, Target) ->
         {cancelling, _, true} -> {Target, false};
         {Other, _, _} -> {Other, false}
     end,
-    NextW = case Target of undefined -> W; _ -> W#{stop_target => Target} end,
+    %% Only a run still stopping records where it stops: a suspended or finished
+    %% run is already there, and a write would only move its revision on (a
+    %% caller holding the suspended run's revision would then be refused).
+    NextW = case {Target, Project#project.status} of
+        {undefined, _} -> W;
+        {_, S} when S =:= active; S =:= cancelling -> W#{stop_target => Target};
+        _ -> W
+    end,
     Next = Project#project{status = Status, planning_context = #{workflow => NextW}},
     case Next =:= Project andalso Statuses =:= maps:get(statuses, W) of
         true -> {Project, Stop};
@@ -618,6 +625,12 @@ recover_transaction(Project, Options) ->
 interrupted(E = #execution{status = queued}) ->
     Now = loom_clock:now_ms(),
     E#execution{status = cancelled, finished_at = Now, heartbeat_at = Now};
+%% A remote attempt no worker started cannot have run either (loom_remote).
+interrupted(E = #execution{result = #{remote_worker := _}}) ->
+    case loom_remote:stop_unstarted(E) of
+        {ok, Stopped} -> Stopped;
+        false -> E#execution{status = uncertain}
+    end;
 interrupted(E) -> E#execution{status = uncertain}.
 
 boundary(Type, Context, Command) ->
