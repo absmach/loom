@@ -31,6 +31,22 @@ defmodule LoomEventWaitTest do
     end
   end
 
+  # Waits briefly for the deposit of an order, then for its balance: two waits for
+  # the same event type with different filters, the first one timing out.
+  defmodule TwoWaits do
+    @behaviour Loom.Operation
+    def execute(envelope, options) do
+      wait = fn key, part, timeout ->
+        filter = [%{path: ["part"], equals: part}]
+        Loom.Journal.wait_for_event(options, key, "payment.completed", filter, timeout)
+      end
+
+      :timeout = wait.("first", "deposit", envelope.input["workflow"]["first_ms"])
+      {:ok, event} = wait.("second", "balance", 60_000)
+      Loom.Operation.result(envelope, :completed, %{"payment" => event["payload"]})
+    end
+  end
+
   # Waits for a large card or wire payment of this run's order.
   defmodule LargePayment do
     @behaviour Loom.Operation
@@ -75,6 +91,12 @@ defmodule LoomEventWaitTest do
       operations: %{
         {"shop.checkout", "1"} => %{
           module: Checkout,
+          options: %{},
+          effect: :read_only,
+          journaled: true
+        },
+        {"shop.two", "1"} => %{
+          module: TwoWaits,
           options: %{},
           effect: :read_only,
           journaled: true
@@ -140,6 +162,95 @@ defmodule LoomEventWaitTest do
     # Delivered once: publishing the same event again resumes nothing.
     assert %{resumed: []} =
              publish(i, "e3", "payment.completed", %{"order" => "A-1", "amount" => 10})
+  end
+
+  defp two_waits,
+    do:
+      Loom.Workflow.new("two", definition_version: "1", policy_version: "1", limits: @limits)
+      |> Loom.Workflow.operation("pay", "shop.two", "1")
+
+  defp await_wait(i, run, key) do
+    Enum.find_value(1..200, fn _ ->
+      {:ok, %{entries: entries}} = Loom.journal(i, @context, run, "pay")
+      {:ok, snapshot} = Loom.get(i, @context, run)
+
+      (hd(snapshot.steps).status == :waiting_signal and
+         Enum.any?(entries, &(&1.key == key and &1.status == :waiting))) ||
+        (Process.sleep(20) && nil)
+    end) || flunk("the step never waited at #{key}")
+  end
+
+  defp watches(i) do
+    id = {:event_watches, @context.scope, "payment.completed"}
+    :loom_store.get(:loom_services.store(:loom_instance.options(i)), :capacity_controls, id)
+  end
+
+  test "an event for a wait that timed out does not answer the step's next wait", %{i: i} do
+    run = run!(i, two_waits(), "two", %{"first_ms" => 100})
+    await_wait(i, run, "second")
+
+    assert %{resumed: []} = publish(i, "d1", "payment.completed", %{"part" => "deposit"})
+    assert %{resumed: [^run]} = publish(i, "b1", "payment.completed", %{"part" => "balance"})
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+    assert hd(done.steps).output == %{"payment" => %{"part" => "balance"}}
+  end
+
+  # A release up to v0.3.0 left the watch of a timed-out wait behind.
+  test "a watch left by an earlier wait never answers a later one", %{i: i} do
+    run = run!(i, two_waits(), "left", %{"first_ms" => 1_500})
+    await_wait(i, run, "first")
+    {:ok, left} = watches(i)
+    {:capacity_control, id, %{watches: first}} = left
+    await_wait(i, run, "second")
+    {:ok, {:capacity_control, ^id, %{watches: second} = data}} = watches(i)
+
+    :ok =
+      :loom_store.put(
+        :loom_services.store(:loom_instance.options(i)),
+        :capacity_controls,
+        {:capacity_control, id, %{data | watches: Map.merge(first, second)}}
+      )
+
+    assert %{resumed: []} = publish(i, "d2", "payment.completed", %{"part" => "deposit"})
+    assert %{resumed: [^run]} = publish(i, "b2", "payment.completed", %{"part" => "balance"})
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+    assert hd(done.steps).output == %{"payment" => %{"part" => "balance"}}
+  end
+
+  # The runs of a scope share one record of watches per event type. A wait ending
+  # on its timeout is no part of a larger commit, so it must not write back what
+  # it read before another run recorded its watch. (In memory, reads wait for the
+  # other commit too, so only PostgreSQL shows it.)
+  @tag :postgres
+  test "a wait that ends keeps the watch another run is recording", %{i: i} do
+    run = run!(i, two_waits(), "ends", %{"first_ms" => 60_000})
+    await_wait(i, run, "first")
+    store = :loom_services.store(:loom_instance.options(i))
+    {:ok, {:capacity_control, id, %{watches: watches}}} = watches(i)
+    [{{:wait, ^run, task_id, "first"} = ended, watch}] = Map.to_list(watches)
+    {:ok, task} = :loom_store.get(store, :tasks, task_id)
+    other = {:wait, "other-run", "other-task", "k"}
+    test = self()
+
+    recording =
+      Task.async(fn ->
+        :loom_store.transaction(store, fn ->
+          {:ok, {_, _, data}} = :loom_store.get(store, :capacity_controls, id)
+          send(test, :read)
+          Process.sleep(300)
+          next = %{data | watches: Map.put(data.watches, other, watch)}
+          :loom_store.put(store, :capacity_controls, {:capacity_control, id, next})
+        end)
+      end)
+
+    assert_receive :read, 5_000
+    wait = %{key: "first", signal_name: "event:payment.completed"}
+    :ok = :loom_event_wait.unwatch(store, task, wait)
+    :ok = Task.await(recording)
+
+    {:ok, {:capacity_control, _, %{watches: left}}} = watches(i)
+    refute Map.has_key?(left, ended)
+    assert Map.has_key?(left, other)
   end
 
   # An event published while the run is paused is not lost, and the step still

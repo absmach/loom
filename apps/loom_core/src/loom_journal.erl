@@ -1218,10 +1218,14 @@ waiting_entry(Store, #task{project_id = W, id = T}) ->
 resolve_waiting(Store, T, Result, Extra) ->
     case waiting_entry(Store, T) of
         none -> none;
+        R -> ok = loom_event_wait:unwatch(Store, T, R#journal_entry.data), resolve_waiting(R, Result, Extra)
+    end.
+
+resolve_waiting(Entry, Result, Extra) ->
+    case Entry of
         %% A wait_any: a timeout is its own branch; callers that deliver a branch
-        %% pass the wrapped {name, value}. Its other event watches go.
+        %% pass the wrapped {name, value}.
         R = #journal_entry{data = D = #{any := _}} ->
-            ok = loom_event_wait:unwatch_any(Store, T, D),
             Wrapped = case Extra of
                 #{wait_outcome := timed_out} -> #{<<"name">> => <<"timeout">>, <<"value">> => null};
                 _ -> Result

@@ -6,7 +6,7 @@
 %% watch was recorded count.
 -module(loom_event_wait).
 -include_lib("loom_store/include/loom_store.hrl").
--export([watch_wait/5, watch_cancel/2, dispatch/4, signal_name/1, take_held/3, held_event/4, unwatch_any/3]).
+-export([watch_wait/5, watch_cancel/2, dispatch/4, signal_name/1, take_held/3, held_event/4, unwatch/3]).
 
 -define(MAX_WATCHES, 1000).
 
@@ -76,10 +76,14 @@ deliver(Instance, Store, Id, #{kind := Kind, workflow_id := W} = Watch, EventId,
 
 %% Signal the waiting step, re-reading the revision when the run moved on. A step
 %% that recorded its wait but has not paused yet gets the event held instead.
+%% A signal names the step and event type, not the wait, so a watch whose wait is
+%% over (up to v0.3.0 a timeout left it behind) must not signal: the step may be
+%% at a later wait for the same type with another filter. The revision read with
+%% the wait keeps the step there until the signal commits.
 %% Only the first try uses the event's own command ID; a later try follows a
 %% refused one, which changed nothing.
 deliver_wait(Instance, Store, Id, #{workflow_id := W} = Watch, Type, Event, CommandId, Tries) ->
-    case loom_store:get(Store, projects, W) of
+    case loom_store:read_transaction(Store, fun() -> at_wait(Store, Id) end) of
         {ok, P} ->
             Meta = loom_workflow:metadata(P),
             Command = #{schema_version => 1, workflow_id => W, expected_revision => maps:get(revision, Meta),
@@ -108,6 +112,17 @@ deliver_wait(Instance, Store, Id, #{workflow_id := W} = Watch, Type, Event, Comm
                         Held -> Held
                     end;
                 {Reply, _} -> outcome(Reply, resumed)
+            end;
+        _ -> gone
+    end.
+
+%% The run, if the step's open wait is the one this watch was recorded for.
+at_wait(Store, {wait, W, T, Key}) ->
+    case {loom_store:get(Store, projects, W), loom_store:get(Store, tasks, T)} of
+        {{ok, P}, {ok, Task}} ->
+            case loom_journal:waiting_entry(Store, Task) of
+                #journal_entry{data = #{key := Key}} -> {ok, P};
+                _ -> gone
             end;
         _ -> gone
     end.
@@ -200,20 +215,27 @@ held_event(Store, #task{project_id = W} = T, Key, Type) ->
         _ -> none
     end.
 
-%% A wait_any finished: its event branches no longer watch.
-unwatch_any(Store, #task{project_id = W} = T, #{key := Key, any := Branches}) ->
-    case [Type || #{kind := event, event_type := Type} <- Branches] of
+%% A wait finished, however it ended: it (each event branch of a wait_any) no
+%% longer watches. In a transaction of its own when the caller has none (a
+%% timeout): every run of the scope keeps its watches in the same record.
+unwatch(Store, #task{project_id = W} = T, #{key := Key} = Wait) ->
+    Types = case Wait of
+        #{any := Branches} -> [Type || #{kind := event, event_type := Type} <- Branches];
+        #{signal_name := <<"event:", Type/binary>>} -> [Type];
+        _ -> []
+    end,
+    case Types of
         [] -> ok;
-        Types ->
-            Scope = scope(Store, W),
+        _ -> loom_store:transaction(Store, fun() ->
+            Scope = scope(Store, W), Id = {wait, W, T#task.id, Key},
             lists:foreach(fun(Type) ->
                 Watches = watches(Store, Scope, Type),
-                Id = {wait, W, T#task.id, Key},
                 case maps:is_key(Id, Watches) of
                     true -> save(Store, Scope, Type, maps:remove(Id, Watches));
                     false -> ok
                 end
             end, Types)
+        end)
     end.
 
 scope(Store, W) ->
