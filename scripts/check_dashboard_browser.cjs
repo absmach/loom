@@ -1248,7 +1248,9 @@ const crypto = require("node:crypto");
     await page.locator("#schedule-grace").waitFor({state: "hidden"});
     // One missed automatic slot on resume; the next is several minutes away.
     await page.locator("#schedule-interval").fill("600");
-    await page.locator("#schedule-start").fill(new Date(Date.now() - 900000).toISOString().slice(0,19));
+    // To the minute: Chromium drops ":00" seconds from the input's value, which
+    // Playwright's fill then rejects as malformed (once a minute).
+    await page.locator("#schedule-start").fill(new Date(Date.now() - 900000).toISOString().slice(0,16));
     await page.locator("#schedule-reason").fill("Review recurring local fixture");
     await page.waitForTimeout(1200);
     assert.equal(await page.locator("#schedule-reason").inputValue(), "Review recurring local fixture");
