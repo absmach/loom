@@ -61,26 +61,38 @@ defmodule Loom.Testing do
   `divergences` (each `%{key, reason, recorded}`, reason `:input_changed`,
   `:kind_changed`, `:effect_changed`, `:not_recorded` or `:not_requested`),
   `completed` (the code returned, or continued as a new run: then `result` is
-  `%{"continued_as" => workflow_id}`, the step's recorded output), `stopped_at` (the key where the recording
-  ended), `requested` keys, the code's `result` and the step's recorded
-  `step_status`. Needs read access to the run.
+  `%{"continued_as" => workflow_id}`, the step's recorded output), `stopped_at`
+  (the key where the recording ended), `requested` keys, the code's `result`
+  and the step's recorded `step_status`. Needs read access to the run.
   """
   def replay(instance, context, workflow_id, step_id, module, options \\ %{}) do
     with {:ok, bundle} <- Loom.replay_step(instance, context, workflow_id, step_id) do
       ask = fn body -> Loom.replay_check(instance, context, workflow_id, step_id, body) end
-      Process.put(:loom_replay_requested, [])
+      # The keys asked so far. Calls made in parallel (`Loom.Journal.parallel/4`,
+      # `map/5`) ask from their own processes, one at a time.
+      {:ok, asked} = Agent.start_link(fn -> [] end)
 
       journal = fn
         %{action: :begin_entry} = request ->
-          requested = Process.get(:loom_replay_requested)
-          {:ok, reply} = ask.(%{request: Map.delete(request, :action), requested: requested})
+          reply =
+            Agent.get_and_update(asked, fn requested ->
+              case ask.(%{request: Map.delete(request, :action), requested: requested}) do
+                {:ok, %{state: :stop}} = stop -> {stop, requested}
+                {:ok, _} = ok -> {ok, requested ++ [request.key]}
+                error -> {error, requested}
+              end
+            end)
 
           case reply do
-            %{state: :stop} -> throw({:loom_replay_stop, reply})
-            _ -> Process.put(:loom_replay_requested, requested ++ [request.key])
-          end
+            {:ok, %{state: :stop} = stop} ->
+              throw({:loom_replay_stop, stop})
 
-          {:ok, reply}
+            {:ok, _} ->
+              reply
+
+            {:error, error} ->
+              raise "replay check refused #{inspect(request.key)}: #{inspect(error)}"
+          end
 
         _ ->
           throw(
@@ -104,7 +116,8 @@ defmodule Loom.Testing do
           kind, reason -> {:crashed, Exception.format(kind, reason, __STACKTRACE__)}
         end
 
-      requested = Process.delete(:loom_replay_requested)
+      requested = Agent.get(asked, & &1)
+      Agent.stop(asked)
 
       base = %{
         requested: requested,

@@ -66,6 +66,16 @@ defmodule LoomReplayCheckTest do
     end
   end
 
+  # Makes three calls at once, each from its own process.
+  defmodule Fanout do
+    @behaviour Loom.Operation
+    def execute(envelope, options) do
+      calls = Map.new(1..3, &{"call-#{&1}", fn -> {:ok, &1} end})
+      {:ok, results} = Loom.Journal.parallel(options, :read_only, calls, concurrency: 3)
+      Loom.Operation.result(envelope, :completed, results)
+    end
+  end
+
   # Records a call, then continues as a new run until turn 2.
   defmodule Session do
     @behaviour Loom.Operation
@@ -99,6 +109,7 @@ defmodule LoomReplayCheckTest do
              effect: :read_only,
              journaled: true
            },
+           {"fanout", "1"} => %{module: Fanout, options: %{}, effect: :read_only, journaled: true},
            {"session", "1"} => %{
              module: Session,
              options: %{},
@@ -209,6 +220,16 @@ defmodule LoomReplayCheckTest do
              requested: ["turn", "loom:continue"],
              result: %{"continued_as" => ^next}
            } = report
+  end
+
+  test "calls made in parallel replay like any others", %{i: i} do
+    run = submit(i, "fanout", "fanout")
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+
+    assert {:ok, %{status: :ok, completed: true, divergences: [], requested: requested}} =
+             Loom.Testing.replay(i, @context, run, "agent", Fanout, %{})
+
+    assert Enum.sort(requested) == ["call-1", "call-2", "call-3"]
   end
 
   test "an unfinished run replays to where its recording ends", %{i: i} do
