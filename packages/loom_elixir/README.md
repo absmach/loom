@@ -1384,7 +1384,9 @@ Loom.Journal.step(options, "charge", :idempotent_mutation, %{"amount" => 5}, fn 
 
 The run's summary names its `compensation` run, which reports `compensates`.
 Each undo gets the original's input, output and status (an uncertain outcome is
-undone too), retries by default when its registration allows, and a rewind of a
+undone too), retries by default when its registration allows, waits (the
+compensation run is held for a resume) when outstanding capacity or the budget
+denies it, and a rewind of a
 compensated run runs the undone steps again. See
 [sagas](../../docs/execution-primitives.md#sagas-undo-completed-work).
 

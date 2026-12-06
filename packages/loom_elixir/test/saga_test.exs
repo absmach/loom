@@ -250,6 +250,71 @@ defmodule LoomSagaTest do
     assert_receive {:undid, %{"step_id" => "reserve", "status" => "completed"}}, 5_000
   end
 
+  test "an undo denied by outstanding capacity waits for it instead of failing", %{i: i} do
+    definition =
+      Loom.Workflow.new("full", definition_version: "1", policy_version: "1", limits: @limits)
+      |> Loom.Workflow.operation("reserve", "work", "1",
+        input: %{"name" => "reserve"},
+        compensate: @undo
+      )
+      |> Loom.Workflow.sleep("pause", 3_600_000, dependencies: ["reserve"])
+
+    run = submit(i, definition, "f1", %{})
+    assert_receive {:did, "reserve"}, 5_000
+
+    {:ok, snapshot} =
+      Enum.find_value(1..200, fn _ ->
+        {:ok, s} = Loom.get(i, @context, run)
+
+        if Enum.any?(s.steps, &(&1.id == "pause" and &1.status == :sleeping)),
+          do: {:ok, s},
+          else: Process.sleep(20) && nil
+      end)
+
+    {:ok, open} = Loom.outstanding_capacity(i, @context)
+    {:ok, _} = outstanding(i, open.revision, 0)
+
+    {:ok, _} =
+      Loom.cancel(i, @context, %{
+        schema_version: 1,
+        command_id: "stop",
+        workflow_id: run,
+        expected_revision: snapshot.revision,
+        reason: "customer cancelled"
+      })
+
+    {:ok, cancelled} = Loom.Testing.await_status(i, @context, run, :cancelled, timeout: 10_000)
+    undo = cancelled.compensation.workflow_id
+
+    Enum.find_value(1..200, fn _ ->
+      match?({:ok, _}, Loom.get(i, @context, undo)) || (Process.sleep(25) && nil)
+    end) || flunk("compensation run #{undo} never started")
+
+    # The undo is held, not failed: the compensation run waits for capacity.
+    {:ok, held} = Loom.Testing.await_status(i, @context, undo, :suspended, timeout: 10_000)
+    assert [%{kind: :capacity_blocked}] = held.admission_hold.holds
+    refute_received {:undid, _}
+
+    {:ok, full} = Loom.outstanding_capacity(i, @context)
+    {:ok, _} = outstanding(i, full.revision, :null)
+    {:ok, ready} = Loom.get(i, @context, undo)
+    {:ok, _} = Loom.resume(i, @context, Loom.Workflow.resumption(ready, "capacity-back"))
+
+    {:ok, done} = Loom.Testing.await_status(i, @context, undo, :completed, timeout: 10_000)
+    assert done.compensates == run
+    assert_receive {:undid, %{"step_id" => "reserve", "status" => "completed"}}, 5_000
+  end
+
+  defp outstanding(i, revision, limit) do
+    Loom.set_outstanding_capacity(i, @context, %{
+      schema_version: 1,
+      command_id: "outstanding-#{inspect(limit)}",
+      expected_revision: revision,
+      max_outstanding: limit,
+      reason: "saga test"
+    })
+  end
+
   test "a rewind of a compensated run runs the undone steps again", %{i: i} do
     run = submit(i, order(), "r1", %{"fail" => "ship"})
     {:ok, _} = Loom.Testing.await_status(i, @context, run, :failed, timeout: 10_000)

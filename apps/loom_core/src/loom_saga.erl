@@ -22,6 +22,9 @@
 %% by default the step's own input). An undo whose operation may retry
 %% automatically retries 10 times by default.
 %%
+%% An undo that outstanding capacity or the budget denies holds the compensation
+%% run (admission_policy `suspend`): it waits, suspended, for a resume.
+%%
 %% A rewind of a compensated run runs the compensated steps (and what depends
 %% on them) again instead of reusing their undone results, and never copies a
 %% compensated journal call.
@@ -222,6 +225,10 @@ definition(Source, Units, Options) ->
         description => <<"Undoes the completed work of a run that did not finish, newest first.">>,
         definition_version => maps:get(definition_version, Source),
         policy_version => maps:get(policy_version, Source),
+        %% An undo denied by outstanding capacity or budget waits (the run is
+        %% held for a resume) instead of failing: the denial is no answer from
+        %% the undo, and a failed compensation would drop the work to undo.
+        admission_policy => suspend,
         %% max_steps counts attempts: room for every undo to use all of its own.
         limits => Limits#{max_steps => min(1024, length(Steps) * Attempts), max_attempts => Attempts,
             max_duration_ms => max(maps:get(max_duration_ms, Limits), 86400000)},

@@ -901,6 +901,10 @@ in Go.
   before: undo happens strictly in reverse order. An undo that keeps failing stops
   the ones after it, and the compensation run's failure alerts like any other run
   (`run_failed`), so a person can retry it.
+  An undo that outstanding capacity or the budget denies does not fail it: the
+  compensation run is held (`admission_policy: :suspend`, a `capacity_blocked` or
+  `budget_blocked` attention issue) until someone resumes it once there is room,
+  so a full limit never drops work that still has to be undone.
 - **Retries.** An undo whose registration can retry automatically (`read_only`,
   `idempotent_mutation`, or billable with `automatic_retry`) retries up to 10
   times with backoff by default; `compensate: %{..., retry: %{max_attempts: 20}}`

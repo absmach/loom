@@ -197,7 +197,9 @@ defmodule Loom.Workflow do
   "uncertain", "input" => compensate input (default: this step's input),
   "output" => this step's output (`:null` when uncertain), "run_input"}`. An undo of a
   retryable registration retries 10 times by default; `retry:` (as above)
-  overrides. Journaled calls can register undos too (`Loom.Journal.step/6`).
+  overrides. An undo that outstanding capacity or the budget denies holds the
+  compensation run, suspended, until it is resumed (it never fails for that).
+  Journaled calls can register undos too (`Loom.Journal.step/6`).
   """
   def operation(workflow, id, operation, version, options \\ []) do
     step = Map.merge(%{dependencies: [], input: %{}}, Map.new(options))
