@@ -158,6 +158,7 @@ defmodule LoomEventWaitTest do
 
   # A restart suspends the run (explicit recovery). An event published while it
   # is suspended is kept for the step, which takes it once the run resumes.
+  @tag :postgres
   test "an event published while the run is suspended reaches the step on resume",
        %{spec: spec} do
     explicit = spec ++ [restart_recovery: :explicit]

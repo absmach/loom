@@ -4440,9 +4440,21 @@ defmodule LoomScenarioFuzzTest do
           fail!(
             state,
             "replaying #{snap.workflow_id}/#{step.id} (#{operation}) against its code: " <>
-              inspect(other, limit: 40)
+              inspect(other, limit: 40) <>
+              " journal #{inspect(journal_keys(state, snap.workflow_id, step.id), limit: :infinity)}" <>
+              " from #{inspect(Map.take(snap, [:rewound_from, :forked_from, :replayed_from]))}"
           )
       end
+    end
+  end
+
+  defp journal_keys(state, run, step) do
+    case Loom.journal(state.i, state.ctx, run, step) do
+      {:ok, %{entries: entries}} ->
+        Enum.map(entries, &Map.take(&1, [:key, :status, :attempt_id, :generation, :reused_count]))
+
+      other ->
+        other
     end
   end
 
