@@ -109,7 +109,7 @@ boundaries and source/test map. [Runtime admission](../runtime-admission.md) own
 
 ## Database and instance ownership
 
-Core schema 18 includes durable workflow/attempt records, step journals, run output streams, durable memory, retained collections,
+Core schema 19 includes durable workflow/attempt records, step journals, run output streams, durable memory, retained collections,
 command receipts, effects, accounting, schedules and query projections. Typed SQL
 columns/indexes support bounded queries; canonical payloads preserve authoritative
 records. The codec uses a versioned tagged representation with existing-atom,

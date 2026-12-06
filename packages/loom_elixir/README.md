@@ -79,7 +79,7 @@ Start a migrated PostgreSQL pool before supervising the instance:
 
 ```elixir
 # Maintenance only, using separately configured migration credentials:
-{:ok, %{schema_version: 18}} = Loom.Postgres.migrate(migration_config)
+{:ok, %{schema_version: 19}} = Loom.Postgres.migrate(migration_config)
 :ok = Loom.Postgres.grant_runtime(migration_config, "loom_runtime")
 
 # Runtime: the host owns pool lifetime and starts it before its instances.
@@ -1147,7 +1147,7 @@ ranges return `:query_limit_exceeded`. `Loom.list/3` supports `order: :created_d
 and `cursor: page.next_cursor`; changing cursor scope/range/filters returns
 `:invalid_cursor`. Original `after_id` ordering remains the default SDK behavior.
 
-The PostgreSQL runtime requires schema 18. Apply migrations and runtime grants
+The PostgreSQL runtime requires schema 19. Apply migrations and runtime grants
 explicitly before startup; opening an instance does not migrate or create a backup.
 Back up the entire engine schema, host tables and external evidence together.
 See [Configuration](../../docs/configuration.md#durable-storage) and
@@ -1610,7 +1610,7 @@ and `attempt_report` revision/history. These reports do not settle financial usa
 The contract retains up to 32 audited revisions per attempt, independently of rolling
 activity. Attribution accepts generic kind/name/source identities from any deployer.
 See the [historical complete command example, lifecycle and testing guide](../../docs/archive/design/attempt-reports.md).
-The current PostgreSQL schema 18 is installed through explicit host administration.
+The current PostgreSQL schema 19 is installed through explicit host administration.
 
 ### PostgreSQL host effect receipts
 
@@ -1724,8 +1724,10 @@ See the [historical full contract](../../docs/archive/design/dashboard-service-r
 returns authorized retained event metadata in newest-first order. `Loom.scheduled_runs/3`
 returns delayed-retry projections in due-time order. Both return `entries`, `total`,
 `as_of_unix_ms`, `has_more` and `next_cursor`; filters and authority bind the cursor.
-Changed evidence returns `:stale_cursor`. `:scan_limit` and `:event_scan_limit` default
-to 10,000 and return `:query_limit_exceeded` instead of partial totals.
+Changed evidence returns `:stale_cursor`. The store filters, counts and pages the feed, so
+only the returned events are read in full. `:scan_limit` bounds the runs of the scope and
+`:event_scan_limit` the event records read in full besides the page; both default to
+10,000 and return `:query_limit_exceeded` instead of partial totals.
 
 See [execution primitives](../../docs/execution-primitives.md) for loop/wait/child builders,
 usage capture, leases, dynamic worker observations and optional tracing.

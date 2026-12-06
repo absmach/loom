@@ -114,6 +114,8 @@ defmodule Loom.Server.LifecycleTest do
 
     assert {:ok, prepared} = Lifecycle.archive_prepare(c.client, command)
     assert {:ok, ^prepared} = Lifecycle.archive_prepare(c.client, command)
+    assert {:ok, %{"total" => events}} = Loom.Client.event_feed(as(c, "app"), search: id)
+    assert events > 0
 
     prune =
       Map.put(
@@ -124,6 +126,10 @@ defmodule Loom.Server.LifecycleTest do
 
     assert {:ok, %{"state" => "pruned"}} = Lifecycle.archive_prune(c.client, prune)
     assert {:ok, %{"state" => "pruned"}} = Lifecycle.archive_prune(c.client, prune)
+    # An archived run leaves the event feed.
+    assert {:ok, %{"total" => 0, "entries" => []}} =
+             Loom.Client.event_feed(as(c, "app"), search: id)
+
     assert {:ok, %{"workflow_id" => ^id}} = Loom.Client.submit(as(c, "app"), submit)
     assert {:error, %{status: 409}} = Loom.Client.get(as(c, "app"), id)
     assert {:error, %{status: 409}} = Worker.claim(as(c, "worker"), identity)

@@ -273,7 +273,7 @@ Never interpret a scan-limit failure as a successful partial count.
 | `aggregate` | Required `created_from_unix_ms` and `created_before_unix_ms`; all list options except `after_id`, `limit`, `order`, `cursor` | Counts and requested usage/execution projections over the complete readable cohort |
 | `history` | Required `from_unix_ms`, `before_unix_ms`, `bucket_ms`; optional `search`, `status`, `scan_limit` as for list | Terminal runs bucketed by finish time; at most 120 half-open buckets, explicit unknown timing coverage |
 | `attention` | `kind`: `all`, `approval_needed`, `outcome_unknown`, `recovery_required`, `cleanup_unconfirmed`, `capacity_blocked`, `budget_blocked`; `cursor` ≤1024 bytes; `limit` 1–100, default 20; `scan_limit`, `attempt_scan_limit` 1–10000 | Readable issues and counts; classification confers no command authority |
-| `event_feed`, `scheduled_runs` | `cursor` ≤1024 bytes; `limit` 1–100, default 20; `search`, `type` ≤256 bytes; `scan_limit`, `event_scan_limit` 1–10000 | `entries`, counts and cursor metadata from retained evidence |
+| `event_feed`, `scheduled_runs` | `cursor` ≤1024 bytes; `limit` 1–100, default 20; `search`, `type` ≤256 bytes; `scan_limit` (runs of the scope), `event_scan_limit` (event records read in full besides the page) 1–10000 | `entries`, counts and cursor metadata from retained evidence |
 
 Session membership is declared by the product, not inferred. `submit` accepts an
 optional `session: {"namespace":"chat","id":"conversation"}` and separately checks
@@ -778,7 +778,7 @@ Cancellation grace is 0–30000 milliseconds, default zero. It allows verified c
 to settle while cancelling and never extends the original lease. No observed result
 means uncertainty. Independent worker supervision and receipt recovery are available
 in [`Loom.Client.Worker.Runtime`](../loom_client/README.md#supervised-runtime).
-The current host requires schema 18. Worker presence, named pools, resource fences
+The current host requires schema 19. Worker presence, named pools, resource fences
 and tracing are implemented; the [original fleet design](../../docs/archive/design/worker-fleet-plan.md)
 records the initial recovery rationale.
 

@@ -13,7 +13,7 @@
 -export([usage_calls/2,token_charge/2]).
 -export([workflow_attempt_timings/3]).
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
--export([workflow_projects/2,workflow_events/2]).
+-export([workflow_projects/2,workflow_events/2,discovery_runs/3,discovery_events/2]).
 -export([stream_page/4,stream_stats/2,memory_page/6,memory_expired/3,memory_forget/2]).
 -export([due_retries/3,due_runs/4,reconciliation_page/3,pending_notifications/2,journal_entries/3,remote_page/4,remote_held_count/1,pool_attempts/3,runtime_binding/2]).
 
@@ -25,7 +25,7 @@ open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
     end;
 open(_,_) -> {error,invalid_instance_id}.
 close({?MODULE,#{owner:=P}})->loom_pg_owner:stop(P).
-capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>18}.
+capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>19}.
 transaction(H,F)->loom_pg_tx:run(H,write,F).
 read_transaction(H,F)->loom_pg_tx:run(H,read,F).
 sync(H)->case loom_pg_tx:active() of
@@ -223,6 +223,49 @@ end).
 workflow_events(H,Ids)->read_transaction(H,fun()->
     loom_store:group_events(rows(H,"SELECT payload FROM loom.events WHERE instance_id=$1 "
         "AND workflow_id=ANY($2::bytea[]) ORDER BY workflow_id,event_id",[instance(H),Ids]))
+end).
+%% Discovery (loom_store:discovery_runs/3, discovery_events/2) from columns
+%% alone: runs are never decoded and events only for the requested page.
+discovery_runs(H,Scope,Limit)->read_transaction(H,fun()->
+    {ok,_,Rows}=loom_pg_tx:query(H,"SELECT workflow_id,coalesce(name,''::bytea),archived,history_floor>0,retry_scheduled "
+        "FROM loom.workflows WHERE instance_id=$1 AND scope=$2 AND created_at_ms >= 0 "
+        "ORDER BY created_at_ms DESC,workflow_id DESC LIMIT $3",[instance(H),loom_pg_records:encode(Scope),Limit+1]),
+    case length(Rows)>Limit of
+        true->{error,query_limit_exceeded};
+        false->{ok,[#{id=>Id,name=>Name,archived=>A,truncated=>T,scheduled=>S}||{Id,Name,A,T,S}<-Rows]}
+    end
+end).
+discovery_events(H,#{runs:=Runs,matched:=Matched,truncated:=Truncated,type:=Type,search:=Search,
+        offset:=Offset,limit:=Limit,budget:=Budget})->read_transaction(H,fun()->
+    %% Events without a run revision (capacity notes, recovery failures, a task
+    %% status written outside a transition) store their event ID as sequence.
+    %% Rows where the two are equal are read to tell which are which; the types
+    %% named here are never revision events.
+    {ok,_,Unsure}=loom_pg_tx:query(H,"SELECT payload FROM loom.events WHERE instance_id=$1 AND workflow_id=ANY($2::bytea[]) "
+        "AND sequence=event_id AND event_type<>ALL($3::text[]) LIMIT $4",
+        [instance(H),Runs,[<<"capacity_granted">>,<<"capacity_queued">>,<<"project_reconciliation_failed">>],Budget+1]),
+    case length(Unsure)>Budget of
+        true->{error,query_limit_exceeded};
+        false->
+            Revisions=[Id||{B}<-Unsure,#event{id=Id,payload=#{workflow_revision:=_}}<-[decode(H,B)]],
+            Feed="FROM loom.events WHERE instance_id=$1 AND workflow_id=ANY($2::bytea[]) "
+                "AND (sequence<>event_id OR event_id=ANY($3::bigint[]))",
+            Match="($4::text='' OR event_type=$4::text) AND (workflow_id=ANY($5::bytea[]) OR strpos(lower(event_type),$6::text)>0)",
+            Args=[instance(H),Runs,Revisions,Type,Matched,Search],
+            {ok,_,[{Total,Digest,Expired}]}=loom_pg_tx:query(H,
+                %% The digest is the matching set's count, ID sum and two sums of
+                %% 64-bit ID hashes (one over truncated runs): constant memory,
+                %% unlike an aggregate of every ID.
+                ["SELECT count(*) FILTER (WHERE m),concat_ws(':',count(*) FILTER (WHERE m),sum(event_id) FILTER (WHERE m),"
+                 "sum(hashint8extended(event_id,7)::numeric) FILTER (WHERE m),sum(hashint8extended(event_id,11)::numeric) FILTER (WHERE m AND t)),"
+                 "count(DISTINCT workflow_id) FILTER (WHERE t) "
+                 "FROM (SELECT event_id,workflow_id,",Match," AS m,workflow_id=ANY($7::bytea[]) AS t ",Feed,") AS feed"],
+                Args++[Truncated]),
+            Page=rows(H,["SELECT payload ",Feed," AND ",Match,
+                " ORDER BY at_ms DESC NULLS LAST,workflow_id,sequence DESC,event_id DESC OFFSET $7 LIMIT $8"],
+                Args++[Offset,Limit]),
+            {ok,#{total=>Total,digest=>Digest,expired=>Expired,events=>Page}}
+    end
 end).
 workflow_scope_matches(H,Scope,Ids)->read_transaction(H,fun()->
     Unique=lists:usort(Ids),

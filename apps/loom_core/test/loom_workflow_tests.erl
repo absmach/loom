@@ -351,7 +351,13 @@ event_retention_test_() -> {timeout, 30, fun() -> each_history_store(3, fun(I, P
     {ok, #{workflow_id := Second}} = loom_control:submit(I, context(), submission(<<"other-history">>, #{})),
     _ = await_status(I, Second, waiting_for_approval),
     ?assertEqual(3, length(history_events(Store, Id))),
-    ?assertEqual(3, length(history_events(Store, Second)))
+    ?assertEqual(3, length(history_events(Store, Second))),
+    %% The event feed shows the retained events, each marked truncated.
+    Feed = #{schema_version => 1, cursor => <<>>, limit => 100},
+    {ok, #{entries := Entries, total := 6, expired_workflows := 2}} = loom_query:event_feed(I, context(), Feed),
+    ?assertEqual(lists:sort([{W, maps:get(workflow_revision, E#event.payload)} || W <- [Id, Second], E <- history_events(Store, W)]),
+        lists:sort([{W, N} || #{workflow_id := W, sequence := N} <- Entries])),
+    ?assert(lists:all(fun(#{history_truncated := T}) -> T end, Entries))
 end) end}.
 
 filtered_events_test_() -> {timeout, 30, fun() -> each_history_store(100, fun(I, Policy) ->

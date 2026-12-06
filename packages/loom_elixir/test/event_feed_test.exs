@@ -1,7 +1,7 @@
 defmodule LoomEventFeedTest do
-  # The event feed reads every visible run's events in one pass: the rows are
+  # The event feed is filtered, counted and paged by the store: the rows are
   # exactly each run's own events, within scope and read authority, and paging,
-  # filters and the scan limit behave as before. Runs on ETS and on PostgreSQL.
+  # filters, cursors and the scan limits hold. Runs on ETS and on PostgreSQL.
   use ExUnit.Case, async: false
 
   defmodule Policy do
@@ -105,12 +105,22 @@ defmodule LoomEventFeedTest do
     submitted = all_pages(i, @context, type: "workflow_submitted")
     assert Enum.sort(Enum.map(submitted, & &1.workflow_id)) == Enum.sort(visible)
 
-    # The scan limit counts the visible events.
+    # The store counts and pages the events: the event scan limit bounds the
+    # events read in full, not the events counted. The scan limit bounds runs.
     total = length(expected)
-    assert {:ok, %{total: ^total}} = Loom.event_feed(i, @context, event_scan_limit: total)
+    assert {:ok, %{total: ^total}} = Loom.event_feed(i, @context, event_scan_limit: div(total, 2))
+    assert {:ok, %{total: ^total}} = Loom.event_feed(i, @context, scan_limit: 4)
 
     assert {:error, %{code: :query_limit_exceeded}} =
-             Loom.event_feed(i, @context, event_scan_limit: total - 1)
+             Loom.event_feed(i, @context, scan_limit: 3)
+
+    # A cursor expires when the feed's events change.
+    {:ok, %{next_cursor: cursor}} = Loom.event_feed(i, @context, limit: 2)
+    assert {:ok, %{entries: [_, _]}} = Loom.event_feed(i, @context, limit: 2, cursor: cursor)
+    run(i, @context, "feed-late")
+
+    assert {:error, %{code: :stale_cursor}} =
+             Loom.event_feed(i, @context, limit: 2, cursor: cursor)
 
     assert {:ok, %{entries: []}} = Loom.scheduled_runs(i, @context)
   end

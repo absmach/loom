@@ -30,7 +30,7 @@
 
 -export([workflow_attempt_timings/3]).
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
--export([workflow_projects/2,workflow_events/2,group_events/1]).
+-export([workflow_projects/2,workflow_events/2,group_events/1,discovery_runs/3,discovery_events/2]).
 -export([held_attempts/2]).
 %% Full workflow records for supplied IDs, in one read (missing IDs are left out).
 %% Callers check scope and authorization; this internal storage API owns no policy.
@@ -50,6 +50,46 @@ workflow_events(H,Ids)->
     Wanted=maps:from_keys(Ids,true),
     group_events(lists:sort(fun(A,B)->A#event.id<B#event.id end,
         [E||E<-list(H,events),maps:is_key(E#event.project_id,Wanted)])).
+%% Discovery reads (loom_discovery). Callers authorize the runs they pass.
+%% discovery_runs: the runs of a scope, newest first, bounded like
+%% workflow_range/5: #{id, name, archived, truncated (event history floor above
+%% 0), scheduled (has a retry schedule)}. Runs are never decoded on PostgreSQL.
+discovery_runs({loom_store_pg,_}=H,S,L)->loom_store_pg:discovery_runs(H,S,L);
+discovery_runs(H,S,L)->
+    case workflow_range(H,S,0,9007199254740991,L) of
+        {ok,Ps}->{ok,[begin
+            W=maps:get(workflow,P#project.planning_context,#{}),
+            {Floor,Archived,Scheduled}=loom_pg_records:discovery_flags(W),
+            #{id=>P#project.id,name=>maps:get(name,maps:get(definition,W,#{}),<<>>),archived=>Archived,
+                truncated=>Floor>0,scheduled=>Scheduled}
+        end||P<-Ps]};
+        Error->Error
+    end.
+%% discovery_events: the revision events of `runs` that match, for the event
+%% feed. An event matches when its type equals `type` (<<>>: any) and its run is
+%% in `matched` or its type contains `search`. Answers the matching count, a
+%% digest that changes with the matching events or their runs' truncation,
+%% how many of `runs` that are `truncated` have events, and one page ordered
+%% newest first (at, then workflow ID, then revision descending). At most
+%% `budget` events are decoded besides the page.
+discovery_events({loom_store_pg,_}=H,R)->loom_store_pg:discovery_events(H,R);
+discovery_events(H,#{runs:=Runs,matched:=Matched,truncated:=Truncated,type:=Type,search:=Search,offset:=Offset,limit:=Limit})->
+    In=fun(L)->Set=maps:from_keys(L,true),fun(Id)->maps:is_key(Id,Set) end end,
+    {IsMatched,IsTruncated}={In(Matched),In(Truncated)},
+    Revisions=[E||E=#event{payload=#{workflow_revision:=_}}<-lists:append(maps:values(workflow_events(H,Runs)))],
+    Matches=[E||E=#event{project_id=W,type=T}<-Revisions,
+        Type=:=<<>> orelse atom_to_binary(T)=:=Type,
+        IsMatched(W) orelse Search=:=<<>> orelse binary:match(string:lowercase(atom_to_binary(T)),Search)=/=nomatch],
+    Digest=case Matches of
+        []-> <<>>;
+        _->binary:encode_hex(crypto:hash(md5,lists:join(",",[[integer_to_binary(Id),case IsTruncated(W) of true->"t";false->""end]||
+            #event{id=Id,project_id=W}<-lists:keysort(#event.id,Matches)])),lowercase)
+    end,
+    Sorted=lists:sort(fun(A,B)->feed_key(A)=<feed_key(B) end,Matches),
+    {ok,#{total=>length(Matches),digest=>Digest,
+        expired=>length(lists:usort([W||#event{project_id=W}<-Revisions,IsTruncated(W)])),
+        events=>lists:sublist(lists:nthtail(min(Offset,length(Sorted)),Sorted),Limit)}}.
+feed_key(#event{id=Id,project_id=W,at=At,payload=#{workflow_revision:=Seq}})->{-At,W,-Seq,-Id}.
 %% Group events by workflow, keeping their order.
 group_events(Events)->
     lists:foldr(fun(E=#event{project_id=W},Acc)->Acc#{W=>[E|maps:get(W,Acc,[])]} end,#{},Events).

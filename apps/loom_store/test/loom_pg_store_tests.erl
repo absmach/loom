@@ -29,7 +29,7 @@ postgres()->
     {ok,H}=loom_store_pg:open(<<"shared">>,Pool),
     try
         shared(H),
-        query_projections(H), query_transfer_guard(H), record_families(H), scoped_reads(Pool), accounting_sql(Pool), loom_pg_pending_tests:postgres(Pool),
+        query_projections(H), query_transfer_guard(H), record_families(H), scoped_reads(Pool), accounting_sql(Pool), loom_pg_pending_tests:postgres(Pool), loom_store_discovery_tests:postgres(Pool),
         {ok,Other}=loom_store_pg:open(<<"isolated">>,Pool),
         ?assertEqual([],loom_store:list(Other,projects)),
         ?assertError({postgres,incompatible_transaction},loom_store:transaction(H,fun()->loom_store:get(Other,projects,<<"a">>) end)),

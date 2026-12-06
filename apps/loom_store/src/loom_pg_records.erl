@@ -1,7 +1,7 @@
 %% Private record projections. SQL identifiers come only from this fixed catalogue.
 -module(loom_pg_records).
 -include("loom_store.hrl").
--export([table/1, key/2, row/3, encode/1, decode/1, floor/2]).
+-export([table/1, key/2, row/3, encode/1, decode/1, floor/2, discovery_flags/1]).
 
 table(lifecycle)->{"lifecycle",["scope","kind","entry_id"]};
 table(projects)->{"workflows",["workflow_id"]};
@@ -43,9 +43,11 @@ row(_,projects,P = #project{id=Id,status=S,planning_context=C}) ->
     W=maps:get(workflow,C,#{}), Context=maps:get(context,W,#{}),
     Scope=case maps:find(scope,Context) of {ok,V}->encode(V);error->null end,
     Name=maps:get(name,maps:get(definition,W,#{}),null),
-    {["workflow_id","scope","status","revision","created_at_ms","finished_at_ms","name","next_due_at_ms","parent_workflow_id","account_scope"],
+    {["workflow_id","scope","status","revision","created_at_ms","finished_at_ms","name","next_due_at_ms","parent_workflow_id","account_scope",
+        "history_floor","archived","retry_scheduled"],
         [Id,Scope,status(S),maps:get(revision,W,0),time(maps:get(created_at,W,null)),
-            time(maps:get(finished_at,W,null)),nullable(Name),loom_store_pending:retry_at(P),maps:get(orchestrated_parent,W,null),account(maps:get(scope,Context,#{}))]};
+            time(maps:get(finished_at,W,null)),nullable(Name),loom_store_pending:retry_at(P),maps:get(orchestrated_parent,W,null),account(maps:get(scope,Context,#{})),
+            history_floor(W),maps:is_key(archive_digest,W),retry_scheduled(W)]};
 row(_,usage_calls,#usage_call{id={Scope,Id},data=D}) ->
     {["scope","call_id","workflow_id","attempt_id","token_charge"],
         [encode(Scope),Id,maps:get(workflow_id,D),maps:get(attempt_id,D),
@@ -98,6 +100,11 @@ row(_,_,_) -> error({postgres,invalid_record}).
 encode(V) -> case loom_pg_codec:encode(V) of {ok,B}->B; _->error({postgres,invalid_store_value}) end.
 decode(B) -> case loom_pg_codec:decode(B) of {ok,V}->V; _->error({postgres,invalid_store_encoding}) end.
 status(A) when is_atom(A)->atom_to_binary(A,utf8).
+%% Discovery flags of a run's metadata: {HistoryFloor, Archived, RetryScheduled}.
+%% Columns since schema 19 (loom_pg_discovery_v19 backfills older runs).
+discovery_flags(W)->{history_floor(W),maps:is_key(archive_digest,W),retry_scheduled(W)}.
+history_floor(W)->case maps:get(event_history_floor,W,0) of N when is_integer(N),N>=0->N;_->0 end.
+retry_scheduled(W)->case maps:get(retry_schedule,W,#{}) of #{command:=_}->true;_->false end.
 nullable(undefined)->null;
 nullable(V)->V.
 time(N) when is_integer(N),N>=0,N=<9007199254740991->N;

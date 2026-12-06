@@ -2,7 +2,7 @@ defmodule DashboardHost.Database do
   @moduledoc "Explicit schema preparation shared by local launchers and the Compose release."
   def prepare(admin, runtime) do
     {:ok, _} = Application.ensure_all_started(:loom_elixir)
-    {:ok, %{schema_version: 18}} = Loom.Postgres.migrate(admin)
+    {:ok, %{schema_version: 19}} = Loom.Postgres.migrate(admin)
     :ok = Loom.Postgres.grant_runtime(admin, "loom_runtime")
     {:ok, connection} = :loom_pg_connection.open(admin)
 

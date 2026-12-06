@@ -24,7 +24,7 @@ deferred; recorded compatibility checks do not imply a production cutover.
 | Area | Current status and source of truth |
 | --- | --- |
 | Platform release | [v0.1.0](../releases/v0.1.0.md) is tagged and released; later `main` changes are not retroactive release evidence. |
-| Engine and persistence | PostgreSQL-only durable runtime, schema 18, explicit ETS fixtures, versioned commands/receipts and scoped authorization. [Configuration](../configuration.md) |
+| Engine and persistence | PostgreSQL-only durable runtime, schema 19, explicit ETS fixtures, versioned commands/receipts and scoped authorization. [Configuration](../configuration.md) |
 | Workflow execution | Dependencies, approvals, loops, signals, children, effect recovery and accounting. Automatic step retry with exponential backoff for definite failures of read-only/idempotent operations, and of billable ones with host consent and settled usage, is on `main` after v0.1.0. [Execution primitives](../execution-primitives.md), [automatic retry](../../packages/loom_elixir/README.md#automatic-retry-with-backoff) |
 | Service and workers | Authenticated HTTP/JSON/SSE, independent client, worker routing/claims, multi-scope worker credentials, journals and bounded recovery. [Server](../../packages/loom_server/README.md) |
 | Authoring | CLI/MCP catalogue, advanced workflow schemas, diagnostics, deterministic fixtures, immutable artifacts and reviewed promotion. [Authoring](../authoring.md) |

@@ -103,8 +103,11 @@ upgrade(Admin,P) ->
     ?assertEqual({ok,#{schema_version=>8}},loom_pg_migrations:migrate(Admin,8)),
     ?assertEqual({error,incompatible_schema},loom_pg_migrations:check(Admin)),
     Memory=memory_v17(P,I),
-    ?assertEqual({ok,#{schema_version=>18}},loom_pg_migrations:migrate(Admin)),
+    ?assertEqual({ok,#{schema_version=>18}},loom_pg_migrations:migrate(Admin,18)),
     memory_v18(P,I,Memory),
+    Discovery=discovery_v18(P,I),
+    ?assertEqual({ok,#{schema_version=>19}},loom_pg_migrations:migrate(Admin)),
+    discovery_v19(P,I,Discovery),
     {ok,_,[{0}]}=q(P,"SELECT count(*) FROM loom.workflows WHERE query_payload IS NOT NULL",[]),
     {ok,_,[{0}]}=q(P,"SELECT count(*) FROM loom.attempts WHERE query_payload IS NOT NULL",[]),
     {ok,_,[{65}]}=q(P,"SELECT count(*) FROM loom.workflows WHERE instance_id=$1 AND next_due_at_ms IS NOT NULL",[I]),
@@ -138,6 +141,24 @@ memory_v18(P,I,{Scope,Value,Seq,Other})->
             data=Value#{expires_at_unix_ms=>null}})}],Moved),
     {ok,_,Left}=q(P,"SELECT payload FROM loom.capacity_controls WHERE instance_id=$1",[I]),
     ?assertEqual([loom_pg_records:encode(#capacity_control{id={worker_build,Scope},data=Other})],[B||{B}<-Left]).
+%% Runs written before schema 19 get their discovery flags from the upgrade
+%% (loom_pg_discovery_v19), with their stored bytes and unknown atoms untouched.
+discovery_v18(P,I)->
+    Runs=[{<<"d-floor">>,#{event_history_floor=>3,event_history_limit=>2},{3,false,false}},
+        {<<"d-archived">>,#{archive_digest=><<"h">>},{0,true,false}},
+        {<<"d-scheduled">>,#{retry_schedule=>#{status=>scheduled,command=>#{step_id=><<"s">>}}},{0,false,true}},
+        {<<"d-plain">>,#{revision=>2},{0,false,false}}],
+    [begin
+        B=host_bytes(#project{id=Id,status=completed,planning_context=#{workflow=>W#{host_extension=>fixture_atom}}}),
+        {ok,1}=q(P,"INSERT INTO loom.workflows(instance_id,workflow_id,status,revision,payload) VALUES ($1,$2,'completed',0,$3)",[I,Id,B]),
+        {Id,B,Flags}
+    end||{Id,W,Flags}<-Runs].
+discovery_v19(P,I,Runs)->
+    lists:foreach(fun({Id,B,{Floor,Archived,Scheduled}})->
+        ?assertEqual({ok,[{Id,B}]},read_bytes(P,"workflows","workflow_id",I,Id)),
+        {ok,_,Row}=q(P,"SELECT history_floor,archived,retry_scheduled FROM loom.workflows WHERE instance_id=$1 AND workflow_id=$2",[I,Id]),
+        ?assertEqual([{Floor,Archived,Scheduled}],Row)
+    end,Runs).
 read_bytes(P,Table,Key,I,Id)->
     {ok,_,Rows}=q(P,["SELECT ",Key,",payload FROM loom.",Table," WHERE instance_id=$1 AND ",Key,"=$2"],[I,Id]),{ok,Rows}.
 host_bytes(R)->binary:replace(loom_pg_records:encode(R),<<"fixture_atom">>,<<"unloaded_host_pending_v6_2985729">>).

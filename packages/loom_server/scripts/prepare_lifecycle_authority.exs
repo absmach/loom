@@ -10,7 +10,7 @@ config = %{
   tls: :local
 }
 
-{:ok, %{schema_version: 18}} = Loom.Postgres.migrate(config)
+{:ok, %{schema_version: 19}} = Loom.Postgres.migrate(config)
 :ok = Loom.Postgres.grant_runtime(config, "loom_runtime")
 {:ok, conn} = :loom_pg_connection.open(config)
 
