@@ -78,13 +78,23 @@ defmodule LoomScenarioFuzzTest do
     end
 
     # Reports what the attempt really did, from the ledger: an injected
-    # :uncertain outcome hides it from Loom, not from the provider.
+    # :uncertain outcome hides it from Loom, not from the provider. An attempt
+    # ended before it did anything cost nothing; without that evidence Loom
+    # rightly keeps its budget reservation.
     def inspect(envelope, %{ledger: ledger}) do
       case :ets.lookup(ledger, {:result, envelope.attempt_id}) do
         [{_, :completed, name}] -> report(envelope, :completed, name)
-        _ -> Loom.Operation.result(envelope, :safely_retryable, %{}, receipt_ref: "r")
+        [{_, :failed, _}] -> repeatable(envelope, 1)
+        [] -> repeatable(envelope, 0)
       end
     end
+
+    defp repeatable(envelope, used),
+      do:
+        Loom.Operation.result(envelope, :safely_retryable, %{},
+          receipt_ref: "r",
+          usage_microunits: used
+        )
 
     # Progress on the run's output stream. The ledger keeps every try (an entry
     # committed just before a restart has no record of its sequence) and what

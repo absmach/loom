@@ -36,6 +36,17 @@ defmodule LoomUncertainReconcileTest do
       do: Loom.Operation.result(envelope, outcome, %{"reason" => "flaky"}, receipt_ref: "r")
   end
 
+  # Safe to repeat whenever inspected; reports its cost once the provider knows it.
+  defmodule Metered do
+    @behaviour Loom.Operation
+    def execute(envelope, _), do: Loom.Operation.result(envelope, :uncertain, %{})
+
+    def inspect(envelope, %{ledger: ledger}) do
+      cost = for {:cost, n} <- :ets.lookup(ledger, :cost), do: {:usage_microunits, n}
+      Loom.Operation.result(envelope, :safely_retryable, %{}, [receipt_ref: "m"] ++ cost)
+    end
+  end
+
   # Fails for good: a step the run cannot get past. It fails after the steps
   # started beside it are running, as a run that fails no sooner than that.
   defmodule Decline do
@@ -358,6 +369,66 @@ defmodule LoomUncertainReconcileTest do
       Loom.submit(i, @context, Loom.Workflow.submission(d, "n", "n", %{}))
 
     assert {:ok, _} = Loom.Testing.await_status(i, @context, next, :completed)
+  end
+
+  # Safe to repeat says nothing about cost: the reservation stays until evidence
+  # comes, and an inspection can still bring it after the run ended.
+  test "an attempt safe to repeat keeps its budget until an inspection reports its cost" do
+    ledger = :ets.new(:ledger, [:public, :set])
+
+    i =
+      start_supervised!(
+        {Loom,
+         id: Loom.PostgresTestStorage.id(),
+         storage: Loom.PostgresTestStorage.storage(),
+         authorization: %{module: Policy, options: %{}},
+         budget_microunits: 100,
+         operations: %{
+           {"metered", "1"} => %{
+             module: Metered,
+             options: %{ledger: ledger},
+             effect: :idempotent_mutation,
+             reserve_microunits: 2
+           }
+         }}
+      )
+
+    d =
+      Loom.Workflow.new("metered",
+        definition_version: "1",
+        policy_version: "1",
+        limits: %{@limits | max_cost_microunits: 10}
+      )
+      |> Loom.Workflow.operation("pay", "metered", "1", input: %{})
+
+    {:ok, %{workflow_id: run}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "m", "m", %{}))
+
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :suspended)
+    snap = check(i, run)
+    {:ok, _} = Loom.cancel(i, @context, Loom.Workflow.cancellation(snap, "stop", "done"))
+    {:ok, ended} = Loom.Testing.await_status(i, @context, run, :cancelled)
+
+    assert %{status: :uncertain, capacity: %{status: :released}, budget: %{status: :reserved}} =
+             hd(hd(ended.steps).attempts)
+
+    :ets.insert(ledger, {:cost, 1})
+
+    {:ok, _} =
+      Loom.reconcile(
+        i,
+        @context,
+        Loom.Workflow.reconciliation(ended, "pay", attempt(ended), "cost")
+      )
+
+    settled =
+      Enum.find_value(1..200, fn _ ->
+        {:ok, s} = Loom.get(i, @context, run)
+        a = hd(hd(s.steps).attempts)
+        (a.budget.status != :reserved && {s, a}) || (Process.sleep(25) && nil)
+      end)
+
+    assert {%{status: :cancelled}, %{budget: %{status: :settled, usage_microunits: 1}}} = settled
   end
 
   test "a run with a step failed on a lost journaled call can be cancelled" do
