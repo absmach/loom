@@ -17,7 +17,10 @@ defmodule LoomScenarioFuzzTest do
     def events(i, c, id, options), do: retry(fn -> Loom.events(i, c, id, options) end)
     def list(i, c, options), do: retry(fn -> Loom.list(i, c, options) end)
     def schedule(i, c, id), do: retry(fn -> Loom.schedule(i, c, id) end)
-    def schedule_history(i, c, id), do: retry(fn -> Loom.schedule_history(i, c, id) end)
+
+    def schedule_history(i, c, id, options \\ []),
+      do: retry(fn -> Loom.schedule_history(i, c, id, options) end)
+
     def definition_pause(i, c, name), do: retry(fn -> Loom.definition_pause(i, c, name) end)
     def pending(i, c, query), do: retry(fn -> Loom.Workers.pending(i, c, query) end)
     def circuit_breakers(i, c), do: retry(fn -> Loom.circuit_breakers(i, c) end)
@@ -752,6 +755,12 @@ defmodule LoomScenarioFuzzTest do
       messages: %{},
       claims: %{},
       schedules: %{},
+      # message_with_start keys: the latest run and generation of each.
+      message_keys: %{},
+      # Manual schedule triggers {schedule_id, receipt} and backfills
+      # {schedule_id, command_id, expected slots}.
+      manual: [],
+      backfills: [],
       # Published events (id => payload and reply) and which triggers are enabled.
       events: %{},
       triggers: %{"t-gold" => true, "t-batch" => true},
@@ -1118,7 +1127,11 @@ defmodule LoomScenarioFuzzTest do
       {:metadata, 3},
       {:budget, 1},
       {:capacity, 1},
-      {:outstanding, 1}
+      {:outstanding, 1},
+      {:submit_many, 2},
+      {:message_start, 2},
+      {:trigger_schedule, 1},
+      {:backfill, 2}
     ]
 
     weighted = if durable?(state.spec), do: [{:restart, 2} | weighted], else: weighted
@@ -1378,6 +1391,8 @@ defmodule LoomScenarioFuzzTest do
       id = "schedule-#{n}"
       d = definition(n)
       now = System.system_time(:millisecond)
+      at = now + Enum.random(0..800)
+      interval = Enum.random(1_000..2_000)
 
       options = [
         misfire: Enum.random([:coalesce, :skip]),
@@ -1389,8 +1404,7 @@ defmodule LoomScenarioFuzzTest do
 
       {kind, command} =
         if :rand.uniform(2) == 1 do
-          {:once,
-           Loom.Schedule.once(d, id, "create-#{n}", %{}, now + Enum.random(0..800), options)}
+          {:once, Loom.Schedule.once(d, id, "create-#{n}", %{}, at, options)}
         else
           overlap = Enum.random([:allow, :forbid, :buffer_one, :cancel_other])
 
@@ -1401,7 +1415,7 @@ defmodule LoomScenarioFuzzTest do
              "create-#{n}",
              %{},
              [
-               interval_ms: Enum.random(1_000..2_000),
+               interval_ms: interval,
                start_at_unix_ms: now + 200,
                overlap: overlap
              ] ++
@@ -1416,6 +1430,7 @@ defmodule LoomScenarioFuzzTest do
           do:
             Map.put(state.schedules, id, %{
               kind: kind,
+              slots: if(kind == :once, do: {:once, at}, else: {:interval, now + 200, interval}),
               enabled: true,
               until: System.monotonic_time(:millisecond) + Enum.random(5_000..15_000)
             }),
@@ -2065,6 +2080,221 @@ defmodule LoomScenarioFuzzTest do
     {result, %{state | outstanding: outstanding}}
   end
 
+  # Several submissions in one call, each handled as submit/3 would: new runs,
+  # one submitted before (its original run) and sometimes an invalid one,
+  # rejected without affecting the others.
+  defp run_action(:submit_many, state, n) do
+    fresh =
+      for k <- 1..Enum.random(1..3) do
+        d = definition(n)
+        input = %{"account" => Enum.random(["a1", "a2"])}
+        {:ok, gate} = Reads.definition_pause(state.i, state.ctx, d.name)
+
+        command =
+          Loom.Workflow.submission(d, "subm-#{n}-#{k}", "run-#{n}-#{k}", input, submit_options(n))
+
+        {:fresh, command, d, input, gate}
+      end
+
+    again =
+      if state.submissions != [] and :rand.uniform(2) == 1,
+        do: [{:again, Enum.random(state.submissions)}],
+        else: []
+
+    bad =
+      if :rand.uniform(3) == 1,
+        do: [{:bad, %{schema_version: 1, command_id: "subm-#{n}-bad"}}],
+        else: []
+
+    items = Enum.shuffle(fresh ++ again ++ bad)
+
+    commands =
+      Enum.map(items, fn
+        {:fresh, command, _, _, _} -> command
+        {:again, {command, _}} -> command
+        {:bad, command} -> command
+      end)
+
+    {:ok, setting} = Reads.worker_build(state.i, state.ctx)
+    result = Loom.submit_many(state.i, state.ctx, commands)
+
+    case result do
+      {:ok, %{runs: rows}} when length(rows) == length(items) ->
+        state =
+          items
+          |> Enum.zip(rows)
+          |> Enum.reduce(state, fn {item, row}, state ->
+            submitted_item(state, item, row, setting)
+          end)
+
+        {result, state}
+
+      _ ->
+        fail!(state, "submit_many of #{length(items)} returned #{inspect(result)}")
+    end
+  end
+
+  # A message to the run started under a key, starting one when the key has no
+  # active run: a key's runs never overlap and their generations count up.
+  defp run_action(:message_start, state, n) do
+    key = Enum.random(["mk-1", "mk-2"])
+    d = definition(n)
+    input = %{"account" => Enum.random(["a1", "a2"])}
+    id = "msg-#{n}"
+    value = %{"n" => n}
+
+    command = %{
+      key: key,
+      message_id: id,
+      value: value,
+      submission: Loom.Workflow.submission(d, "ms-#{n}", "ms-run-#{n}", input)
+    }
+
+    before = state.message_keys[key]
+    result = Loom.message_with_start(state.i, state.ctx, command)
+
+    case result do
+      {:ok, %{workflow_id: run, generation: g, started: started}} ->
+        # A run that finished before its message arrived moves the key on, so a
+        # start may skip generations. After an error the key is unknown.
+        ok =
+          case {before, started} do
+            {nil, true} -> g >= 1
+            {nil, false} -> false
+            {:unknown, _} -> g >= 1
+            {%{run: prev, generation: pg}, true} -> g > pg and ended?(state, prev)
+            {%{run: prev, generation: pg}, false} -> run == prev and g == pg
+          end
+
+        unless ok,
+          do:
+            fail!(
+              state,
+              "message_with_start #{key} returned #{inspect(result)}; the key had #{inspect(before)} " <>
+                "(#{is_map(before) && describe_run(state, before.run)})"
+            )
+
+        state =
+          if started do
+            :ets.insert(state.ledger, {{:account, run}, input["account"]})
+
+            %{
+              state
+              | runs: Map.put(state.runs, run, true),
+                defs: Map.put(state.defs, run, d)
+            }
+          else
+            state
+          end
+
+        {result,
+         %{
+           state
+           | messages: Map.put(state.messages, id, {run, value}),
+             message_keys: Map.put(state.message_keys, key, %{run: run, generation: g})
+         }}
+
+      # It may have started a run before it failed (to message it).
+      _ ->
+        {result, put_in(state.message_keys[key], :unknown)}
+    end
+  end
+
+  # One manual occurrence of a schedule, paused or not; the same command again
+  # returns the same receipt.
+  defp run_action(:trigger_schedule, state, n) do
+    case Map.keys(state.schedules) do
+      [] ->
+        {:skip, state}
+
+      ids ->
+        id = Enum.random(ids)
+        {:ok, snap} = Reads.schedule(state.i, state.ctx, id)
+        command = Loom.Schedule.trigger(snap, "trigger-#{n}", "fuzz")
+
+        case Loom.trigger_schedule(state.i, state.ctx, command) do
+          {:ok, receipt} = result ->
+            again = Loom.trigger_schedule(state.i, state.ctx, command)
+
+            unless again == result,
+              do:
+                fail!(
+                  state,
+                  "trigger #{id} again returned #{inspect(again)}, first #{inspect(result)}"
+                )
+
+            {result, %{state | manual: [{id, receipt} | state.manual]}}
+
+          other ->
+            {other, state}
+        end
+    end
+  end
+
+  # Run a past range of a schedule's slots again, as backfill occurrences.
+  defp run_action(:backfill, state, n) do
+    case Map.to_list(state.schedules) do
+      list when list == [] or rem(n, 3) == 0 ->
+        past_schedule(state, n)
+
+      list ->
+        {id, schedule} = Enum.random(list)
+        now = System.system_time(:millisecond)
+
+        # A past range, usually over slots already due.
+        {from, until} =
+          case schedule.slots do
+            {:once, at} ->
+              {at - Enum.random(0..500), at + Enum.random(1..500)}
+
+            {:interval, start, interval} ->
+              k = Enum.random(0..max(0, div(now - start, interval)))
+              from = start + k * interval + Enum.random(-300..300)
+              {from, from + Enum.random(1..3) * interval}
+          end
+
+        until = min(now, until)
+        from = min(from, until - 1)
+        expected = slots(schedule.slots, from, until)
+        {:ok, snap} = Reads.schedule(state.i, state.ctx, id)
+        command = Loom.Schedule.backfill(snap, "backfill-#{n}", from, until, "fuzz")
+        result = Loom.backfill_schedule(state.i, state.ctx, command)
+
+        case result do
+          {:ok, receipt} ->
+            unless receipt.slots == length(expected) and
+                     receipt.first_slot_unix_ms == hd(expected) and
+                     receipt.last_slot_unix_ms == List.last(expected),
+                   do:
+                     fail!(
+                       state,
+                       "backfill #{id} [#{from}, #{until}) returned #{inspect(receipt)}, slots #{inspect(expected)}"
+                     )
+
+            {result, %{state | backfills: [{id, command.command_id, expected} | state.backfills]}}
+
+          {:error, %{code: :backfill_empty}} ->
+            unless expected == [],
+              do:
+                fail!(
+                  state,
+                  "backfill #{id} [#{from}, #{until}) found no slots, expected #{inspect(expected)}"
+                )
+
+            {result, state}
+
+          {:error, %{code: code}} when code in [:backfill_in_future, :backfill_too_large] ->
+            fail!(
+              state,
+              "backfill #{id} [#{from}, #{until}) <= now #{now} returned #{inspect(result)}"
+            )
+
+          _ ->
+            {result, state}
+        end
+    end
+  end
+
   defp run_action(:tick, state, _) do
     Process.sleep(Enum.random([20, 80, 250]))
     {:skip, state}
@@ -2286,6 +2516,111 @@ defmodule LoomScenarioFuzzTest do
   end
 
   defp held(_, _, _), do: :ok
+
+  # A paused schedule that started 10 s ago: its past slots exist for backfills,
+  # and it starts nothing by itself.
+  defp past_schedule(state, n) do
+    id = "past-#{n}"
+    start = System.system_time(:millisecond) - 10_000
+    interval = Enum.random(1_000..3_000)
+    overlap = Enum.random([:allow, :forbid, :buffer_one, :cancel_other])
+
+    command =
+      Loom.Schedule.create(definition(n), id, "create-#{n}", %{},
+        interval_ms: interval,
+        start_at_unix_ms: start,
+        overlap: overlap,
+        misfire: :skip,
+        misfire_grace_ms: 0,
+        enabled: false,
+        reason: "fuzz"
+      )
+
+    result = Loom.create_schedule(state.i, state.ctx, command)
+
+    case result do
+      {:ok, _} ->
+        schedule = %{kind: overlap, slots: {:interval, start, interval}, enabled: false, until: 0}
+        {result, put_in(state.schedules[id], schedule)}
+
+      _ ->
+        {result, state}
+    end
+  end
+
+  # The slots of a schedule in [from, until): the one-off's time, or every
+  # interval from the start.
+  defp slots({:once, at}, from, until), do: if(at >= from and at < until, do: [at], else: [])
+
+  defp slots({:interval, start, interval}, from, until) do
+    first =
+      if from > start,
+        do: start + div(from - start + interval - 1, interval) * interval,
+        else: start
+
+    if first < until, do: Enum.to_list(first..(until - 1)//interval), else: []
+  end
+
+  defp ended?(state, run) do
+    {:ok, snap} = Reads.get(state.i, state.ctx, run)
+    snap.status in @terminal
+  end
+
+  # One row of submit_many, checked as submit/3 would answer the same command.
+  defp submitted_item(state, item, row, setting) do
+    command =
+      case item do
+        {:fresh, command, _, _, _} -> command
+        {:again, {command, _}} -> command
+        {:bad, command} -> command
+      end
+
+    unless row.command_id == command.command_id,
+      do: fail!(state, "submit_many answered #{inspect(row)} for #{command.command_id}")
+
+    case {item, row} do
+      {{:fresh, command, d, input, gate}, %{status: :accepted, workflow_id: run}} ->
+        held(state, gate, {:ok, %{workflow_id: run}})
+        pinned(state, setting, {:ok, %{workflow_id: run}})
+
+        # The same command through submit/3 names the same run.
+        receipt =
+          case Loom.submit(state.i, state.ctx, command) do
+            {:ok, %{workflow_id: ^run} = receipt} ->
+              receipt
+
+            other ->
+              fail!(
+                state,
+                "submit of #{command.command_id} after submit_many gave #{run}: #{inspect(other)}"
+              )
+          end
+
+        :ets.insert(state.ledger, {{:account, run}, input["account"]})
+
+        %{
+          state
+          | runs: Map.put(state.runs, run, true),
+            defs: Map.put(state.defs, run, d),
+            submissions: [{command, receipt} | state.submissions]
+        }
+
+      {{:fresh, _, _, _, gate}, %{status: :rejected, error: %{code: code} = error}}
+      when is_atom(code) ->
+        held(state, gate, {:error, error})
+        state
+
+      {{:again, {_, receipt}}, %{status: :accepted, workflow_id: run}}
+      when run == receipt.workflow_id ->
+        state
+
+      {{:bad, _}, %{status: :rejected, error: %{code: code}}} when is_atom(code) ->
+        state
+
+      _ ->
+        fail!(state, "submit_many answered #{inspect(row)} for #{inspect(item, limit: 8)}")
+    end
+  end
 
   defp live_snaps(state),
     do: Enum.reject(snapshots(state), &(&1.status in @terminal or &1.name == "fuzz-trigger"))
@@ -2961,7 +3296,8 @@ defmodule LoomScenarioFuzzTest do
           "  admission_hold: #{inspect(Map.get(snap, :admission_hold))}\n" <>
           "  stored: #{stored(state, run)}\n" <>
           "  steps: #{inspect(Enum.map(snap.steps, &Map.take(&1, [:id, :status, :attempts])), limit: 60, printable_limit: 500)}\n" <>
-          "  kinds: #{inspect(for d <- [state.defs[run]], d != nil, st <- d.steps, do: {st.id, st[:kind], st[:operation] || st[:destination]})}\n" <>
+          "  kinds: #{inspect(for d <- [state.defs[run]], d != nil, st <- d.steps, do: {st.id, st[:kind], st[:operation] || st[:destination], st[:circuit_breaker]})}\n" <>
+          "  breakers: #{inspect(Reads.circuit_breakers(state.i, state.ctx), limit: :infinity)}\n" <>
           "  reconcile: #{inspect(for st <- snap.steps, a <- st.attempts, a.status == :uncertain, do: {st.id, Loom.reconcile(state.i, state.ctx, Loom.Workflow.reconciliation(snap, st.id, a.attempt_id, "probe-" <> a.attempt_id))})}\n" <>
           "  yields: #{inspect(for st <- snap.steps, Map.has_key?(st, :yield), do: {st.id, st.yield})}\n" <>
           "  plans: #{inspect(for d <- [state.defs[run]], d != nil, st <- d.steps, st[:operation] == "agent", do: {st.id, st.input["plan"]})}\n" <>
@@ -3256,6 +3592,7 @@ defmodule LoomScenarioFuzzTest do
     check_http(state, snaps)
     check_metadata(state, snaps)
     check_admissions(state, snaps)
+    check_schedule_runs(state)
 
     for snap <- Map.values(snaps),
         snap.status == :completed,
@@ -3487,13 +3824,19 @@ defmodule LoomScenarioFuzzTest do
 
   defp check_schedules(state) do
     for {id, %{kind: kind}} <- state.schedules do
-      {:ok, %{occurrences: occurrences}} =
-        Reads.schedule_history(state.i, state.ctx, id)
+      # The queue first: a slot that starts in between is then in the history.
+      {:ok, snap} = Reads.schedule(state.i, state.ctx, id)
+      queued = MapSet.new(snap.backfill, & &1.command_id)
+      occurrences = occurrences(state, id)
+      check_manual(state, id, occurrences)
+      check_backfills(state, id, queued, occurrences)
 
       runs = for %{workflow_id: run} <- occurrences, is_binary(run), do: run
+      # Manual triggers and backfills start runs of their own.
+      timed = for %{workflow_id: run, kind: :scheduled} <- occurrences, is_binary(run), do: run
 
-      if kind == :once and length(runs) > 1,
-        do: fail!(state, "one-off schedule #{id} started #{inspect(runs)}")
+      if kind == :once and length(timed) > 1,
+        do: fail!(state, "one-off schedule #{id} started #{inspect(timed)}")
 
       if kind == :forbid do
         unfinished =
@@ -3508,6 +3851,71 @@ defmodule LoomScenarioFuzzTest do
           do:
             fail!(state, "schedule #{id} forbids overlap but runs #{inspect(unfinished)} overlap")
       end
+    end
+  end
+
+  defp occurrences(state, id, after_sequence \\ 0) do
+    {:ok, page} = Reads.schedule_history(state.i, state.ctx, id, after_sequence: after_sequence)
+
+    if page.has_more,
+      do: page.occurrences ++ occurrences(state, id, page.next_cursor),
+      else: page.occurrences
+  end
+
+  defp check_manual(state, id, occurrences) do
+    for {^id, receipt} <- state.manual do
+      unless Enum.any?(
+               occurrences,
+               &(&1.occurrence_id == receipt.occurrence_id and &1.kind == :manual)
+             ),
+             do: fail!(state, "manual trigger #{inspect(receipt)} of #{id} is not in its history")
+    end
+  end
+
+  defp check_backfills(state, id, queued, occurrences) do
+    for {^id, command_id, expected} <- state.backfills do
+      ran =
+        for o <- occurrences,
+            o.kind == :backfill,
+            Map.get(o, :backfill_command_id) == command_id,
+            do: o.scheduled_for_unix_ms
+
+      drained = not MapSet.member?(queued, command_id)
+
+      unless ran == Enum.take(expected, length(ran)) and (not drained or ran == expected),
+        do:
+          fail!(
+            state,
+            "backfill #{command_id} of #{id} ran slots #{inspect(ran)} " <>
+              "(#{if drained, do: "drained", else: "queued"}), expected #{inspect(expected)}"
+          )
+    end
+  end
+
+  # Every run a schedule started names its occurrence.
+  defp check_schedule_runs(state) do
+    for {id, _} <- state.schedules, o <- occurrences(state, id), is_binary(o.workflow_id) do
+      {:ok, snap} = Reads.get(state.i, state.ctx, o.workflow_id)
+      slot = snap.schedule
+
+      expected = %{
+        schedule_id: id,
+        occurrence_id: o.occurrence_id,
+        kind: o.kind,
+        scheduled_for_unix_ms: o.scheduled_for_unix_ms
+      }
+
+      actual =
+        if is_map(slot),
+          do: Map.merge(%{scheduled_for_unix_ms: :null}, Map.take(slot, Map.keys(expected))),
+          else: slot
+
+      unless actual == expected,
+        do:
+          fail!(
+            state,
+            "#{o.workflow_id} reports schedule #{inspect(slot)}, its occurrence #{inspect(o)}"
+          )
     end
   end
 
@@ -3753,6 +4161,16 @@ defmodule LoomScenarioFuzzTest do
   # it; nothing was admitted while new admissions were closed. Once every run
   # has ended, no attempt still holds a budget reservation or an outstanding
   # operation slot.
+  # A finished run's event types, oldest first, to tell how it ended.
+  defp run_events(state, snap) do
+    Enum.find_value([state.ctx, state.svc_ctx], "unreadable", fn ctx ->
+      case Reads.events(state.i, ctx, snap.workflow_id, limit: 200) do
+        {:ok, %{events: events}} -> Enum.map_join(events, ",", &"#{&1.sequence}:#{&1.type}")
+        _ -> nil
+      end
+    end)
+  end
+
   defp check_admissions(state, snaps) do
     all = Map.values(snaps) ++ callees(state, Map.values(snaps))
 
@@ -3777,7 +4195,9 @@ defmodule LoomScenarioFuzzTest do
         do:
           fail!(
             state,
-            "#{where} of a finished run still holds its budget reservation #{inspect(budget)}"
+            "#{where} of a finished run (#{snap.status}, #{snap.name}) still holds its budget reservation " <>
+              "#{inspect(budget)}: attempt #{a.status} events #{run_events(state, snap)} step #{inspect(Map.take(step, [:status, :kind, :operation]))} " <>
+              "attempt #{inspect(Map.drop(a, [:budget, :capacity]), limit: 40)}"
           )
 
       if capacity[:status] == :held,
@@ -3785,7 +4205,10 @@ defmodule LoomScenarioFuzzTest do
           fail!(
             state,
             "#{where} of a finished run (#{snap.status}, #{snap.name}) still holds an outstanding slot " <>
-              "#{inspect(capacity)}: step #{inspect(Map.take(step, [:status, :kind, :operation]))} " <>
+              "#{inspect(capacity)}: attempt #{a.status} check #{inspect(Map.get(a, :reconciliation))} " <>
+              "leftover=#{:ets.member(state.ledger, {:leftover, a.attempt_id})} " <>
+              "step #{inspect(Map.take(step, [:status, :kind, :operation]))} " <>
+              "events #{run_events(state, snap)} " <>
               "attempt #{inspect(Map.drop(a, [:budget, :capacity]), limit: 40)}"
           )
 
