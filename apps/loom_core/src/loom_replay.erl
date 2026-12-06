@@ -72,8 +72,12 @@ diverged(Key, Reason, Recorded) ->
     #{state => stop, reason => diverged, divergence => #{key => Key, reason => Reason, recorded => Recorded}}.
 
 %% Entries the code itself asked for: not the engine's backoff pauses (`#circuit`,
-%% `#retry`) and not patch markers, which code drops once old runs finished.
-recorded(Rows) -> [D || D = #{kind := K} <- Rows, not lists:member(K, [circuit, retry, patch])].
+%% `#retry`), not where a pause or breakpoint held the step at a call
+%% (`<key>#pause:<command>`), and not patch markers, which code drops once old
+%% runs finished.
+recorded(Rows) -> [D || D = #{kind := K} <- Rows, not lists:member(K, [circuit, retry, patch]), not paused(D)].
+paused(#{kind := wait, signal_name := Signal}) -> Signal =:= loom_journal:pause_signal();
+paused(_) -> false.
 recorded_keys(Entries) -> [K || #{key := K} <- recorded(maps:values(Entries))].
 
 entries(Store, WorkflowId, TaskId) ->

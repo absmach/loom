@@ -247,4 +247,57 @@ defmodule LoomReplayCheckTest do
     refute_receive {:ran, _}, 100
     assert {:error, %{code: :not_found}} = Loom.Testing.replay(i, @context, run, "nope", Waiter)
   end
+
+  # A breakpoint at a call records where the step waited for the unpause. The
+  # engine wrote that entry, not the code: a replay does not ask for it.
+  test "a step that waited at a breakpoint replays without a divergence", %{i: i} do
+    run = submit(i, "waiter", "paused")
+    assert_receive {:ran, :draft}, 5_000
+
+    s =
+      Enum.find_value(1..400, fn _ ->
+        {:ok, s} = Loom.get(i, @context, run)
+        (hd(s.steps).status == :waiting_signal and s) || (Process.sleep(25) && nil)
+      end)
+
+    command = &%{schema_version: 1, command_id: &1, workflow_id: run, reason: "replay test"}
+
+    {:ok, _} =
+      Loom.set_breakpoints(i, @context, %{
+        command_id: "bp-1",
+        workflow_id: run,
+        breakpoints: [%{step_id: "agent", key_prefix: "publish"}]
+      })
+
+    {:ok, s} = Loom.get(i, @context, s.workflow_id)
+
+    {:ok, _} =
+      Loom.signal(i, @context, %{
+        schema_version: 1,
+        command_id: "approve",
+        workflow_id: run,
+        expected_revision: s.revision,
+        step_id: "agent",
+        signal_name: "approved",
+        value: true
+      })
+
+    Enum.find_value(1..400, fn _ ->
+      {:ok, %{entries: entries}} = Loom.journal(i, @context, run, "agent")
+
+      Enum.any?(entries, &String.starts_with?(&1.key, "publish#pause:")) ||
+        (Process.sleep(25) && nil)
+    end) || flunk("the step never waited at publish")
+
+    {:ok, _} =
+      Loom.set_breakpoints(i, @context, %{command_id: "bp-off", workflow_id: run, breakpoints: []})
+
+    {:ok, _} = Loom.unpause(i, @context, command.("unpause-1"))
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+
+    assert %{status: :ok, completed: true, divergences: [], requested: requested} =
+             replay(i, run, Waiter, nil)
+
+    assert requested == ["draft", "approval", "publish"]
+  end
 end
