@@ -196,6 +196,22 @@ defmodule LoomJournalSpawnTest do
 
     {:ok, done} = Loom.Testing.await_status(i, @context, over, :failed)
     assert hd(done.steps).output["spawn"] =~ "spawn_limit_reached"
+
+    # A refusal is not recorded; replaying the code gives the same one.
+    for run <- [undeclared, over] do
+      {:ok, report} = Loom.Testing.replay(i, @context, run, hd(done.steps).id, Fanout)
+      assert %{status: :ok, completed: true, divergences: []} = report
+      {:ok, recorded} = Loom.get(i, @context, run)
+      assert report.result.output == hd(recorded.steps).output
+    end
+
+    # A spawn within the limit that the recording lacks is still a change.
+    defmodule Renamed do
+      def execute(_, options), do: Loom.Journal.spawn(options, "new", "summarize", %{"n" => 1})
+    end
+
+    {:ok, report} = Loom.Testing.replay(i, @context, over, hd(done.steps).id, Renamed)
+    assert %{status: :diverged, divergences: [%{key: "new", reason: :not_recorded}]} = report
   end
 
   test "cancelling a parent waiting on its children cancels them", %{i: i} do

@@ -34,8 +34,9 @@ execute(Envelope, #{workflow_options := Options, execution_id := ExecutionId}) -
     %% Every embedded operation may append to its run's output stream.
     Streaming = BaseOptions#{loom_stream => loom_stream:callback(Options, Envelope),
         loom_metadata => loom_run_metadata:callback(Options, Envelope)},
+    Over = atomics:new(1, []),
     OperationOptions = case maps:get(journaled, Registration, false) of
-        true -> Streaming#{loom_journal => loom_journal:callback(Options, Envelope)};
+        true -> Streaming#{loom_journal => loom_journal:callback(Options, Envelope, Over)};
         false -> Streaming
     end,
     Dispatch = maps:get(dispatch, Registration, execute),
@@ -60,8 +61,12 @@ execute(Envelope, #{workflow_options := Options, execution_id := ExecutionId}) -
                     _:_ when Dispatch =:= submit -> {submission_error, <<"submission_failed">>};
                     _:_ -> ambiguous_dispatch(Dispatch, Envelope, <<"executor_failed">>)
                 end,
-            case Result of
-                {submission_error, Code} when Dispatch =:= submit ->
+            case {loom_journal:over(Over), Result} of
+                %% The journal ended the attempt: whatever the code made of it,
+                %% it settles as if the engine had ended the code.
+                {Why, _} when Why =/= false, Dispatch =:= execute ->
+                    {ok, #{operation_result => ended(Why, Envelope)}};
+                {_, {submission_error, Code}} when Dispatch =:= submit ->
                     {ok, #{operation_result => ambiguous_dispatch(submit, Envelope, Code)}};
                 _ -> accept_result(Dispatch, Envelope, Result, Options, Context, ExecutionId)
             end;
@@ -148,6 +153,9 @@ completion_authority(submit, Options, Context, Envelope, Result) ->
           loom_authorization:check(Options, submit_complete, Context, Envelope#{result => Result})} of
         {ok, ok} -> ok; _ -> denied
     end.
+
+ended(stopped, #{effect := read_only} = Envelope) -> (failed(Envelope, <<"run_stopped">>))#{outcome => cancelled};
+ended(_, Envelope) -> ambiguous(Envelope, <<"executor_failed">>).
 
 yielded(Envelope, #{journaled := true}) ->
     (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id,

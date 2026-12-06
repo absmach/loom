@@ -90,6 +90,11 @@ defmodule Loom.Testing do
             {:ok, _} ->
               reply
 
+            # A child the step may not start, refused as a real attempt would be.
+            {:error, %{code: code}}
+            when code in [:spawn_not_declared, :spawn_limit_reached, :child_depth_exceeded] ->
+              reply
+
             {:error, error} ->
               raise "replay check refused #{inspect(request.key)}: #{inspect(error)}"
           end

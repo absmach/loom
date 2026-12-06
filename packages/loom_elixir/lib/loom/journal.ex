@@ -23,6 +23,10 @@ defmodule Loom.Journal do
   `:idempotent_mutation`, the engine starts the next attempt automatically. An open
   `:billable` or `:uncertain_mutation` entry suspends the run for inspection. A
   raise inside `fun` leaves the entry open.
+
+  When the attempt is over (its run is stopping, or another attempt took the step),
+  the next journal call does not return: it ends the attempt with a throw. Whatever
+  the code does after catching it is discarded.
   """
 
   @doc """

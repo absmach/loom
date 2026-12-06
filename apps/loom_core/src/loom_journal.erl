@@ -17,23 +17,48 @@
 -export([answer_signal/0, replay_spec/1]).
 -export([pause_signal/0, recovery/2, any_signal/0, any_branch_for/2, any_child_finished/2]).
 -export([begin_record/3, finish_begin/3]).
--export([callback/2, begin_entry/3, commit/3, recoverable/3, list/3, projection/1, journaled/2,
+-export([callback/3, over/1, spawn_allowed/6, begin_entry/3, commit/3, recoverable/3, list/3, projection/1, journaled/2,
     waiting_entry/2, resolve_waiting/4, join_results/2, spawned_children/2]).
 -define(MAX_DEPTH, 8).
 
 -define(MAX_ENTRIES, 256).
 -define(MAX_YIELDS, 64).
 -define(MAX_PAUSE_MS, 604800000).
+-define(SUBMIT_TRIES, 6).
 -define(MAX_VALUE_BYTES, 65536).
 -define(MAX_STEP_BYTES, 1048576).
 -define(EFFECTS, [read_only, billable, idempotent_mutation, uncertain_mutation]).
 
-%% Closure injected into a journaled embedded operation's options.
-callback(Options, Envelope) ->
-    fun(#{action := begin_entry} = Request) -> begin_entry(Options, Envelope, Request);
-       (#{action := commit} = Request) -> commit(Options, Envelope, Request);
+%% Closure injected into a journaled embedded operation's options. The journal
+%% refuses a call once the attempt is over: its run stopped (the commit comes
+%% before the engine ends the code) or another attempt took the step. Code that
+%% went on from such a refusal would complete the step on a sleep, child or call
+%% that never was, so the attempt ends at the call. `Over` (see over/1) records
+%% why, for code that catches the throw or calls from another process.
+callback(Options, Envelope, Over) ->
+    Call = fun(Fun, Request) ->
+        case atomics:get(Over, 1) of
+            0 -> live(Fun(Options, Envelope, Request), Request, Over);
+            _ -> throw({loom_journal_over, maps:get(key, Request, null)})
+        end
+    end,
+    fun(#{action := begin_entry} = Request) -> Call(fun begin_entry/3, Request);
+       (#{action := commit} = Request) -> Call(fun commit/3, Request);
        (_) -> err(invalid_request)
     end.
+
+live({error, #{code := attempt_not_running}}, Request, Over) -> ended(1, Request, Over);
+live({error, #{code := unavailable}}, Request, Over) -> ended(2, Request, Over);
+live(Reply, _, _) -> Reply.
+
+ended(Why, Request, Over) ->
+    _ = atomics:compare_exchange(Over, 1, 0, Why),
+    throw({loom_journal_over, maps:get(key, Request, null)}).
+
+%% `stopped`: the attempt was over. `lost`: a child could not be submitted for
+%% now; a replacement attempt submits it under the same identity.
+over(Over) ->
+    case atomics:get(Over, 1) of 0 -> false; 1 -> stopped; 2 -> lost end.
 
 %% Kinds: `call` (an effect run by worker code), `sleep` and `wait`. A sleep or
 %% wait records a pause; the worker then ends its attempt by yielding and the
@@ -44,8 +69,25 @@ begin_entry(Options, Envelope, Request) ->
 %% A recorded spawn still needs its child submitted. That runs host
 %% authorization, so callers inside a storage transaction (the remote worker
 %% mailbox) record first and call finish_begin/3 after their transaction.
-finish_begin(Options, Envelope, {submit, Id, Child}) -> submit_child(Options, Envelope, Id, Child);
+finish_begin(Options, Envelope, {submit, Id, Child}) -> submit(Options, Envelope, Id, Child, ?SUBMIT_TRIES);
 finish_begin(_, _, Reply) -> Reply.
+
+%% A child that could not be submitted for now is tried again: its entry is
+%% recorded and its identity fixed. Nothing can be submitted once the run stopped;
+%% the attempt is over then, which the caller must not take for a refusal.
+submit(Options, Envelope, Id, Child, Tries) ->
+    case submit_child(Options, Envelope, Id, Child) of
+        {error, #{code := unavailable}} = Unavailable ->
+            Store = loom_services:store(Options),
+            case loom_store:read_transaction(Store, fun() -> current(Store, Options, Envelope) end) of
+                {ok, _} when Tries > 1 ->
+                    timer:sleep(50 bsl (?SUBMIT_TRIES - Tries)),
+                    submit(Options, Envelope, Id, Child, Tries - 1);
+                {ok, _} -> Unavailable;
+                Over -> Over
+            end;
+        Reply -> Reply
+    end.
 
 %% Answer the request that completed the wait recorded under `key` (see
 %% loom_request). The same response may be repeated by a later attempt.
@@ -990,14 +1032,9 @@ wait_entry(Store, Envelope, Id, Base, Pause, Now) ->
 spawn_entry(Store, Envelope, E, Id, Base, Name, Input, Detached) ->
     {ok, P} = loom_store:get(Store, projects, maps:get(workflow_id, Envelope)),
     Step = loom_workflow:step(P, maps:get(task_id, Envelope)),
-    Spawn = maps:get(spawn, Step, #{definitions => [], max_children => 0}),
-    Known = [D || #{name := N, definition := D} <- maps:get(definitions, Spawn), N =:= Name],
-    Depth = case Detached of true -> 0; false -> length(loom_call_usage:ancestors(Store, P)) end,
-    case {Known, length(spawned_children(Store, Envelope)) < maps:get(max_children, Spawn), Depth < ?MAX_DEPTH} of
-        {[], _, _} -> err(spawn_not_declared);
-        {_, false, _} -> err(spawn_limit_reached);
-        {_, _, false} -> err(child_depth_exceeded);
-        {[_], true, true} ->
+    case spawn_allowed(Store, P, Step, Name, Detached, length(spawned_children(Store, Envelope))) of
+        {error, _} = Refused -> Refused;
+        ok ->
             W = loom_workflow:metadata(P),
             Prefix = case Detached of true -> <<"detached-">>; false -> <<"spawn-">> end,
             CommandId = <<Prefix/binary, (binary:encode_hex(crypto:hash(sha256, term_to_binary(
@@ -1007,6 +1044,19 @@ spawn_entry(Store, Envelope, E, Id, Base, Name, Input, Detached) ->
                 child_workflow_id => Child, attempt_id => E#execution.id, detached => Detached},
             put(Store, Id, D),
             {submit, Id, D}
+    end.
+
+%% May a step that started `Count` children start one more, named `Name`? A
+%% refusal is not recorded: the step's declaration gives the same one each time.
+spawn_allowed(Store, P, Step, Name, Detached, Count) ->
+    Spawn = maps:get(spawn, Step, #{definitions => [], max_children => 0}),
+    Known = [N || #{name := N} <- maps:get(definitions, Spawn), N =:= Name],
+    Depth = case Detached of true -> 0; false -> length(loom_call_usage:ancestors(Store, P)) end,
+    case {Known, Count < maps:get(max_children, Spawn), Depth < ?MAX_DEPTH} of
+        {[], _, _} -> err(spawn_not_declared);
+        {_, false, _} -> err(spawn_limit_reached);
+        {_, _, false} -> err(child_depth_exceeded);
+        {[_], true, true} -> ok
     end.
 
 %% The successor's identity derives from this run, step and key, so a lost reply
@@ -1075,19 +1125,8 @@ submit_child(Options, Envelope, Id, #{kind := continue, child_input := Input, co
     Command = (maps:with([priority], Submission))#{schema_version => 1, command_id => CommandId,
         host_run_id => CommandId, definition => maps:get(definition, W), input => Input},
     {loom_service, Registry, _} = maps:get(job_sup, Options),
-    Settle = fun(Status, Result) ->
-        loom_store:transaction(Store, fun() -> settle_spawn(Store, Id, Status, Result) end) end,
-    case loom_control:submit_scheduled(Registry, Options#{continued_from => P#project.id},
-            maps:get(context, W), Command) of
-        {ok, #{workflow_id := Next}} ->
-            Settle(completed, #{workflow_id => Next}),
-            {ok, #{state => completed, result => #{workflow_id => Next}}};
-        {error, #{code := unavailable}} = Error -> Error;
-        {error, #{code := Code}} ->
-            Result = #{<<"reason">> => atom_to_binary(Code)},
-            Settle(failed, Result),
-            {ok, #{state => failed, result => Result}}
-    end;
+    submitted(Options, Envelope, Id, loom_control:submit_scheduled(Registry,
+        Options#{continued_from => P#project.id}, maps:get(context, W), Command));
 submit_child(Options, Envelope, Id, #{child := Name, child_input := Input, command_id := CommandId,
         detached := true} = D) ->
     Store = loom_services:store(Options),
@@ -1098,8 +1137,6 @@ submit_child(Options, Envelope, Id, #{child := Name, child_input := Input, comma
     Command = (maps:with([priority, tags, session], maps:get(submission, W)))#{schema_version => 1,
         command_id => CommandId, host_run_id => CommandId, definition => Definition, input => Input},
     {loom_service, Registry, _} = maps:get(job_sup, Options),
-    Settle = fun(Status, Result) ->
-        loom_store:transaction(Store, fun() -> settle_spawn(Store, Id, Status, Result) end) end,
     Origin = #{workflow_id => P#project.id, step_id => maps:get(id, Step), key => maps:get(key, D)},
     Submitted = case loom_authorization:check(Options, child_start, C,
             #{workflow_id => P#project.id, step => Step, detached => true}) of
@@ -1107,16 +1144,7 @@ submit_child(Options, Envelope, Id, #{child := Name, child_input := Input, comma
             started_by => Origin}, C, Command);
         Error -> Error
     end,
-    case Submitted of
-        {ok, #{workflow_id := Run}} ->
-            Settle(completed, #{workflow_id => Run}),
-            {ok, #{state => completed, result => #{workflow_id => Run}}};
-        {error, #{code := unavailable}} = Unavailable -> Unavailable;
-        {error, #{code := Code}} ->
-            Result = #{<<"reason">> => atom_to_binary(Code)},
-            Settle(failed, Result),
-            {ok, #{state => failed, result => Result}}
-    end;
+    submitted(Options, Envelope, Id, Submitted);
 submit_child(Options, Envelope, Id, #{child := Name, child_input := Input, command_id := CommandId} = D) ->
     Store = loom_services:store(Options),
     {ok, P} = loom_store:get(Store, projects, maps:get(workflow_id, Envelope)),
@@ -1124,15 +1152,28 @@ submit_child(Options, Envelope, Id, #{child := Name, child_input := Input, comma
     [Definition] = [Def || #{name := N, definition := Def} <- maps:get(definitions, maps:get(spawn, Step)), N =:= Name],
     Command = #{schema_version => 1, command_id => CommandId, host_run_id => CommandId,
         definition => Definition, input => Input},
-    case loom_children:submit_runtime(Options, P, maps:get(task_id, Envelope), maps:get(key, D), Command) of
-        {ok, #{workflow_id := Child}} ->
-            loom_store:transaction(Store, fun() -> settle_spawn(Store, Id, completed, #{workflow_id => Child}) end),
-            {ok, #{state => completed, result => #{workflow_id => Child}}};
-        {error, #{code := unavailable}} = Error -> Error;
+    submitted(Options, Envelope, Id,
+        loom_children:submit_runtime(Options, P, maps:get(task_id, Envelope), maps:get(key, D), Command)).
+
+%% Record what the submission answered. A refusal counts only while the attempt
+%% is live: one that came because the run was stopping is not the step's result,
+%% and a rewind would carry it over.
+submitted(Options, Envelope, Id, Reply) ->
+    Store = loom_services:store(Options),
+    case Reply of
+        {ok, #{workflow_id := Run}} ->
+            Result = #{workflow_id => Run},
+            loom_store:transaction(Store, fun() -> settle_spawn(Store, Id, completed, Result) end),
+            {ok, #{state => completed, result => Result}};
+        {error, #{code := unavailable}} -> Reply;
         {error, #{code := Code}} ->
             Result = #{<<"reason">> => atom_to_binary(Code)},
-            loom_store:transaction(Store, fun() -> settle_spawn(Store, Id, failed, Result) end),
-            {ok, #{state => failed, result => Result}}
+            loom_store:transaction(Store, fun() ->
+                case current(Store, Options, Envelope) of
+                    {ok, _} -> settle_spawn(Store, Id, failed, Result), {ok, #{state => failed, result => Result}};
+                    Error -> Error
+                end
+            end)
     end.
 
 settle_spawn(Store, Id, Status, Result) ->

@@ -136,5 +136,6 @@ mocked value is converted to the call's result type through JSON.
 When Loom answers a worker that its attempt is lost (`lease_expired`,
 `attempt_not_running`), as after a crash fault, the Python, JavaScript and Go
 workers abandon the attempt without reporting it, as a worker that died would; the
-replacement attempt carries the step on.
+replacement attempt carries the step on. In an embedded operation the journal call
+itself ends the attempt, and a result the code returns after that is discarded.
 

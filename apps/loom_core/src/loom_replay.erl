@@ -29,9 +29,25 @@ bundle(Instance, Context, WorkflowId, StepId) ->
 %% `requested`, or `done` once the code returned.
 check(Instance, Context, WorkflowId, StepId, Body) ->
     with_step(Instance, Context, WorkflowId, StepId, fun(Store, P, TaskId) ->
-        {ok, answer(maps:from_list([{maps:get(key, D), D} || D <- entries(Store, WorkflowId, TaskId)]),
-            lists:member(status(P, TaskId), [completed, failed]), maps:get(requested, Body, []), Body)}
+        Entries = maps:from_list([{maps:get(key, D), D} || D <- entries(Store, WorkflowId, TaskId)]),
+        Requested = maps:get(requested, Body, []),
+        case answer(Entries, lists:member(status(P, TaskId), [completed, failed]), Requested, Body) of
+            #{reason := diverged, divergence := #{reason := not_recorded}} = Diverged ->
+                unrecorded(Store, P, TaskId, Entries, Requested, Body, Diverged);
+            Answer -> {ok, Answer}
+        end
     end).
+
+%% A spawn the step may not make is refused without being recorded, so one the
+%% recording lacks is answered with that refusal, as a real attempt would be.
+unrecorded(Store, P, TaskId, Entries, Requested, #{request := #{kind := spawn, child := Name} = Request}, Diverged) ->
+    Started = length([K || K := #{kind := spawn} <- Entries, lists:member(K, Requested)]),
+    case loom_journal:spawn_allowed(Store, P, loom_workflow:step(P, TaskId), Name,
+            maps:get(detached, Request, false), Started) of
+        ok -> {ok, Diverged};
+        Refused -> Refused
+    end;
+unrecorded(_, _, _, _, _, _, Diverged) -> {ok, Diverged}.
 
 %% Pure: what the recorded journal says to this request. A finished step's
 %% journal is complete, so any call it lacks is a divergence; an unfinished

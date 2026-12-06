@@ -145,6 +145,11 @@ func (t *replayTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		var answer map[string]any
 		if err := t.client.Post(t.ctx, t.check, map[string]any{"requested": t.requested, "request": body}, &answer); err != nil {
+			// A child the step may not start, refused as a real attempt would be.
+			switch code := ErrorCode(err); code {
+			case "spawn_not_declared", "spawn_limit_reached", "child_depth_exceeded":
+				return replayReply(r, 422, map[string]any{"error": map[string]any{"code": code}})
+			}
 			t.err = err
 			return replayReply(r, 409, map[string]any{"error": map[string]any{"code": "replay_stopped"}})
 		}
