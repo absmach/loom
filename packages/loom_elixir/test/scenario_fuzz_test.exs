@@ -84,11 +84,16 @@ defmodule LoomScenarioFuzzTest do
       do:
         Loom.Operation.result(envelope, :failed, %{"reason" => "flaky"},
           retryable: true,
-          receipt_ref: "r"
+          receipt_ref: "r",
+          usage_microunits: 1
         )
 
     defp report(envelope, :completed, name),
-      do: Loom.Operation.result(envelope, :completed, %{"done" => name}, receipt_ref: "r")
+      do:
+        Loom.Operation.result(envelope, :completed, %{"done" => name},
+          receipt_ref: "r",
+          usage_microunits: 1
+        )
   end
 
   # A step run by a remote worker: the tester's `worker` action claims, starts
@@ -578,7 +583,7 @@ defmodule LoomScenarioFuzzTest do
     max_attempts: 3,
     max_duration_ms: 600_000,
     max_output_bytes: 8192,
-    max_cost_microunits: 0
+    max_cost_microunits: 10_000
   }
 
   @terminal [:completed, :failed, :cancelled, :rejected]
@@ -634,6 +639,9 @@ defmodule LoomScenarioFuzzTest do
       ])
 
     Process.put(:fuzz_flow, flow)
+    # What a step denied by the budget or a capacity limit does: fail, or
+    # suspend its run for an operator to continue.
+    Process.put(:fuzz_admission, Enum.random([:fail, :suspend]))
 
     spec = [
       id: Loom.PostgresTestStorage.id(),
@@ -641,6 +649,7 @@ defmodule LoomScenarioFuzzTest do
       authorization: %{module: Policy, options: %{}},
       fault_injection: true,
       restart_recovery: recovery,
+      capacity: %{max_workers: 8},
       rate_limits: %{"fuzz-rate" => %{limit: 3, period_ms: 1_000}},
       circuit_breakers: %{
         "fuzz-dep" => %{
@@ -651,7 +660,13 @@ defmodule LoomScenarioFuzzTest do
         }
       },
       operations: %{
-        {"work", "1"} => %{module: Work, options: options, effect: :idempotent_mutation},
+        # Each work attempt reserves 2 microunits of the instance budget and uses 1.
+        {"work", "1"} => %{
+          module: Work,
+          options: options,
+          effect: :idempotent_mutation,
+          reserve_microunits: 2
+        },
         {"lookup", "1"} => %{module: Lookup, options: options, effect: :read_only},
         {"record", "1"} => %{module: Record, options: options, effect: :read_only},
         {"http.pay", "1"} =>
@@ -744,6 +759,9 @@ defmodule LoomScenarioFuzzTest do
       overrides: [],
       # Run metadata as the tester set it (only the tester writes it).
       metadata: %{},
+      # Every budget and outstanding-capacity limit in force at some point.
+      budgets: MapSet.new([:null]),
+      outstanding: MapSet.new([:null]),
       max_rate: 3,
       submissions: [],
       decisions: [],
@@ -1051,7 +1069,12 @@ defmodule LoomScenarioFuzzTest do
 
     Loom.Workflow.new(
       name,
-      [definition_version: "1", policy_version: "1", limits: @limits] ++ flow
+      [
+        definition_version: "1",
+        policy_version: "1",
+        limits: @limits,
+        admission_policy: Process.get(:fuzz_admission, :fail)
+      ] ++ flow
     )
   end
 
@@ -1092,7 +1115,10 @@ defmodule LoomScenarioFuzzTest do
       {:bulk, 3},
       {:schedule_retry, 2},
       {:cancel_effect, 1},
-      {:metadata, 3}
+      {:metadata, 3},
+      {:budget, 1},
+      {:capacity, 1},
+      {:outstanding, 1}
     ]
 
     weighted = if durable?(state.spec), do: [{:restart, 2} | weighted], else: weighted
@@ -1984,6 +2010,61 @@ defmodule LoomScenarioFuzzTest do
     end
   end
 
+  # The instance budget: unlimited, tight or roomy (a work attempt reserves 2).
+  defp run_action(:budget, state, n) do
+    {:ok, current} = Loom.budget(state.i, state.ctx)
+    limit = Enum.random([nil, 6, 20, 400])
+
+    result =
+      Loom.set_budget(
+        state.i,
+        state.ctx,
+        Loom.Budget.change(current, "budget-#{n}", limit, "fuzz")
+      )
+
+    budgets =
+      if match?({:ok, _}, result),
+        do: MapSet.put(state.budgets, limit || :null),
+        else: state.budgets
+
+    {result, %{state | budgets: budgets}}
+  end
+
+  # The local worker ceiling; zero pauses new starts.
+  defp run_action(:capacity, state, n) do
+    {:ok, current} = Loom.capacity(state.i, state.ctx)
+
+    {Loom.set_capacity(state.i, state.ctx, %{
+       schema_version: 1,
+       command_id: "capacity-#{n}",
+       expected_revision: current.revision,
+       max_workers: Enum.random([0, 1, 2, 8]),
+       reason: "fuzz"
+     }), state}
+  end
+
+  # The outstanding-operation ceiling; zero closes new admissions.
+  defp run_action(:outstanding, state, n) do
+    {:ok, current} = Loom.outstanding_capacity(state.i, state.ctx)
+    limit = Enum.random([0, 1, 3, :null])
+
+    result =
+      Loom.set_outstanding_capacity(state.i, state.ctx, %{
+        schema_version: 1,
+        command_id: "outstanding-#{n}",
+        expected_revision: current.revision,
+        max_outstanding: limit,
+        reason: "fuzz"
+      })
+
+    outstanding =
+      if match?({:ok, _}, result),
+        do: MapSet.put(state.outstanding, limit),
+        else: state.outstanding
+
+    {result, %{state | outstanding: outstanding}}
+  end
+
   defp run_action(:tick, state, _) do
     Process.sleep(Enum.random([20, 80, 250]))
     {:skip, state}
@@ -2115,10 +2196,29 @@ defmodule LoomScenarioFuzzTest do
 
     counts = batched |> Enum.flat_map(& &1["events"]) |> Enum.frequencies_by(& &1["id"])
 
-    for {id, %{taken: taken}} <- state.events,
-        Map.has_key?(taken, "t-batch"),
-        Map.get(counts, id, 0) != 1 do
-      fail!(state, "event #{id} is in #{Map.get(counts, id, 0)} batch runs")
+    taken = for {id, %{taken: %{"t-batch" => _}}} <- state.events, do: id
+    twice = for id <- taken, Map.get(counts, id, 0) > 1, do: id
+    missing = for id <- taken, Map.get(counts, id, 0) == 0, do: id
+
+    # A batch run that never recorded (see never_recorded?/2) held up to 3 of them.
+    state = if missing == [], do: state, else: discover(state)
+
+    triggered =
+      for run <- Map.keys(state.runs),
+          match?({:ok, %{name: "fuzz-trigger"}}, Reads.get(state.i, state.ctx, run)),
+          do: run
+
+    unrecorded = Enum.count(triggered, &(recorded[&1] == nil and never_recorded?(state, &1)))
+
+    if twice != [] or length(missing) > 3 * unrecorded do
+      fail!(
+        state,
+        "events #{inspect(twice)} are in several batch runs, #{inspect(missing)} in none " <>
+          "(#{unrecorded} triggered runs never recorded)" <>
+          Enum.map_join(triggered, fn run ->
+            "\n  #{run}: #{inspect(recorded[run])} #{describe_run(state, run)}"
+          end)
+      )
     end
 
     for {id, %{taken: taken}} <- state.events, {trigger, run} <- taken, is_binary(run) do
@@ -2129,12 +2229,39 @@ defmodule LoomScenarioFuzzTest do
           nil -> []
         end
 
-      unless id in ids,
+      unless id in ids or (recorded[run] == nil and never_recorded?(state, run)),
         do:
           fail!(
             state,
-            "#{trigger} reported run #{run} for event #{id}, which recorded #{inspect(recorded[run])}"
+            "#{trigger} reported run #{run} for event #{id}, which recorded " <>
+              "#{inspect(recorded[run])}: #{describe_run(state, run)}"
           )
+    end
+  end
+
+  # A triggered run that ended (cancelled, failed: a denied admission under
+  # admission_policy :fail, an operator) before its record step completed got
+  # its events but never recorded them.
+  defp never_recorded?(state, run) do
+    case Reads.get(state.i, state.ctx, run) do
+      {:ok, %{status: status, steps: steps}} when status in [:failed, :cancelled] ->
+        not Enum.any?(steps, &(&1.id == "record" and &1.status == :completed))
+
+      _ ->
+        false
+    end
+  end
+
+  defp describe_run(state, run) do
+    case Reads.get(state.i, state.ctx, run) do
+      {:ok, snap} ->
+        steps = Enum.map(snap.steps, &{&1.id, &1.status, length(&1.attempts)})
+        {:ok, %{events: events}} = Reads.events(state.i, state.ctx, run, limit: 100)
+
+        "#{snap.status} (#{snap.name}) #{inspect(steps)} events=#{inspect(Enum.map(events, & &1.type))}"
+
+      other ->
+        inspect(other)
     end
   end
 
@@ -2171,10 +2298,18 @@ defmodule LoomScenarioFuzzTest do
         bulk_done(state, operation, command, call, tries - 1)
 
       {:ok, %{results: rows}} = result ->
+        # A run the engine started itself (a schedule's, a spawned child) is
+        # known once listed.
+        state =
+          if Enum.all?(rows, &Map.has_key?(state.runs, &1.workflow_id)),
+            do: state,
+            else: discover(state)
+
         for row <- rows, not Map.has_key?(state.runs, row.workflow_id) do
           fail!(
             state,
-            "bulk #{command.command_id} acted on #{row.workflow_id}, outside the scope"
+            "bulk #{command.command_id} acted on #{row.workflow_id}, outside the scope: " <>
+              "#{inspect(command, limit: :infinity)} #{inspect(row)} #{describe_run(state, row.workflow_id)}"
           )
         end
 
@@ -2726,6 +2861,40 @@ defmodule LoomScenarioFuzzTest do
         state
       end
 
+    # Every limit is lifted, so denied and waiting work can go on.
+    {:ok, budget} = Loom.budget(state.i, state.ctx)
+
+    if budget.budget_microunits != :null,
+      do:
+        {:ok, _} =
+          Loom.set_budget(
+            state.i,
+            state.ctx,
+            Loom.Budget.change(budget, "settle-budget", nil, "settle")
+          )
+
+    {:ok, workers} = Loom.capacity(state.i, state.ctx)
+
+    {:ok, _} =
+      Loom.set_capacity(state.i, state.ctx, %{
+        schema_version: 1,
+        command_id: "settle-capacity",
+        expected_revision: workers.revision,
+        max_workers: 8,
+        reason: "settle"
+      })
+
+    {:ok, open} = Loom.outstanding_capacity(state.i, state.ctx)
+
+    {:ok, _} =
+      Loom.set_outstanding_capacity(state.i, state.ctx, %{
+        schema_version: 1,
+        command_id: "settle-outstanding",
+        expected_revision: open.revision,
+        max_outstanding: :null,
+        reason: "settle"
+      })
+
     for {id, %{enabled: true}} <- state.schedules do
       {:ok, snap} = Reads.schedule(state.i, state.ctx, id)
 
@@ -2833,6 +3002,72 @@ defmodule LoomScenarioFuzzTest do
   end
 
   # The service runs these runs called, read in the service's scope.
+  # An ended run can keep an uncertain attempt, which holds its outstanding slot
+  # until it is settled: the operator inspects it, or states its outcome when
+  # nothing can tell. The run and its steps stay as they ended.
+  defp settle_leftovers(state) do
+    snaps = snapshots(state)
+
+    for {ctx, snaps} <- [{state.ctx, snaps}, {state.svc_ctx, callees(state, snaps)}],
+        snap <- snaps,
+        snap.status in @terminal,
+        step <- snap.steps,
+        a <- step.attempts,
+        a.status == :uncertain,
+        get_in(a, [:capacity, :status]) == :held do
+      settle_leftover(state, ctx, snap.workflow_id, step.id, a.attempt_id, 0)
+    end
+  end
+
+  defp settle_leftover(state, ctx, run, step_id, attempt_id, tries) do
+    {:ok, snap} = Reads.get(state.i, ctx, run)
+    step = Enum.find(snap.steps, &(&1.id == step_id))
+    a = Enum.find(step.attempts, &(&1.attempt_id == attempt_id))
+    check = a.reconciliation
+    id = "leftover-#{attempt_id}-#{tries}"
+
+    if tries == 0, do: :ets.insert(state.ledger, {{:leftover, attempt_id}})
+
+    cond do
+      a.status != :uncertain or a.capacity.status != :held ->
+        :ok
+
+      tries > 200 ->
+        fail!(state, "#{run}/#{step_id}/#{attempt_id} could not be settled: #{inspect(a)}")
+
+      check.status == :checking ->
+        Process.sleep(25)
+        settle_leftover(state, ctx, run, step_id, attempt_id, tries + 1)
+
+      check.supported and check.status == :not_checked ->
+        command = Loom.Workflow.reconciliation(snap, step_id, attempt_id, id)
+
+        case Loom.reconcile(state.i, ctx, command) do
+          {:ok, _} -> :ok
+          other -> fail!(state, "inspecting #{run}/#{step_id}/#{attempt_id}: #{inspect(other)}")
+        end
+
+        settle_leftover(state, ctx, run, step_id, attempt_id, tries + 1)
+
+      # Nothing can tell (or inspection could not): the operator answers for it.
+      true ->
+        command = %{
+          command_id: id,
+          workflow_id: run,
+          step_id: step_id,
+          outcome: :failed,
+          reason: "settle"
+        }
+
+        case Loom.resolve_step(state.i, ctx, command) do
+          {:ok, _} -> :ok
+          other -> fail!(state, "resolving #{run}/#{step_id}/#{attempt_id}: #{inspect(other)}")
+        end
+
+        settle_leftover(state, ctx, run, step_id, attempt_id, tries + 1)
+    end
+  end
+
   defp callees(state, snaps) do
     for snap <- snaps,
         step <- snap.steps,
@@ -3002,6 +3237,7 @@ defmodule LoomScenarioFuzzTest do
   ## Final checks on finished runs
 
   defp final(state) do
+    settle_leftovers(state)
     snaps = Map.new(snapshots(state), &{&1.workflow_id, &1})
     check_lookups(state, snaps)
     check_undos(state, snaps)
@@ -3019,6 +3255,7 @@ defmodule LoomScenarioFuzzTest do
     check_services(state, snaps)
     check_http(state, snaps)
     check_metadata(state, snaps)
+    check_admissions(state, snaps)
 
     for snap <- Map.values(snaps),
         snap.status == :completed,
@@ -3512,6 +3749,59 @@ defmodule LoomScenarioFuzzTest do
     end
   end
 
+  # Every admitted attempt was admitted under a limit the tester set, within
+  # it; nothing was admitted while new admissions were closed. Once every run
+  # has ended, no attempt still holds a budget reservation or an outstanding
+  # operation slot.
+  defp check_admissions(state, snaps) do
+    all = Map.values(snaps) ++ callees(state, Map.values(snaps))
+
+    for snap <- all, step <- snap.steps, a <- step.attempts do
+      where = "#{snap.workflow_id}/#{step.id}/#{a.attempt_id}"
+      budget = Map.get(a, :budget, %{})
+      capacity = Map.get(a, :capacity, %{})
+
+      if budget[:reason] == :admitted do
+        limit = budget.limit_at_admission
+
+        unless MapSet.member?(state.budgets, limit || :null) and
+                 (limit in [nil, :null] or budget.reserved_microunits <= limit),
+               do:
+                 fail!(
+                   state,
+                   "#{where} admitted with budget #{inspect(budget)}, limits set #{inspect(state.budgets)}"
+                 )
+      end
+
+      if budget[:status] == :reserved,
+        do:
+          fail!(
+            state,
+            "#{where} of a finished run still holds its budget reservation #{inspect(budget)}"
+          )
+
+      if capacity[:status] == :held,
+        do:
+          fail!(
+            state,
+            "#{where} of a finished run (#{snap.status}, #{snap.name}) still holds an outstanding slot " <>
+              "#{inspect(capacity)}: step #{inspect(Map.take(step, [:status, :kind, :operation]))} " <>
+              "attempt #{inspect(Map.drop(a, [:budget, :capacity]), limit: 40)}"
+          )
+
+      if capacity[:status] in [:held, :released] and capacity[:reason] != :not_dispatched do
+        limit = capacity[:limit_at_admission]
+
+        unless limit in [nil, :null] or (limit >= 1 and MapSet.member?(state.outstanding, limit)),
+          do:
+            fail!(
+              state,
+              "#{where} admitted with outstanding #{inspect(capacity)}, limits set #{inspect(state.outstanding)}"
+            )
+      end
+    end
+  end
+
   # Metadata holds what the tester last set for each key it wrote.
   defp check_metadata(state, snaps) do
     for {run, expected} <- state.metadata, snap = snaps[run], snap != nil do
@@ -3759,6 +4049,7 @@ defmodule LoomScenarioFuzzTest do
       "seed #{state.seed}: #{map_size(state.runs)} runs (#{kinds}) cached=#{cached} ops=[#{ops}] " <>
         "flow=#{inspect(Process.get(:fuzz_flow))} " <>
         "loops=#{Enum.count(loops, &(&1 == :completed))}/#{length(loops)} services=#{calls} " <>
+        "leftovers=#{length(:ets.match_object(state.ledger, {{:leftover, :_}}))} " <>
         "recovery=#{state.spec[:restart_recovery]} #{finals} " <>
         "guarded=#{guarded} opened=#{breaker.opened_count} rated=#{rated} " <>
         "events=#{map_size(state.events)} gold=#{triggered["t-gold"] || 0} " <>
