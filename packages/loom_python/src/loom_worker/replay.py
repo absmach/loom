@@ -13,7 +13,7 @@ import traceback
 import urllib.parse
 from typing import Any, Callable, Dict, List
 
-from .context import Context, Failed
+from .context import ContinueAsNew, Context, Failed
 
 _IDENTITY = ("workflow_id", "attempt_id", "claim_id")
 
@@ -58,7 +58,8 @@ def replay(client: Any, run_id: str, step_id: str, handler: Callable[[Context], 
     Returns a report: ``status`` (``"ok"``, ``"diverged"`` or ``"crashed"``),
     ``divergences`` (each ``{"key", "reason", "recorded"}``, reason
     ``input_changed``, ``kind_changed``, ``effect_changed``, ``not_recorded`` or
-    ``not_requested``), ``completed`` (the handler returned), ``stopped_at`` (the
+    ``not_requested``), ``completed`` (the handler returned, or continued as a new
+    run: ``result`` is then ``{"continued_as": id}``), ``stopped_at`` (the
     key where the recording ended), ``requested`` keys, the handler's ``result``
     (or the traceback when it crashed) and the step's recorded ``step_status``.
     ``client`` is a ``Client`` with read access to the run.
@@ -85,6 +86,9 @@ def replay(client: Any, run_id: str, step_id: str, handler: Callable[[Context], 
         return report
     except Failed as failed:
         result = {"failed": failed.output}
+    except ContinueAsNew as c:
+        # The step completes as the run continues, with this output.
+        result = {"continued_as": c.workflow_id}
     except Exception:  # noqa: BLE001 - the report carries it
         report.update(status="crashed", result=traceback.format_exc())
         return report

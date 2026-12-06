@@ -13,9 +13,10 @@ import (
 )
 
 // ReplayReport is what a replay check found. Status is "ok", "diverged" or
-// "crashed"; Completed means the handler returned; StoppedAt is the key where
-// the recording ended; Result is the handler's result and Error what it
-// returned when it crashed.
+// "crashed"; Completed means the handler returned (or continued as a new run:
+// Result is then {"continued_as": id}, the step's recorded output); StoppedAt
+// is the key where the recording ended; Result is the handler's result and
+// Error what it returned when it crashed.
 type ReplayReport struct {
 	Status      string       `json:"status"`
 	Divergences []Divergence `json:"divergences"`
@@ -77,6 +78,7 @@ func Replay(ctx context.Context, client *Client, runID, stepID string, handler H
 	t.mu.Unlock()
 	report.Requested = requested
 	var failed *Failed
+	var continued *ContinueAsNew
 	switch {
 	case transportErr != nil:
 		return nil, transportErr
@@ -88,6 +90,9 @@ func Replay(ctx context.Context, client *Client, runID, stepID string, handler H
 		return report, nil
 	case errors.As(runErr, &failed):
 		result = map[string]any{"failed": failed.Output}
+	// The step completes as the run continues, with this output.
+	case errors.As(runErr, &continued):
+		result = map[string]any{"continued_as": continued.WorkflowID}
 	case runErr != nil:
 		report.Status, report.Error = "crashed", runErr.Error()
 		return report, nil

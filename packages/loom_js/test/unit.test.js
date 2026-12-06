@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   Client, Context, EffectUncertain, Failed, LoomError, Result, StepError, StepFailure, TransportError, UnresolvedEffect, Worker, Yield,
-  isYield, runHandler, ContinueAsNew, aesGcmCodec, fileBlobStore, isOffloaded, offloadingCodec,
+  isYield, runHandler, ContinueAsNew, aesGcmCodec, replay, fileBlobStore, isOffloaded, offloadingCodec,
 } from "../src/index.js";
 
 class FakeClient {
@@ -580,6 +580,24 @@ test("continueAsNew starts the successor and completes the step with continued_a
   await assert.rejects(new Context(new FakeClient([{ state: "failed", result: { reason: "forbidden" } }]), IDENTITY, {})
     .continueAsNew({}), StepError);
   assert.ok(new ContinueAsNew("x") instanceof Error);
+});
+
+test("a replayed step that continued as a new run completes with continued_as", async () => {
+  const checks = [];
+  const recorded = {
+    async get() {
+      return { envelope: { workflow_id: "w", attempt_id: "a", input: {} }, step_status: "completed" };
+    },
+    async post(path, body) {
+      checks.push(body);
+      if (body.done) return { status: "ok", divergences: [] };
+      return { state: "completed", result: { workflow_id: "wf-next" } };
+    },
+  };
+  const report = await replay(recorded, "w", "s", async (c) => { await c.continueAsNew({ turn: 2 }); return "unreachable"; });
+  assert.deepEqual([report.status, report.completed, report.result], ["ok", true, { continued_as: "wf-next" }]);
+  assert.deepEqual(report.requested, ["loom:continue"]);
+  assert.deepEqual(checks.at(-1), { requested: ["loom:continue"], done: true });
 });
 
 test("sleepUntil records the absolute time and log writes to the log channel", async () => {

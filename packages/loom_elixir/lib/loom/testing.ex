@@ -60,7 +60,8 @@ defmodule Loom.Testing do
   Returns `{:ok, report}` with `status` (`:ok`, `:diverged` or `:crashed`),
   `divergences` (each `%{key, reason, recorded}`, reason `:input_changed`,
   `:kind_changed`, `:effect_changed`, `:not_recorded` or `:not_requested`),
-  `completed` (the code returned), `stopped_at` (the key where the recording
+  `completed` (the code returned, or continued as a new run: then `result` is
+  `%{"continued_as" => workflow_id}`, the step's recorded output), `stopped_at` (the key where the recording
   ended), `requested` keys, the code's `result` and the step's recorded
   `step_status`. Needs read access to the run.
   """
@@ -98,6 +99,8 @@ defmodule Loom.Testing do
            module.execute(bundle.envelope, Map.put(Map.new(options), :loom_journal, journal))}
         catch
           :throw, {:loom_replay_stop, reply} -> {:stopped, reply}
+          # The step completes as the run continues, with this output.
+          :throw, {:loom_journal_continue, next} -> {:returned, %{"continued_as" => next}}
           kind, reason -> {:crashed, Exception.format(kind, reason, __STACKTRACE__)}
         end
 

@@ -4,7 +4,7 @@
 // digested by Loom as a real attempt's request would be. Nothing runs for real
 // and nothing is written.
 import { plainCodec } from "./codec.js";
-import { Failed } from "./context.js";
+import { ContinueAsNew, Failed } from "./context.js";
 import { contextFor } from "./worker.js";
 
 const IDENTITY = new Set(["workflow_id", "attempt_id", "claim_id"]);
@@ -20,7 +20,8 @@ class Stop extends Error {
  * Replay step `stepId` of run `runId` against `handler(ctx)`. Resolves with a
  * report: `status` ("ok", "diverged" or "crashed"), `divergences` (each { key,
  * reason, recorded }, reason input_changed, kind_changed, effect_changed,
- * not_recorded or not_requested), `completed` (the handler returned),
+ * not_recorded or not_requested), `completed` (the handler returned, or
+ * continued as a new run: `result` is then { continued_as: id }),
  * `stoppedAt` (the key where the recording ended), `requested` keys, the
  * handler's `result` (or the error when it crashed) and the step's recorded
  * `stepStatus`. `client` is a Client with read access to the run.
@@ -62,6 +63,8 @@ export async function replay(client, runId, stepId, handler, { codec = plainCode
       return { ...report, status: "diverged", divergences: [stop.answer.divergence], stoppedAt: stop.answer.divergence.key };
     }
     if (error instanceof Failed) result = { failed: error.output };
+    // The step completes as the run continues, with this output.
+    else if (error instanceof ContinueAsNew) result = { continued_as: error.workflowId };
     else return { ...report, status: "crashed", result: error?.stack ?? String(error) };
   }
   const done = await client.post(`${base}/replay-check`, { requested: [...requested], done: true });

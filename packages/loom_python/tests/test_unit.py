@@ -312,6 +312,32 @@ class ContextTest(unittest.TestCase):
         with self.assertRaises(StepError):
             Context(FakeClient([{"state": "failed", "result": {}}]), IDENTITY, {}).continue_as_new({})
 
+    def test_a_replayed_step_that_continued_as_new_completes(self):
+        from loom_worker import replay
+
+        class Recorded:
+            """A finished run whose step continued as wf-next."""
+            url = "http://loom"
+
+            def __init__(self):
+                self.checks = []
+
+            def get(self, path):
+                return {"envelope": {"workflow_id": "w", "attempt_id": "a", "input": {}}, "step_status": "completed"}
+
+            def post(self, path, body, timeout=None):
+                self.checks.append(body)
+                if body.get("done"):
+                    return {"status": "ok", "divergences": []}
+                return {"state": "completed", "result": {"workflow_id": "wf-next"}}
+
+        recorded = Recorded()
+        report = replay(recorded, "w", "s", lambda c: c.continue_as_new({"turn": 2}))
+        self.assertEqual((report["status"], report["completed"], report["result"]),
+                         ("ok", True, {"continued_as": "wf-next"}))
+        self.assertEqual(report["requested"], ["loom:continue"])
+        self.assertEqual(recorded.checks[-1], {"requested": ["loom:continue"], "done": True})
+
     def test_sleep_until_records_the_time_and_log_uses_the_log_channel(self):
         client = FakeClient([{"state": "yield"}])
         with self.assertRaises(Yield):

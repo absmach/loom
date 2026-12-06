@@ -66,6 +66,19 @@ defmodule LoomReplayCheckTest do
     end
   end
 
+  # Records a call, then continues as a new run until turn 2.
+  defmodule Session do
+    @behaviour Loom.Operation
+    def execute(envelope, options) do
+      turn = envelope.input["workflow"]["turn"] || 1
+      {:ok, _} = Loom.Journal.step(options, "turn", :read_only, :null, fn -> {:ok, turn} end)
+
+      if turn < 2,
+        do: Loom.Journal.continue_as_new(options, %{"turn" => turn + 1}),
+        else: Loom.Operation.result(envelope, :completed, %{"turns" => turn})
+    end
+  end
+
   @context %{
     schema_version: 1,
     scope: %{application: "sdk", tenant: "t", resource: "replay"},
@@ -83,6 +96,12 @@ defmodule LoomReplayCheckTest do
            {"agent", "1"} => %{
              module: Agent,
              options: %{owner: self(), variant: :same},
+             effect: :read_only,
+             journaled: true
+           },
+           {"session", "1"} => %{
+             module: Session,
+             options: %{},
              effect: :read_only,
              journaled: true
            },
@@ -173,6 +192,23 @@ defmodule LoomReplayCheckTest do
     assert {:ok, ^before} = Loom.journal(i, @context, run, "agent")
     {:ok, still} = Loom.get(i, @context, run)
     assert still.revision == done.revision
+  end
+
+  test "a step that continued as a new run replays as completed, with its output", %{i: i} do
+    run = submit(i, "session", "session")
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+    assert [%{output: %{"continued_as" => next}}] = done.steps
+    assert is_binary(next)
+
+    assert {:ok, report} = Loom.Testing.replay(i, @context, run, "agent", Session, %{})
+
+    assert %{
+             status: :ok,
+             completed: true,
+             divergences: [],
+             requested: ["turn", "loom:continue"],
+             result: %{"continued_as" => ^next}
+           } = report
   end
 
   test "an unfinished run replays to where its recording ends", %{i: i} do
