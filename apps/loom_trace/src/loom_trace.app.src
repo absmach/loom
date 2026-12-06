@@ -1,6 +1,6 @@
 {application, loom_trace, [
     {description, "Optional OpenTelemetry propagation without engine dependencies"},
-    {vsn, "0.2.0"},
+    {vsn, "0.3.0"},
     {applications, [kernel, stdlib, opentelemetry_api]},
     {modules, []},
     {licenses, ["Apache-2.0"]}

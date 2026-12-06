@@ -1,0 +1,129 @@
+{
+  "phase": "PG-4 remote host",
+  "result": "passed",
+  "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+  "steps": [
+    {
+      "name": "database",
+      "result": "passed",
+      "seconds": 2.26,
+      "log": "database.log"
+    },
+    {
+      "name": "version",
+      "result": "passed",
+      "seconds": 0.2,
+      "log": "version.log"
+    },
+    {
+      "name": "tls-ca",
+      "result": "passed",
+      "seconds": 0.08,
+      "log": "tls-ca.log"
+    },
+    {
+      "name": "tls-request",
+      "result": "passed",
+      "seconds": 0.08,
+      "log": "tls-request.log"
+    },
+    {
+      "name": "tls-sign",
+      "result": "passed",
+      "seconds": 0.02,
+      "log": "tls-sign.log"
+    },
+    {
+      "name": "tls-copy-key",
+      "result": "passed",
+      "seconds": 0.14,
+      "log": "tls-copy-key.log"
+    },
+    {
+      "name": "tls-copy-crt",
+      "result": "passed",
+      "seconds": 0.16,
+      "log": "tls-copy-crt.log"
+    },
+    {
+      "name": "tls-install",
+      "result": "passed",
+      "seconds": 0.22,
+      "log": "tls-install.log"
+    },
+    {
+      "name": "tls-enable",
+      "result": "passed",
+      "seconds": 0.26,
+      "log": "tls-enable.log"
+    },
+    {
+      "name": "foundation",
+      "result": "passed",
+      "seconds": 3.78,
+      "log": "foundation.log"
+    },
+    {
+      "name": "loom_pg4_remote_sender_test",
+      "result": "passed",
+      "seconds": 0.25,
+      "log": "loom_pg4_remote_sender_test.log"
+    },
+    {
+      "name": "loom_pg4_remote_receiver_test",
+      "result": "passed",
+      "seconds": 0.27,
+      "log": "loom_pg4_remote_receiver_test.log"
+    },
+    {
+      "name": "loom_pg4_remote_sender",
+      "result": "passed",
+      "seconds": 0.27,
+      "log": "loom_pg4_remote_sender.log"
+    },
+    {
+      "name": "loom_pg4_remote_receiver",
+      "result": "passed",
+      "seconds": 0.26,
+      "log": "loom_pg4_remote_receiver.log"
+    },
+    {
+      "name": "remote-dependencies",
+      "result": "passed",
+      "seconds": 0.97,
+      "log": "remote-dependencies.log"
+    },
+    {
+      "name": "remote-compile",
+      "result": "passed",
+      "seconds": 1.0,
+      "log": "remote-compile.log"
+    },
+    {
+      "name": "remote-migrate",
+      "result": "passed",
+      "seconds": 2.3,
+      "log": "remote-migrate.log"
+    },
+    {
+      "name": "remote-tests",
+      "result": "passed",
+      "seconds": 14.07,
+      "log": "remote-tests.log"
+    },
+    {
+      "name": "remote-recovery",
+      "result": "passed",
+      "seconds": 12.56,
+      "log": "remote-recovery.log"
+    },
+    {
+      "name": "cleanup",
+      "result": "passed",
+      "seconds": 0.78,
+      "log": "cleanup.log"
+    }
+  ],
+  "revision": "817d2e0ccc8b88a33d3cecb6f716fec897f0ecd5",
+  "source_sha256": "335039cf5f0621a34099fb55608d4fa6c45a1469bc399b83757fc656df3505fc"
+}

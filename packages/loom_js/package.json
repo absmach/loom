@@ -1,6 +1,6 @@
 {
   "name": "loom-sdk",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Loom SDK for JavaScript and TypeScript: start and follow runs, run remote operations with journaled steps, and journal Vercel AI SDK model and tool calls.",
   "type": "module",
   "main": "src/index.js",

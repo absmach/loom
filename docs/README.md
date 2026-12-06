@@ -1,7 +1,7 @@
 # Loom documentation
 
 These guides describe the current checkout. The latest tagged release is
-[v0.2.0](releases/v0.2.0.md); its notes and retained evidence describe that release,
+[v0.3.0](releases/v0.3.0.md); its notes and retained evidence describe that release,
 not later changes on `main`.
 
 ## Learn Loom
