@@ -2,6 +2,8 @@
 -module(loom_control).
 -export([pause/3, unpause/3, resolve_step/3, reschedule_timer/3, set_breakpoints/3, answer/3, signal/3, replay/3, rewind/3, rewind_with/4, recover_build/3, bulk_select/3]).
 -export([cancel_child/4]).
+%% Exported for tests: a cancel of a held run read before a change.
+-export([cancel_held/3]).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([report_attempt/3]).
 -export([create_schedule/3, set_schedule/3, trigger_schedule/3, backfill_schedule/3, submit_scheduled/4]).
@@ -476,11 +478,19 @@ replayed(Options, Context, Command, {error, #{code := definition_paused}} = Refu
 replayed(_, _, _, Error) -> Error.
 
 %% A run is held by a delayed start, a definition pause or flow control.
+%% The run was read before this commit: if it changed since (its hold ended
+%% and it started, say), the cancel is refused as stale for the caller to read
+%% it again, not raised.
 cancel_held(Prepared, Options, Audit) ->
-    case maps:get(hold, loom_workflow:metadata(Prepared)) of
-        #{kind := delay} -> loom_delay:cancel_held(Prepared, Options, Audit);
-        #{kind := flow} -> loom_flow:cancel_held(Prepared, Options, Audit);
-        _ -> loom_definition_pause:cancel_held(Prepared, Options, Audit)
+    try
+        case maps:get(hold, loom_workflow:metadata(Prepared)) of
+            #{kind := delay} -> loom_delay:cancel_held(Prepared, Options, Audit);
+            #{kind := flow} -> loom_flow:cancel_held(Prepared, Options, Audit);
+            _ -> loom_definition_pause:cancel_held(Prepared, Options, Audit)
+        end
+    catch
+        error:stale_revision -> loom_workflow:error_result(stale_revision);
+        error:{transaction_aborted, {stale_revision, _}} -> loom_workflow:error_result(stale_revision)
     end.
 
 %% A held submission is stored without starting; if the pause ended in the

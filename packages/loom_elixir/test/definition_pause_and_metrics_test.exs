@@ -1,5 +1,11 @@
 defmodule LoomDefinitionPauseAndMetricsTest do
   use ExUnit.Case, async: false
+  require Record
+
+  Record.defrecordp(
+    :project,
+    Record.extract(:project, from: "../../apps/loom_store/include/loom_store.hrl")
+  )
 
   defmodule Policy do
     @behaviour Loom.Authorization
@@ -218,6 +224,21 @@ defmodule LoomDefinitionPauseAndMetricsTest do
     assert Enum.all?(expired.steps, &(&1.attempt_count == 0))
     {:ok, events} = Loom.events(i, @context, stale)
     assert Enum.any?(events.events, &(&1.type == "workflow_hold_expired"))
+  end
+
+  # A cancel reads the held run, then commits. If the run changed in between
+  # (its hold ended, say), the cancel is refused as stale, not raised.
+  test "a cancel of a held run read before it changed is refused as stale", %{i: i} do
+    {:ok, _} = pause(i, "draft-review", "hold", true)
+    held = gate_run(i, "raced")
+    options = :loom_instance.options(i)
+    {:ok, p} = :loom_store.get(:loom_services.store(options), :projects, held)
+    %{workflow: w} = project(p, :planning_context)
+    earlier = project(p, planning_context: %{workflow: %{w | revision: w.revision - 1}})
+    audit = %{"actor_id" => "user", "command_id" => "late", "reason" => "late"}
+
+    assert {:error, %{code: :stale_revision}} = :loom_control.cancel_held(earlier, options, audit)
+    assert {:ok, %{status: :held}} = Loom.get(i, @context, held)
   end
 
   test "scheduled occurrences are held, and a pause needs a reason", %{i: i} do
