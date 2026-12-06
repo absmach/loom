@@ -83,6 +83,7 @@ defmodule LoomCircuitBreakerTest do
          id: Loom.PostgresTestStorage.id(),
          storage: Loom.PostgresTestStorage.storage(),
          authorization: %{module: Policy, options: %{}},
+         rate_limits: %{"one" => %{limit: 1, period_ms: 3_600_000}},
          circuit_breakers: %{
            "dep" => %{failure_threshold: 2, open_ms: 10_000, max_open_ms: 40_000},
            "fast" => %{failure_threshold: 1, when_open: :fail},
@@ -196,6 +197,79 @@ defmodule LoomCircuitBreakerTest do
     # Closed again: steps run at once.
     next = submit(c.i, d, "e")
     assert_receive {:ran, ^next, :ok}, 2_000
+  end
+
+  defp outstanding(i, limit, id) do
+    {:ok, current} = Loom.outstanding_capacity(i, @context)
+
+    {:ok, _} =
+      Loom.set_outstanding_capacity(i, @context, %{
+        schema_version: 1,
+        command_id: id,
+        expected_revision: current.revision,
+        max_outstanding: limit,
+        reason: "test"
+      })
+  end
+
+  # A half-open breaker's probe belongs to an attempt that runs. A step denied
+  # admission after taking it (outstanding capacity here) runs nothing: the
+  # probe is free again at once, not after probe_timeout_ms.
+  test "a step denied admission does not keep the half-open breaker's probe", c do
+    d = definition("dep")
+
+    for id <- ~w(a b) do
+      run = submit(c.i, d, id)
+      assert_receive {:ran, ^run, :down}, 2_000
+      {:ok, _} = Loom.Testing.await_status(c.i, @context, run, :failed)
+    end
+
+    {:ok, _} = Loom.Clock.advance(10_000)
+    outstanding(c.i, 0, "closed")
+    denied = submit(c.i, d, "denied")
+    {:ok, _} = Loom.Testing.await_status(c.i, @context, denied, :failed)
+    refute_received {:ran, ^denied, _}
+    assert %{state: :half_open, probes_in_flight: 0} = breaker(c.i, "dep")
+
+    outstanding(c.i, :null, "open")
+    :persistent_term.put(c.mode, :ok)
+    probe = submit(c.i, d, "probe")
+    assert_receive {:ran, ^probe, :ok}, 2_000
+    {:ok, _} = Loom.Testing.await_status(c.i, @context, probe, :completed)
+    assert %{state: :closed} = breaker(c.i, "dep")
+  end
+
+  # Likewise a step that took the probe and then waits for a rate limit.
+  test "a step waiting for a rate limit does not keep the half-open breaker's probe", c do
+    d = definition("dep")
+
+    for id <- ~w(a b) do
+      run = submit(c.i, d, id)
+      assert_receive {:ran, ^run, :down}, 2_000
+      {:ok, _} = Loom.Testing.await_status(c.i, @context, run, :failed)
+    end
+
+    {:ok, _} = Loom.Clock.advance(10_000)
+    :persistent_term.put(c.mode, :ok)
+    limited = fn step -> %{d | steps: [Map.put(step, :rate_limits, [%{limiter: "one"}])]} end
+
+    # The limiter's one unit goes to a step without the breaker.
+    first = submit(c.i, limited.(Map.delete(hd(d.steps), :circuit_breaker)), "first")
+    assert_receive {:ran, ^first, :ok}, 2_000
+
+    waiting = submit(c.i, limited.(hd(d.steps)), "waiting")
+
+    Enum.find_value(1..200, fn _ ->
+      Map.has_key?(step(c.i, waiting), :rate_limited) || (Process.sleep(20) && nil)
+    end) || flunk("never waited for the rate limit: #{inspect(step(c.i, waiting))}")
+
+    assert step(c.i, waiting).rate_limited.limiters == ["one"]
+    assert %{state: :half_open, probes_in_flight: 0} = breaker(c.i, "dep")
+
+    probe = submit(c.i, d, "probe")
+    assert_receive {:ran, ^probe, :ok}, 2_000
+    {:ok, _} = Loom.Testing.await_status(c.i, @context, probe, :completed)
+    assert %{state: :closed} = breaker(c.i, "dep")
   end
 
   test "non-retryable failures do not count; when_open: :fail fails at once", c do

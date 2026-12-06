@@ -114,7 +114,11 @@ step_input(P, Step, S) ->
 enqueue(T, S) ->
     {ok, P} = loom_store:get(store(S), projects, T#task.project_id),
     case loom_progress_guard:prepare(P, T, S#state.options) of
-        {ok, Plan} -> enqueue(T, Plan, S);
+        {ok, Plan} ->
+            Result = enqueue(T, Plan, S),
+            %% A probe given back wakes the steps waiting for the breaker.
+            loom_circuit_breaker:flush(),
+            Result;
         {error, Decision} -> {repair_blocked, Decision}
     end.
 enqueue(T, Plan, S) ->
@@ -142,7 +146,9 @@ enqueue_open(P, T, Plan, S) ->
                             Closed = cleared(P, T, circuit_waits),
                             case loom_rate_limit:admit(S#state.options, Closed, T, store(S)) of
                                 ok -> enqueue_admitted(cleared(Closed, T, rate_waits), T, Number, Repair, S);
-                                {wait, At, Names} -> held(P, Closed, T, At, Names, rate_waits, S);
+                                {wait, At, Names} ->
+                                    loom_circuit_breaker:release(S#state.options, P, T, store(S)),
+                                    held(P, Closed, T, At, Names, rate_waits, S);
                                 {error, _} -> {limit, rate_limiter_not_configured}
                             end;
                         {wait, At, Names} -> held(P, P, T, At, Names, circuit_waits, S);
@@ -174,7 +180,10 @@ enqueue_admitted(P, T, Number, Repair, S) ->
         _ -> operation_capacity_denied
     end,
     {AdmissionP, AdmissionE} = case Granted of
-        true -> {P, E}; false -> loom_admission_hold:record(P, E)
+        true -> {P, E};
+        false ->
+            loom_circuit_breaker:release(S#state.options, P, T, store(S)),
+            loom_admission_hold:record(P, E)
     end,
     loom_workflow:save(AdmissionP, maps:get(statuses, W), S#state.options, Event,
         #{<<"task_id">> => T#task.id, <<"attempt_id">> => EId}, [{executions, AdmissionE}]),

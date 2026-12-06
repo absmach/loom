@@ -13,7 +13,8 @@
 %% success closes it and every waiting step is asked again; its failure opens it
 %% again, for twice as long each time up to `max_open_ms` (default `open_ms`). A
 %% probe that never reports frees its slot after `probe_timeout_ms` (default
-%% 60 s).
+%% 60 s); one whose step runs nothing after all (a rate-limit wait, a denied
+%% admission) frees it at once (release/4).
 %%
 %% Operation steps declare `circuit_breaker => Name`; journaled code names one on
 %% a call (`circuit_breaker` on journal_begin), so one breaker can guard a model
@@ -33,7 +34,7 @@
 %% failure opened it, when the host asks for that type.
 -module(loom_circuit_breaker).
 -include_lib("loom_store/include/loom_store.hrl").
--export([valid/1, check_definition/2, admit/4, acquire/4, observe/5, called/5, flush/0,
+-export([valid/1, check_definition/2, admit/4, release/4, acquire/4, observe/5, called/5, flush/0,
     list/2, set/3, result/3]).
 
 -define(MAX_BREAKERS, 64).
@@ -98,6 +99,26 @@ admit(Options, Project, Task, Store) ->
                 {wait, Ms} -> {wait, Now + Ms, [Name]};
                 Other -> Other
             end
+    end.
+
+%% A half-open breaker's probe belongs to an attempt that runs. A step that took
+%% one but runs nothing now (it waits for a rate limit, or its admission was
+%% denied for capacity or budget) gives it back in the same transaction, so
+%% another attempt can probe at once instead of after probe_timeout_ms.
+release(Options, Project, Task, Store) ->
+    case maps:find(circuit_breaker, loom_workflow:step(Project, Task#task.id)) of
+        {ok, Name} ->
+            case maps:is_key(Name, breakers(Options)) of
+                true ->
+                    Row = read(Store, Name), Ref = {step, Task#task.project_id, Task#task.id},
+                    Probes = maps:get(probes, Row, #{}),
+                    case maps:is_key(Ref, Probes) of
+                        true -> write(Store, Name, Row#{probes => maps:remove(Ref, Probes)}), wake_later(Options);
+                        false -> ok
+                    end;
+                false -> ok
+            end;
+        error -> ok
     end.
 
 %% A journaled call about to run, inside the caller's transaction: ok,

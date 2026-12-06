@@ -684,7 +684,9 @@ While the breaker is open the step stays `ready` with no attempt, so it uses no
 attempt, budget or rate-limit units, and is admitted when the breaker half-opens.
 Its projection shows `circuit_open: %{since_unix_ms, circuit_breakers}` and the run
 records one `operation_circuit_open` event. With `when_open: :fail` the step fails
-with reason `circuit_open` instead. Submission rejects a breaker the instance does
+with reason `circuit_open` instead. A probe belongs to an attempt that runs: a step
+that took one and then waits for a rate limit, or is denied admission
+(outstanding capacity or budget), gives it back at once. Submission rejects a breaker the instance does
 not configure (`unknown_circuit_breaker`).
 
 **On a journaled call.** Agent steps call a provider many times inside one step;
