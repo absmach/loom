@@ -7,12 +7,12 @@ manifest() ->
         Path = filename:join([code:priv_dir(loom_store),"postgres",Name]),
         {ok,Sql} = file:read_file(Path),
         #{version => Version, checksum => binary:encode_hex(crypto:hash(sha256,Sql),lowercase), sql => Sql}
-    end || {Version,Name} <- [{1,"0001_foundation.sql"},{2,"0002_store.sql"},{3,"0003_engine_events.sql"},{4,"0004_recovery_index.sql"},{5,"0005_accounting.sql"},{6,"0006_pending_work.sql"},{7,"0007_collections.sql"},{8,"0008_receiver_identity.sql"},{9,"0009_query_projections.sql"},{10,"0010_remote_workers.sql"},{11,"0011_execution_primitives.sql"},{12,"0012_runtime_pools.sql"},{13,"0013_storage_lifecycle.sql"},{14,"0014_service_lifecycle.sql"},{15,"0015_timezone_schedules.sql"},{16,"0016_journal_entries.sql"},{17,"0017_stream_entries.sql"},{18,"0018_memory_entries.sql"},{19,"0019_discovery_flags.sql"}]].
+    end || {Version,Name} <- [{1,"0001_foundation.sql"},{2,"0002_store.sql"},{3,"0003_engine_events.sql"},{4,"0004_recovery_index.sql"},{5,"0005_accounting.sql"},{6,"0006_pending_work.sql"},{7,"0007_collections.sql"},{8,"0008_receiver_identity.sql"},{9,"0009_query_projections.sql"},{10,"0010_remote_workers.sql"},{11,"0011_execution_primitives.sql"},{12,"0012_runtime_pools.sql"},{13,"0013_storage_lifecycle.sql"},{14,"0014_service_lifecycle.sql"},{15,"0015_timezone_schedules.sql"},{16,"0016_journal_entries.sql"},{17,"0017_stream_entries.sql"},{18,"0018_memory_entries.sql"},{19,"0019_discovery_flags.sql"},{20,"0020_attempt_builds.sql"}]].
 
 migrate(Config) -> migrate(Config,length(manifest())).
 
 %% Administrative forward-only target; older targets cannot downgrade a database.
-migrate(Config,Target) when is_integer(Target),Target>0,Target=<19 ->
+migrate(Config,Target) when is_integer(Target),Target>0,Target=<20 ->
     connected(Config, fun(P) ->
         try
             ok = command(P,"BEGIN"),
@@ -38,6 +38,7 @@ migrate(Config,Target) when is_integer(Target),Target>0,Target=<19 ->
                             13 -> ok = loom_pg_lifecycle_v13:migrate(P);
                             18 -> ok = loom_pg_memory_v18:migrate(P);
                             19 -> ok = loom_pg_discovery_v19:migrate(P);
+                            20 -> ok = loom_pg_builds_v20:migrate(P);
                             _ -> ok
                         end,
                         {ok,1} = loom_pg_connection:query(P,"INSERT INTO loom.schema_migrations(version,checksum,catalog_checksum) VALUES ($1,$2,$3)",[V,Hash,catalog_hash(P)])

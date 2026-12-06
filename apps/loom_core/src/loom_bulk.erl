@@ -8,14 +8,21 @@
 %% current revision; `preview` answers what a batch would act on.
 %%
 %% Bad-deploy recovery (`recover_build`) is the one batch whose targets Loom
-%% chooses: the finished runs pinned to the bad worker build (or the named
-%% runs) are fixed when the command is first accepted, each with the steps that
-%% build ran an attempt of. Each is rewound (loom_rewind) from its first such
-%% step, also rerunning every other one and what depends on them, on the
-%% current build, with a fresh journal by default so nothing the bad build
-%% recorded is reused. Runs that are not finished, not in the chosen statuses,
-%% or never ran on the build are reported rejected with the reason. Calling
-%% the command again continues a batch that ran out of time.
+%% chooses: the finished runs the bad worker build touched (or the named runs),
+%% fixed when the command is first accepted, each with the steps that build
+%% touched: those it ran an attempt of, and those that started a child run it
+%% touched. A child is recovered through its top run, whose step starts it again:
+%% rewound on its own it would be a run nobody waits for. Each run is rewound
+%% (loom_rewind) from its first such step, also rerunning every other one and
+%% what depends on them, on the current build, with a fresh journal by default
+%% so nothing the bad build recorded is reused.
+%%
+%% A run is recovered from a build once: the rewind's command ID derives from the
+%% scope, the build and the run, so concurrent or later commands never repeat its
+%% work, and a command with more runs to recover than its `limit` is followed by
+%% another that takes the next ones. Chosen runs that cannot be rewound are
+%% reported without using up the limit. Calling a command again continues a
+%% batch that ran out of time.
 -module(loom_bulk).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([cancel/3, retry/3, result/3, recover_build/3, select/3, preview/3]).
@@ -27,30 +34,45 @@ recover_build(Instance, Context, Command) ->
     case loom_workflow:boundary(recover_build, Context, Command) of
         ok ->
             Options = loom_instance:options(Instance),
-            Bad = maps:get(bad_build, Command),
             case loom_authorization:check(Options, recover_build, Context, Command) of
                 ok ->
-                    Scope = maps:get(scope, Context),
-                    case {loom_worker_build:current(Options, Scope), loom_worker_build:ramping(Options, Scope)} of
-                        {Bad, _} -> loom_workflow:error_result(bad_build_is_current);
-                        %% A rewind could land on it again through the ramp.
-                        {_, Bad} -> loom_workflow:error_result(bad_build_is_ramping);
-                        _ ->
-                            Store = loom_services:store(Options),
+                    Store = loom_services:store(Options),
+                    Known = loom_store:get(Store, bulk_commands, key(Context, maps:get(command_id, Command))),
+                    %% A batch with nothing left to rewind answers whatever build is current now.
+                    case settled(Known) orelse good_build(Options, Context, Command) of
+                        Ready when Ready =:= true; Ready =:= ok ->
                             %% Targets are chosen by reads outside the batch's
-                            %% transaction, and only for a new batch.
-                            Chosen = case loom_store:get(Store, bulk_commands, key(Context, maps:get(command_id, Command))) of
+                            %% transaction, and only for a new batch. A failed read
+                            %% raises: nothing is fixed from part of the runs.
+                            Chosen = case Known of
                                 {ok, _} -> {[], #{}};
-                                _ -> choose(Instance, Options, Context, Command)
+                                _ -> choose(Options, Context, Command)
                             end,
                             case bind(Store, Context, recover_build, Command, fun() -> Chosen end) of
                                 {ok, Batch} -> drive(Instance, Options, Context, Batch);
                                 Error -> Error
-                            end
+                            end;
+                        Error -> Error
                     end;
                 Error -> Error
             end;
         Error -> Error
+    end.
+
+settled({ok, #bulk_command{data = #{outcomes := Outcomes, command := #{targets := Targets}}}}) ->
+    map_size(Outcomes) =:= length(Targets);
+settled(_) -> false.
+
+%% A rewound run must not reach the bad build again: not as the current build,
+%% not through a ramp, and not because without a current build any worker may
+%% claim its steps.
+good_build(Options, Context, #{bad_build := Bad}) ->
+    Scope = maps:get(scope, Context),
+    case {loom_worker_build:current(Options, Scope), loom_worker_build:ramping(Options, Scope)} of
+        {Bad, _} -> loom_workflow:error_result(bad_build_is_current);
+        {_, Bad} -> loom_workflow:error_result(bad_build_is_ramping);
+        {null, _} -> loom_workflow:error_result(current_build_required);
+        _ -> ok
     end.
 
 select(Instance, Context, Command) ->
@@ -205,64 +227,147 @@ unfinished_step(Options, Context, Store, Id) ->
 
 %% {Targets, Settled}: each target `#{workflow_id, step_id, rerun_steps}`, and
 %% the outcomes of runs found but not recoverable.
-choose(Instance, Options, Context, Command) ->
-    Bad = maps:get(bad_build, Command),
-    Statuses = maps:get(statuses, Command, [failed]),
-    Limit = maps:get(limit, Command, 50),
-    Ids = case maps:find(workflow_ids, Command) of
-        {ok, Given} -> lists:usort(Given);
-        error -> lists:usort(lists:append([pinned(Instance, Context, Bad, Status, Limit, <<>>) || Status <- Statuses]))
-    end,
+choose(Options, Context, #{workflow_ids := Ids} = Command) ->
     Store = loom_services:store(Options),
-    Found = [{Id, examine(Options, Context, Store, Id, Bad, Statuses)} || Id <- lists:sublist(Ids, Limit)],
+    Found = [{Id, named(Options, Context, Store, Id, Command)} || Id <- lists:usort(Ids)],
     {[T || {_, {target, T}} <- Found],
-     maps:from_list([{Id, #{status => rejected, code => Code}} || {Id, {skip, Code}} <- Found])}.
+     maps:from_list([{Id, Outcome} || {Id, {rejected, Outcome}} <- Found])};
+choose(Options, Context, Command) ->
+    touched(Options, Context, loom_services:store(Options), Command, first, [], #{}).
 
-%% Runs in the scope pinned to the build, in one status, newest first.
-pinned(_, _, _, _, Left, _) when Left =< 0 -> [];
-pinned(Instance, Context, Bad, Status, Left, Cursor) ->
-    Query = #{schema_version => 1, after_id => <<>>, limit => min(100, Left), worker_build => Bad,
-        status => Status, order => created_desc, cursor => Cursor},
-    case loom_query:list(Instance, Context, Query) of
-        {ok, #{workflows := Page, has_more := More, next_cursor := Next}} ->
-            Ids = [maps:get(workflow_id, W) || W <- Page],
-            case More andalso Page =/= [] of
-                true -> Ids ++ pinned(Instance, Context, Bad, Status, Left - length(Ids), Next);
-                false -> Ids
-            end;
-        _ -> []
-    end.
-
-examine(Options, Context, Store, Id, Bad, Statuses) ->
+%% A run the caller named: always answered, with what to do instead when it
+%% cannot be recovered itself.
+named(Options, Context, Store, Id, #{bad_build := Bad} = Command) ->
     case loom_workflow:lookup(Options, Context, Id) of
         {ok, P} ->
-            case lists:member(P#project.status, [completed, failed, cancelled, rejected]) of
-                false -> {skip, run_not_finished};
-                true ->
-                    case lists:member(P#project.status, Statuses) of
-                        false -> {skip, status_not_selected};
-                        true -> bad_steps(P, Store, Bad)
+            Statuses = maps:get(statuses, Command, [failed]),
+            Recovery = recovery_run(Options, Context, Bad, Id),
+            case {top(Store, P), loom_store:existing_runs(Store, [Recovery])} of
+                {Top, _} when Top =/= Id -> {rejected, (rejected(recover_parent_run))#{parent_workflow_id => Top}};
+                {_, [Recovery]} -> {rejected, (rejected(already_recovered))#{recovered_as => Recovery}};
+                _ ->
+                    case {lists:member(P#project.status, [completed, failed, cancelled, rejected]),
+                            lists:member(P#project.status, Statuses)} of
+                        {false, _} -> {rejected, rejected(run_not_finished)};
+                        {true, false} -> {rejected, rejected(status_not_selected)};
+                        {true, true} ->
+                            case bad_steps(P, Store, Bad) of
+                                none -> {rejected, rejected(no_attempt_on_build)};
+                                Target -> {target, Target}
+                            end
                     end
             end;
-        _ -> {skip, not_found}
+        _ -> {rejected, rejected(not_found)}
     end.
 
-%% The source steps with an attempt run by the build, earliest attempt first.
-bad_steps(P, Store, Bad) ->
+rejected(Code) -> #{status => rejected, code => Code}.
+
+top(Store, P) ->
+    case maps:find(orchestrated_parent, loom_workflow:metadata(P)) of
+        {ok, Id} -> {ok, Parent} = loom_store:get(Store, projects, Id), top(Store, Parent);
+        error -> P#project.id
+    end.
+
+%% The runs the build touched, newest first, until `limit` can be recovered.
+%% Those it already was recovered from, or that a recovered run starts again,
+%% are passed over; at most `limit` that cannot be rewound are reported.
+touched(Options, Context, Store, Command, After, Targets, Settled) ->
+    #{bad_build := Bad} = Command, Limit = maps:get(limit, Command, 50),
+    Page = loom_store:build_runs(Store, maps:get(scope, Context), Bad, maps:get(statuses, Command, [failed]), After, 200),
+    Recoveries = [{Id, recovery_run(Options, Context, Bad, Id)} || {_, Id} <- Page],
+    Done = loom_store:existing_runs(Store, [R || {_, R} <- Recoveries]),
+    {Targets1, Settled1} = take(Options, Context, Store, Command, Limit,
+        [Id || {Id, R} <- Recoveries, not lists:member(R, Done)], Targets, Settled),
+    case length(Page) < 200 orelse length(Targets1) >= Limit of
+        true -> {lists:reverse(Targets1), Settled1};
+        false -> touched(Options, Context, Store, Command, lists:last(Page), Targets1, Settled1)
+    end.
+
+take(_, _, _, _, _, [], Targets, Settled) -> {Targets, Settled};
+take(_, _, _, _, Limit, _, Targets, Settled) when length(Targets) >= Limit -> {Targets, Settled};
+take(Options, Context, Store, Command, Limit, [Id | Rest], Targets, Settled) ->
+    {Targets1, Settled1} = case recoverable(Options, Context, Store, Id, Command) of
+        {target, Target} -> {[Target | Targets], Settled};
+        {rejected, Outcome} when map_size(Settled) < Limit -> {Targets, Settled#{Id => Outcome}};
+        _ -> {Targets, Settled}
+    end,
+    take(Options, Context, Store, Command, Limit, Rest, Targets1, Settled1).
+
+recoverable(Options, Context, Store, Id, #{bad_build := Bad} = Command) ->
+    case loom_workflow:lookup(Options, Context, Id) of
+        {ok, P} ->
+            case loom_authorization:check(Options, read, Context, #{workflow_id => Id}) =:= ok
+                    andalso not restarted(Store, P, Command) andalso bad_steps(P, Store, Bad) of
+                #{step_id := Step, rerun_steps := Also} = Target ->
+                    case loom_rewind:plan(P, Step, maps:get(journal, Command, fresh), Store, Also) of
+                        {ok, _} -> {target, Target};
+                        {error, #{code := Code}} -> {rejected, rejected(Code)}
+                    end;
+                _ -> skip
+            end;
+        _ -> skip
+    end.
+
+%% Whether recovering an earlier run of a continue-as-new chain starts this one
+%% again: the command covers that run and reruns the step that continued it.
+restarted(Store, P, #{bad_build := Bad} = Command) ->
+    case maps:find(continued_from, loom_workflow:metadata(P)) of
+        error -> false;
+        {ok, Id} ->
+            case loom_store:get(Store, projects, Id) of
+                {ok, Earlier} ->
+                    (lists:member(Earlier#project.status, maps:get(statuses, Command, [failed]))
+                        andalso reruns(Store, Earlier, Bad, P#project.id))
+                    orelse restarted(Store, Earlier, Command);
+                _ -> false
+            end
+    end.
+
+reruns(Store, P, Bad, Next) ->
+    case top(Store, P) =:= P#project.id andalso bad_steps(P, Store, Bad) of
+        #{step_id := Step, rerun_steps := Also} ->
+            Steps = source_steps(P),
+            Continued = [maps:get(T#task.id, Steps) || T <- loom_store:workflow_records(Store, tasks, P#project.id),
+                is_map_key(T#task.id, Steps), continued_as(loom_workflow:output(T)) =:= Next],
+            case loom_rewind:plan(P, Step, fresh, Store, Also) of
+                {ok, #{rerun := Rerun}} -> Continued -- Rerun =:= [] andalso Continued =/= [];
+                _ -> false
+            end;
+        _ -> false
+    end.
+
+continued_as(#{<<"continued_as">> := Next}) -> Next;
+continued_as(_) -> none.
+
+%% The source step each task belongs to: a loop's iterations are the loop's.
+source_steps(P) ->
     W = loom_workflow:metadata(P),
     Roles = maps:get(loop_steps, W, #{}),
-    Owner = fun(Expanded) -> maps:get(loop_id, maps:get(Expanded, Roles, #{}), Expanded) end,
-    Steps = maps:from_list([{TaskId, Owner(StepId)} || {StepId, TaskId} <- maps:to_list(maps:get(task_ids, W))]),
-    Ran = lists:sort([{case Started of undefined -> Queued; _ -> Started end, maps:get(Task, Steps)}
-        || #execution{task_id = Task, started_at = Started, queued_at = Queued,
-                result = #{remote_worker := #{worker_build := Build}}} <- loom_store:workflow_records(Store, executions, P#project.id),
-           Build =:= Bad, maps:is_key(Task, Steps)]),
-    case Ran of
-        [] -> {skip, no_attempt_on_build};
-        [{_, First} | _] ->
-            Rerun = lists:usort([S || {_, S} <- Ran]),
-            {target, #{workflow_id => P#project.id, step_id => First, rerun_steps => Rerun}}
+    maps:from_list([{TaskId, maps:get(loop_id, maps:get(StepId, Roles, #{}), StepId)}
+        || {StepId, TaskId} <- maps:to_list(maps:get(task_ids, W))]).
+
+%% The source steps the build touched, by its own attempts or in a child run the
+%% step started, earliest first; or none.
+bad_steps(P, Store, Bad) ->
+    Steps = source_steps(P), Ids = maps:get(task_ids, loom_workflow:metadata(P)),
+    Own = [{case Started of undefined -> Queued; _ -> Started end, maps:get(Task, Steps)}
+        || E = #execution{task_id = Task, started_at = Started, queued_at = Queued}
+                <- loom_store:workflow_records(Store, executions, P#project.id),
+           loom_pg_records:claimed_build(E) =:= Bad, is_map_key(Task, Steps)],
+    Below = [{maps:get(created_at, W), maps:get(maps:get(Step, Ids), Steps)}
+        || Child <- loom_store:workflow_projects(Store, loom_store:build_children(Store, P#project.id, Bad)),
+           #{orchestrated_step := Step} = W <- [loom_workflow:metadata(Child)], is_map_key(Step, Ids)],
+    case lists:sort(Own ++ Below) of
+        [] -> none;
+        [{_, First} | _] = Ran ->
+            #{workflow_id => P#project.id, step_id => First, rerun_steps => lists:usort([S || {_, S} <- Ran])}
     end.
+
+%% The run that recovering `Id` from the build starts.
+recovery_run(Options, Context, Bad, Id) ->
+    Scope = maps:get(scope, Context),
+    loom_workflow:id(maps:get(instance_id, Options), Scope, recovery_id(Scope, Bad, Id)).
+recovery_id(Scope, Bad, Id) -> <<"recover-", (hash({Scope, Bad, Id}))/binary>>.
 
 command(Operation, Instance, Context, Command0) ->
     Action = action(Operation),
@@ -357,7 +462,7 @@ advance(Instance, Options, Context, Id, Operation, Command, [Target | Rest], Dea
                 loom_authorization:check(Options, action(Operation), Context, Command) =:= ok of
                 false -> ok;
                 true ->
-                    Item = item(Operation, Id, Workflow, Target, Command),
+                    Item = item(Operation, item_id(Data, Id, Workflow), Workflow, Target, Command),
                     %% Timeouts/exits are not proof that a command failed. The
                     %% exact same item ID recovers an already committed receipt.
                     Outcome = try dispatch(Operation, Instance, Context, Item) of
@@ -417,27 +522,28 @@ visible(Options, Context, #{workflow_id := Id}, Outcome) ->
 %% Retry uses version 2 so cancellation-only readers fail closed on downgrade.
 format(cancel) -> #{version => 1};
 format(retry) -> #{version => 2, operation => retry};
-format(recover_build) -> #{version => 3, operation => recover_build};
+%% Version 3 named each rewind after its batch; version 5 after the run.
+format(recover_build) -> #{version => 5, operation => recover_build};
 format({select, Operation}) -> #{version => 4, operation => select, select => Operation}.
 operation(#{version := 1} = Data) ->
     case maps:get(operation, Data, cancel) of cancel -> cancel; _ -> unsupported end;
 operation(#{version := 2, operation := retry}) -> retry;
-operation(#{version := 3, operation := recover_build}) -> recover_build;
+operation(#{version := V, operation := recover_build}) when V =:= 3; V =:= 5 -> recover_build;
 operation(#{version := 4, operation := select, select := Operation}) -> {select, Operation};
 operation(_) -> unsupported.
 action(cancel) -> bulk_cancel;
 action(retry) -> bulk_retry;
 action(recover_build) -> recover_build;
 action({select, _}) -> bulk_select.
-item(cancel, Id, Workflow, Target, Command) ->
-    Target#{schema_version => 1, command_id => item_id(Id, Workflow), reason => maps:get(reason, Command)};
-item(retry, Id, Workflow, Target, _) ->
-    Target#{schema_version => 1, command_id => item_id(Id, Workflow)};
-item(recover_build, Id, Workflow, #{step_id := Step, rerun_steps := Also}, Command) ->
-    {#{schema_version => 1, command_id => item_id(Id, Workflow), workflow_id => Workflow, step_id => Step,
+item(cancel, ItemId, _, Target, Command) ->
+    Target#{schema_version => 1, command_id => ItemId, reason => maps:get(reason, Command)};
+item(retry, ItemId, _, Target, _) ->
+    Target#{schema_version => 1, command_id => ItemId};
+item(recover_build, ItemId, Workflow, #{step_id := Step, rerun_steps := Also}, Command) ->
+    {#{schema_version => 1, command_id => ItemId, workflow_id => Workflow, step_id => Step,
         journal => maps:get(journal, Command, fresh)}, Also};
-item({select, Operation}, Id, Workflow, Target, Command) ->
-    {Operation, item_id(Id, Workflow), Target, Command}.
+item({select, Operation}, ItemId, _, Target, Command) ->
+    {Operation, ItemId, Target, Command}.
 dispatch(cancel, Instance, Context, Item) -> loom_control:cancel(Instance, Context, Item);
 dispatch(retry, Instance, Context, Item) -> loom_control:retry(Instance, Context, Item);
 dispatch(recover_build, Instance, Context, {Item, Also}) -> loom_control:rewind_with(Instance, Context, Item, Also);
@@ -496,5 +602,6 @@ revised(Operation, Instance, Context, ItemId, W, Command, Tries) ->
 
 actor(Context) -> maps:get(id, maps:get(actor, Context)).
 key(Context, CommandId) -> hash({maps:get(scope, Context), CommandId}).
-item_id(BatchId, WorkflowId) -> <<"bulk-", (hash({BatchId, WorkflowId}))/binary>>.
+item_id(#{version := 5, scope := Scope, command := #{bad_build := Bad}}, _, Workflow) -> recovery_id(Scope, Bad, Workflow);
+item_id(_, BatchId, WorkflowId) -> <<"bulk-", (hash({BatchId, WorkflowId}))/binary>>.
 hash(Value) -> binary:encode_hex(crypto:hash(sha256, term_to_binary(Value, [deterministic])), lowercase).

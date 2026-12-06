@@ -106,8 +106,11 @@ upgrade(Admin,P) ->
     ?assertEqual({ok,#{schema_version=>18}},loom_pg_migrations:migrate(Admin,18)),
     memory_v18(P,I,Memory),
     Discovery=discovery_v18(P,I),
-    ?assertEqual({ok,#{schema_version=>19}},loom_pg_migrations:migrate(Admin)),
+    ?assertEqual({ok,#{schema_version=>19}},loom_pg_migrations:migrate(Admin,19)),
     discovery_v19(P,I,Discovery),
+    Builds=builds_v19(P,I),
+    ?assertEqual({ok,#{schema_version=>20}},loom_pg_migrations:migrate(Admin)),
+    builds_v20(P,I,Builds),
     {ok,_,[{0}]}=q(P,"SELECT count(*) FROM loom.workflows WHERE query_payload IS NOT NULL",[]),
     {ok,_,[{0}]}=q(P,"SELECT count(*) FROM loom.attempts WHERE query_payload IS NOT NULL",[]),
     {ok,_,[{65}]}=q(P,"SELECT count(*) FROM loom.workflows WHERE instance_id=$1 AND next_due_at_ms IS NOT NULL",[I]),
@@ -159,6 +162,29 @@ discovery_v19(P,I,Runs)->
         {ok,_,Row}=q(P,"SELECT history_floor,archived,retry_scheduled FROM loom.workflows WHERE instance_id=$1 AND workflow_id=$2",[I,Id]),
         ?assertEqual([{Floor,Archived,Scheduled}],Row)
     end,Runs).
+%% Remote attempts written before schema 20 get their claiming build from the
+%% upgrade (loom_pg_builds_v20), stored inline or field by field.
+builds_v19(P,I)->
+    Remote=fun(Build)->#{worker_build=><<"pin">>,remote_worker=>#{state=>completed,worker_build=>Build,host_extension=>fixture_atom}} end,
+    Rows=[{<<"b-plain">>,#{},false,null},{<<"b-unclaimed">>,#{worker_build=><<"pin">>,remote_worker=>#{state=>queued}},true,null},
+        {<<"b-null">>,Remote(null),true,null},{<<"b-v1">>,Remote(<<"v1">>),true,<<"v1">>}]
+        ++[{<<"b-",(key(N))/binary>>,Remote(<<"v2">>),true,<<"v2">>}||N<-lists:seq(1,130)],
+    Insert="INSERT INTO loom.attempts(instance_id,workflow_id,attempt_id,attempt_number,status,capacity_held,reconciliation_pending,remote_worker,payload) VALUES ($1,$2,$3,1,'completed',false,false,$4,$5)",
+    Inline=[begin
+        B=host_bytes(#execution{id=Id,project_id= <<"w">>,attempt=1,status=completed,result=R}),
+        {ok,1}=q(P,Insert,[I,<<"w">>,Id,Flag,B]),{Id,B,Build}
+    end||{Id,R,Flag,Build}<-Rows],
+    Large=host_bytes(#execution{id= <<"b-large">>,project_id= <<"w">>,attempt=1,status=completed,
+        result={<<"loom.pg.collection">>,<<"attempt-v1">>,1}}),
+    {ok,1}=q(P,Insert,[I,<<"w">>,<<"b-large">>,true,Large]),
+    {ok,1}=q(P,"INSERT INTO loom.attempt_fields(instance_id,attempt_id,field_key,payload) VALUES ($1,$2,$3,$4)",
+        [I,<<"b-large">>,loom_pg_records:encode(remote_worker),host_bytes(maps:get(remote_worker,Remote(<<"v3">>)))]),
+    [{<<"b-large">>,Large,<<"v3">>}|Inline].
+builds_v20(P,I,Rows)->
+    lists:foreach(fun({Id,B,Build})->
+        ?assertEqual({ok,[{Id,B}]},read_bytes(P,"attempts","attempt_id",I,Id)),
+        ?assertMatch({ok,_,[{Build}]},q(P,"SELECT worker_build FROM loom.attempts WHERE instance_id=$1 AND attempt_id=$2",[I,Id]))
+    end,Rows).
 read_bytes(P,Table,Key,I,Id)->
     {ok,_,Rows}=q(P,["SELECT ",Key,",payload FROM loom.",Table," WHERE instance_id=$1 AND ",Key,"=$2"],[I,Id]),{ok,Rows}.
 host_bytes(R)->binary:replace(loom_pg_records:encode(R),<<"fixture_atom">>,<<"unloaded_host_pending_v6_2985729">>).

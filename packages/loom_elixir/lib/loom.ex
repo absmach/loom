@@ -817,20 +817,27 @@ defmodule Loom do
       Loom.recover_build(i, ctx, %{schema_version: 1, command_id: "undo-v42",
         bad_build: "v42", reason: "v42 corrupts invoices"})
 
-  Without `workflow_ids` (at most 100 runs to examine), the targets are the
-  runs pinned to `bad_build` in `statuses` (default `[:failed]`; also
+  Without `workflow_ids` (at most 100), the targets are the runs a worker of
+  `bad_build` claimed an attempt of, in `statuses` (default `[:failed]`; also
   `:completed`, `:cancelled`, `:rejected`), newest first, at most `limit`
   (default 50). They are fixed when the command is first accepted. Each target
-  is rewound (`rewind/3`) from the first step an attempt of that build ran,
-  and every other step it ran runs again too, with what depends on them; other
-  steps keep their results. `journal` is `:fresh` by default, so nothing the bad
-  build recorded is reused (`:reuse` keeps matching calls). Runs not finished,
-  not in `statuses` or with no attempt on the build are reported rejected
-  (`run_not_finished`, `status_not_selected`, `no_attempt_on_build`).
+  is rewound (`rewind/3`) from the first step that build touched, and every other
+  step it touched runs again too, with what depends on them; other steps keep
+  their results. A child run is recovered through its top run, whose step starts
+  it again. `journal` is `:fresh` by default, so nothing the bad build recorded is
+  reused (`:reuse` keeps matching calls).
+
+  A run is recovered from a build once, so when more runs need it than `limit`,
+  send further commands (each with its own `command_id`) until one returns no
+  rows. Named runs that cannot be recovered are reported rejected
+  (`run_not_finished`, `status_not_selected`, `no_attempt_on_build`,
+  `already_recovered` with `recovered_as`, `recover_parent_run` with
+  `parent_workflow_id`).
 
   Refused with `bad_build_is_current` while `bad_build` is still the scope's
-  current build, and `bad_build_is_ramping` while a ramp still sends runs to it:
-  set the good one first (`set_worker_build/3`). Returns the
+  current build, `bad_build_is_ramping` while a ramp still sends runs to it, and
+  `current_build_required` while no build is current: set the good one first
+  (`set_worker_build/3`). Returns the
   batch view of `bulk_result/3` (operation `:recover_build`); an accepted row's
   receipt names the new run. A batch that ran out of time is continued by
   calling again with the same command. Requires `:recover_build`, and the

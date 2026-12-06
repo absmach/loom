@@ -37,7 +37,7 @@ profile; rehearse them separately in the intended deployment.
 6. Check host readiness, a scoped read and one appropriate workflow. Preserve the
    revision and evidence without launching every qualification suite.
 
-Current core schema is 19; schema 16 adds `journal_entries` for journaled operations, schema 17 adds `stream_entries` for run output streams, schema 18 adds `memory_entries` for durable memory (moving memory written by schema 17 hosts into it, revisions kept) and schema 19 adds the per-run columns the event feed filters on (`history_floor`, `archived`, `retry_scheduled`, filled for existing runs during the migration), so reapply runtime grants after migrating. Older binaries may reject a newer schema. Recover forward
+Current core schema is 20; schema 16 adds `journal_entries` for journaled operations, schema 17 adds `stream_entries` for run output streams, schema 18 adds `memory_entries` for durable memory (moving memory written by schema 17 hosts into it, revisions kept), schema 19 adds the per-run columns the event feed filters on (`history_floor`, `archived`, `retry_scheduled`, filled for existing runs during the migration) and schema 20 adds the worker build that claimed each remote attempt (`attempts.worker_build`, filled for existing attempts), which [bad-build recovery](worker-versioning.md#recovering-from-a-bad-build) finds runs by, so reapply runtime grants after migrating. Older binaries may reject a newer schema. Recover forward
 with a compatible binary; do not silently switch to another backend or regenerate
 keys to make startup succeed. The [database reference](../examples/postgres/README.md)
 and [configuration guide](configuration.md) describe connection and schema checks.
@@ -217,6 +217,6 @@ publication; hosts still own storage durability and backups.
 The [service operations runbook](service-operations.md) extends the
 settled-checkpoint procedure with explicit active-checkpoint closeout. It also
 covers permanent namespace retirement, identity expiry, archive GC, credential
-rotation, durable drain, health probes and schema upgrades (current schema 19). Recovery closes
+rotation, durable drain, health probes and schema upgrades (current schema 20). Recovery closes
 interrupted workflows as cancelled while retaining verified effects and charges;
 automatic replay of uncertain effects remains prohibited.

@@ -31,7 +31,7 @@
 -export([workflow_attempt_timings/3]).
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
 -export([workflow_projects/2,workflow_events/2,group_events/1,discovery_runs/3,discovery_events/2]).
--export([held_attempts/2]).
+-export([held_attempts/2,build_runs/6,build_children/3,existing_runs/2]).
 %% Full workflow records for supplied IDs, in one read (missing IDs are left out).
 %% Callers check scope and authorization; this internal storage API owns no policy.
 %% Queued attempts that hold an outstanding-operation slot, for the repair at
@@ -41,6 +41,28 @@
 %% rule can find no longer held (loom_queued_repair).
 held_attempts({loom_store_pg,_}=H,Status)->loom_store_pg:held_attempts(H,Status);
 held_attempts(H,Status)->[E||E=#execution{status=S}<-list(H,executions),S=:=Status,loom_store_accounting:held(E)].
+%% Bad-deploy recovery (loom_bulk). build_runs: top-level runs of a scope in the
+%% given statuses where a worker of `Build` claimed an attempt of the run or of a
+%% run below it, as [{CreatedAt, Id}] newest first, after a `{CreatedAt, Id}`
+%% (`first`: from the start). Archived runs are left out.
+build_runs({loom_store_pg,_}=H,S,B,Sts,A,L)->loom_store_pg:build_runs(H,S,B,Sts,A,L);
+build_runs(H,Scope,Build,Statuses,After,Limit)->
+    Tops=lists:usort([top(H,Id)||Id<-touched(H,Build)]),
+    Found=[{At,Id}||Id<-Tops,{ok,#project{status=S,planning_context=#{workflow:=#{created_at:=At,context:=#{scope:=In}}=W}}}<-[get(H,projects,Id)],
+        In=:=Scope,lists:member(S,Statuses),not maps:is_key(archive_digest,W),After=:=first orelse {At,Id}<After],
+    lists:sublist(lists:reverse(lists:sort(Found)),Limit).
+%% The direct children of a run that `Build` touched, themselves or below them.
+build_children({loom_store_pg,_}=H,Id,B)->loom_store_pg:build_children(H,Id,B);
+build_children(H,Id,Build)->lists:usort(lists:append([below(H,Id,T)||T<-touched(H,Build)])).
+%% Which of these runs are stored.
+existing_runs({loom_store_pg,_}=H,Ids)->loom_store_pg:existing_runs(H,lists:usort(Ids));
+existing_runs(H,Ids)->[Id||Id<-lists:usort(Ids),{ok,_}<-[get(H,projects,Id)]].
+touched(H,Build)->lists:usort([E#execution.project_id||E<-list(H,executions),loom_pg_records:claimed_build(E)=:=Build]).
+parent(H,Id)->case get(H,projects,Id) of
+    {ok,#project{planning_context=#{workflow:=#{orchestrated_parent:=Parent}}}}->Parent;
+    _->none end.
+top(H,Id)->case parent(H,Id) of none->Id;Parent->top(H,Parent) end.
+below(H,Run,Id)->case parent(H,Id) of none->[];Run->[Id];Parent->below(H,Run,Parent) end.
 workflow_projects({loom_store_pg,_}=H,Ids)->loom_store_pg:workflow_projects(H,lists:usort(Ids));
 workflow_projects(H,Ids)->[P||Id<-lists:usort(Ids),{ok,P}<-[get(H,projects,Id)]].
 %% Events of supplied workflows in one read, #{Id => [Event]}, each list in

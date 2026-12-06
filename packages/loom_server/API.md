@@ -550,7 +550,7 @@ The current worker build is also **scoped** (see
 | `worker_build(client)` | `GET /v1/admin/worker-build` | none; returns `current` (null when unset), `ramp` (`build`, `percent`, `rollback`, `started_at_unix_ms`, `completed`, `failed`, or null), `rolled_back` (the last automatic rollback, or null), `revision`, `reason`, `actor_id`, `changed_at_unix_ms` |
 | `set_worker_build(client, command)` | `POST /v1/admin/worker-build` | `command_id`, `expected_revision`, `current` (a build ID or null), nonblank `reason`, optional `ramp` (`{build, percent` 1–99`, rollback?: {min_runs` 1–10,000`, max_failure_percent` 1–100`}}` or null to end it; see [gradual rollout](../../docs/worker-versioning.md#rolling-out-a-build-gradually)); returns a receipt with `previous`, `current` and `ramp` |
 | `worker_build_result(client, id)` | `GET /v1/admin/worker-build/commands/:id` | none; the creating actor's receipt |
-| `recover_build(client, command)` | `POST /v1/admin/worker-build/recover` | `command_id`, `bad_build`, nonblank `reason`, optional `statuses` (default `["failed"]`), `workflow_ids` (at most 100), `journal` (`fresh` by default or `reuse`), `limit` (1–100, default 50); rewinds the finished runs the build ran steps of onto the current build and returns the bulk view (`bulk_result`); `409 bad_build_is_current` while it is still current |
+| `recover_build(client, command)` | `POST /v1/admin/worker-build/recover` | `command_id`, `bad_build`, nonblank `reason`, optional `statuses` (default `["failed"]`), `workflow_ids` (at most 100), `journal` (`fresh` by default or `reuse`), `limit` (1–100, default 50); rewinds the finished runs the build touched (a child through its top run) onto the current build, each once, and returns the bulk view (`bulk_result`); send new commands until one returns no rows; `409 bad_build_is_current` while it is still current, `409 bad_build_is_ramping` while a ramp uses it, `409 current_build_required` while no build is current |
 
 Runs submitted while a build is current are pinned to it (`worker_build` in their
 summary, and `?worker_build=` filters `GET /v1/runs`). Workers send `build_id`
@@ -778,7 +778,7 @@ Cancellation grace is 0–30000 milliseconds, default zero. It allows verified c
 to settle while cancelling and never extends the original lease. No observed result
 means uncertainty. Independent worker supervision and receipt recovery are available
 in [`Loom.Client.Worker.Runtime`](../loom_client/README.md#supervised-runtime).
-The current host requires schema 19. Worker presence, named pools, resource fences
+The current host requires schema 20. Worker presence, named pools, resource fences
 and tracing are implemented; the [original fleet design](../../docs/archive/design/worker-fleet-plan.md)
 records the initial recovery rationale.
 

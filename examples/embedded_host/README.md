@@ -34,7 +34,7 @@ mix run --no-start -e '
     username: System.fetch_env!("LOOM_PG_MIGRATOR_USERNAME"),
     password: fn -> System.fetch_env!("LOOM_PG_MIGRATOR_PASSWORD") end
   })
-  {:ok, %{schema_version: 19}} = Loom.Postgres.migrate(admin)
+  {:ok, %{schema_version: 20}} = Loom.Postgres.migrate(admin)
   :ok = Loom.Postgres.grant_runtime(admin, System.fetch_env!("LOOM_PG_USERNAME"))
 '
 mix run -e ':ok = EmbeddedHost.run()'

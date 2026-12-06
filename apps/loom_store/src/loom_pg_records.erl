@@ -1,7 +1,7 @@
 %% Private record projections. SQL identifiers come only from this fixed catalogue.
 -module(loom_pg_records).
 -include("loom_store.hrl").
--export([table/1, key/2, row/3, encode/1, decode/1, floor/2, discovery_flags/1]).
+-export([table/1, key/2, row/3, encode/1, decode/1, floor/2, discovery_flags/1, claimed_build/1]).
 
 table(lifecycle)->{"lifecycle",["scope","kind","entry_id"]};
 table(projects)->{"workflows",["workflow_id"]};
@@ -65,9 +65,9 @@ row(_,lease_commands,#lease_command{id={Scope,Id}}) ->
 row(_,tasks,#task{id=Id,project_id=W,status=S}) ->
     {["task_id","workflow_id","status"],[Id,W,status(S)]};
 row(_,executions,E = #execution{id=Id,project_id=W,task_id=T,attempt=N,status=S,queued_at=Q,started_at=B,finished_at=F}) ->
-    {["attempt_id","workflow_id","task_id","attempt_number","status","queued_at_ms","started_at_ms","finished_at_ms","charge_microunits","capacity_held","reconciliation_pending","remote_worker","pool_name","pool_pending","pool_held","runtime_session_id"],
+    {["attempt_id","workflow_id","task_id","attempt_number","status","queued_at_ms","started_at_ms","finished_at_ms","charge_microunits","capacity_held","reconciliation_pending","remote_worker","pool_name","pool_pending","pool_held","runtime_session_id","worker_build"],
         [Id,W,nullable(T),N,status(S),time(Q),time(B),time(F),
-            case loom_store_accounting:charge(E) of unknown -> null; Charge -> Charge end, loom_store_accounting:held(E),loom_store_pending:reconciliation(E),maps:is_key(remote_worker,E#execution.result),loom_store_accounting:pool_name(E),loom_store_accounting:pool_pending(E),loom_store_accounting:pool_held(E),maps:get(session_id,maps:get(runtime_session,maps:get(remote_worker,E#execution.result,#{}),#{}),null)]};
+            case loom_store_accounting:charge(E) of unknown -> null; Charge -> Charge end, loom_store_accounting:held(E),loom_store_pending:reconciliation(E),maps:is_key(remote_worker,E#execution.result),loom_store_accounting:pool_name(E),loom_store_accounting:pool_pending(E),loom_store_accounting:pool_held(E),maps:get(session_id,maps:get(runtime_session,maps:get(remote_worker,E#execution.result,#{}),#{}),null),claimed_build(E)]};
 row(_,events,#event{id=Id,project_id=W,type=T,payload=D,at=At}) ->
     {["event_id","workflow_id","sequence","event_type","at_ms"],
         [Id,W,maps:get(workflow_revision,D,Id),status(T),time(At)]};
@@ -100,6 +100,10 @@ row(_,_,_) -> error({postgres,invalid_record}).
 encode(V) -> case loom_pg_codec:encode(V) of {ok,B}->B; _->error({postgres,invalid_store_value}) end.
 decode(B) -> case loom_pg_codec:decode(B) of {ok,V}->V; _->error({postgres,invalid_store_encoding}) end.
 status(A) when is_atom(A)->atom_to_binary(A,utf8).
+%% The build of the worker that claimed a remote attempt, or null. A column since
+%% schema 20 (loom_pg_builds_v20 backfills older attempts).
+claimed_build(#execution{result=#{remote_worker:=#{worker_build:=B}}}) when is_binary(B)->B;
+claimed_build(_)->null.
 %% Discovery flags of a run's metadata: {HistoryFloor, Archived, RetryScheduled}.
 %% Columns since schema 19 (loom_pg_discovery_v19 backfills older runs).
 discovery_flags(W)->{history_floor(W),maps:is_key(archive_digest,W),retry_scheduled(W)}.

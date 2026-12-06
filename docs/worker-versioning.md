@@ -139,14 +139,21 @@ Loom.recover_build(instance, ctx, %{schema_version: 1, command_id: "recover-v42"
   bad_build: "v42", reason: "v42 corrupts invoices", statuses: [:failed, :completed]})
 ```
 
-- **Which runs.** The runs pinned to the bad build in the chosen `statuses`
-  (default `failed`; also `completed`, `cancelled`, `rejected`), newest first,
-  at most `limit` (default 50), or exactly the runs named in `workflow_ids`
-  (for example unpinned runs found another way). The set is fixed when the
+- **Which runs.** The runs a worker of the bad build claimed an attempt of,
+  pinned to it or not, in the chosen `statuses` (default `failed`; also
+  `completed`, `cancelled`, `rejected`), newest first, at most `limit` (default
+  50), or exactly the runs named in `workflow_ids`. The set is fixed when the
   command is first accepted.
+- **Child runs.** A child the bad build touched is recovered through its top run
+  (whose status is the one that counts): the step that started the child runs
+  again and starts a new one. A run started by continue-as-new
+  is recovered through the earlier run when recovering that one continues again.
+- **More runs than the limit.** A run is recovered from a build once. Send the
+  command again with a new `command_id` until it returns no rows: each one takes
+  the next runs. To repeat a run that was already recovered, rewind it.
 - **What runs again.** Each run is [rewound](execution-primitives.md#rewind-from-a-step)
-  from the first step an attempt of the bad build ran. Every other step the bad
-  build ran, even on a parallel branch, runs again too, with every step after
+  from the first step the bad build touched. Every other step it
+  touched, even on a parallel branch, runs again too, with every step after
   them. Steps the bad build never touched keep their results, so good work is not
   repeated. Rerun steps start with a fresh journal by default (`journal: "reuse"`
   keeps recorded calls whose input matches), so nothing the bad build recorded is
@@ -154,11 +161,17 @@ Loom.recover_build(instance, ctx, %{schema_version: 1, command_id: "recover-v42"
 - **Results.** The reply is a bulk command view (`GET /v1/bulk-commands/:id`): one
   row per run, `accepted` with the rewind receipt (the new `workflow_id`,
   `rerun_steps`, `reused_steps`) or `rejected` with `run_not_finished` (cancel it
-  first, then recover with `statuses: ["cancelled"]`), `status_not_selected` or
-  `no_attempt_on_build`. Sending the same command again returns the same rows and
-  continues a batch that ran out of time.
-- **Safety.** It is refused with `bad_build_is_current` while the bad build is
-  still current, so a rewind never lands on the same code. A run whose
+  first, then recover with `statuses: ["cancelled"]`), `status_not_selected`,
+  `no_attempt_on_build`, `already_recovered` (`recovered_as` names the new run) or
+  `recover_parent_run` (`parent_workflow_id` names the run to recover instead of
+  this child). Without `workflow_ids`, only runs that cannot be rewound are
+  reported rejected, and they do not use up the limit. Sending the same command
+  again returns the same rows and continues a batch that ran out of time.
+- **Safety.** A rewind never lands on the same code: recovery is refused with
+  `bad_build_is_current` while the bad build is still current, and with
+  `current_build_required` while no build is, since any worker could then claim
+  the rerun. If the runs cannot be read, the command fails and fixes nothing: send
+  it again. A run whose
   compensation ran ([sagas](execution-primitives.md#sagas-undo-completed-work)) reruns
   its undone steps too. A rewind that would repeat an uncertain effect outside the
   rerun part is rejected per run, as for any rewind. The operator role

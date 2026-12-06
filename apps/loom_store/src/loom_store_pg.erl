@@ -8,7 +8,7 @@
 %% The legacy unscoped interface must never silently select a database/instance.
 -export([init/0,put/2,get/2,list/1,delete/2,append_event/1,list_events/1,next_id/1,next_event_id/0]).
 -export([workflow_records/4,recovery_page/3,bounded_list/3]).
--export([held_attempts/2]).
+-export([held_attempts/2,build_runs/6,build_children/3,existing_runs/2]).
 -export([budget_totals/2,held_count/1,correction_receipt_used/2,fold_costs/3]).
 -export([usage_calls/2,token_charge/2]).
 -export([workflow_attempt_timings/3]).
@@ -25,7 +25,7 @@ open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
     end;
 open(_,_) -> {error,invalid_instance_id}.
 close({?MODULE,#{owner:=P}})->loom_pg_owner:stop(P).
-capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>19}.
+capabilities()->#{conditional_commit=>true,durable=>true,acknowledgement=>postgres_commit,schema_version=>20}.
 transaction(H,F)->loom_pg_tx:run(H,write,F).
 read_transaction(H,F)->loom_pg_tx:run(H,read,F).
 sync(H)->case loom_pg_tx:active() of
@@ -216,6 +216,31 @@ workflow_query_range(H,Scope,From,Before,Limit)->read_transaction(H,fun()->
 end).
 held_attempts(H,Status) when Status=:=queued;Status=:=uncertain->read_transaction(H,fun()->
     rows(H,"SELECT payload FROM loom.attempts WHERE instance_id=$1 AND capacity_held AND status=$2",[instance(H),atom_to_binary(Status)])
+end).
+%% Bad-deploy recovery (loom_store:build_runs/6, build_children/3), from columns
+%% alone, starting at the build's own attempts (attempts_worker_build).
+build_runs(H,Scope,Build,Statuses,After,Limit)->read_transaction(H,fun()->
+    {Clause,Args}=case After of first->{"",[]};{At,Id}->{" AND (w.created_at_ms,w.workflow_id)<($6,$7)",[At,Id]} end,
+    {ok,_,Rows}=loom_pg_tx:query(H,["WITH RECURSIVE up(workflow_id,parent) AS ("
+        "SELECT w.workflow_id,w.parent_workflow_id FROM loom.workflows w WHERE w.instance_id=$1 AND w.scope=$3 "
+        "AND w.workflow_id IN (SELECT a.workflow_id FROM loom.attempts a WHERE a.instance_id=$1 AND a.worker_build=$2) "
+        "UNION SELECT w.workflow_id,w.parent_workflow_id FROM up u JOIN loom.workflows w "
+        "ON w.instance_id=$1 AND w.workflow_id=u.parent) "
+        "SELECT w.created_at_ms,w.workflow_id FROM up u JOIN loom.workflows w ON w.instance_id=$1 AND w.workflow_id=u.workflow_id "
+        "WHERE u.parent IS NULL AND w.scope=$3 AND w.status=ANY($4::text[]) AND NOT w.archived AND w.created_at_ms IS NOT NULL",
+        Clause," ORDER BY w.created_at_ms DESC,w.workflow_id DESC LIMIT $5"],
+        [instance(H),Build,loom_pg_records:encode(Scope),[atom_to_binary(S)||S<-Statuses],Limit|Args]),Rows
+end).
+build_children(H,Id,Build)->read_transaction(H,fun()->
+    {ok,_,Rows}=loom_pg_tx:query(H,"WITH RECURSIVE down(top,workflow_id) AS ("
+        "SELECT workflow_id,workflow_id FROM loom.workflows WHERE instance_id=$1 AND parent_workflow_id=$2 "
+        "UNION SELECT d.top,w.workflow_id FROM down d JOIN loom.workflows w ON w.instance_id=$1 AND w.parent_workflow_id=d.workflow_id) "
+        "SELECT DISTINCT d.top FROM down d JOIN loom.attempts a ON a.instance_id=$1 AND a.worker_build=$3 "
+        "AND a.workflow_id=d.workflow_id ORDER BY d.top",[instance(H),Id,Build]),[Top||{Top}<-Rows]
+end).
+existing_runs(H,Ids)->read_transaction(H,fun()->
+    {ok,_,Rows}=loom_pg_tx:query(H,"SELECT workflow_id FROM loom.workflows WHERE instance_id=$1 "
+        "AND workflow_id=ANY($2::bytea[]) ORDER BY workflow_id",[instance(H),Ids]),[Id||{Id}<-Rows]
 end).
 workflow_projects(H,Ids)->read_transaction(H,fun()->
     rows(H,"SELECT payload FROM loom.workflows WHERE instance_id=$1 AND workflow_id=ANY($2::bytea[])",[instance(H),Ids])

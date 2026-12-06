@@ -29,7 +29,7 @@ for module <- [
 end
 
 manifest = :loom_pg_migrations.manifest()
-true = Enum.map(manifest, & &1.version) == Enum.to_list(1..19)
+true = Enum.map(manifest, & &1.version) == Enum.to_list(1..20)
 
 for %{sql: sql, checksum: checksum} <- manifest do
   true = byte_size(sql) > 0 and byte_size(checksum) == 64
