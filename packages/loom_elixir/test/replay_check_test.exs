@@ -66,6 +66,24 @@ defmodule LoomReplayCheckTest do
     end
   end
 
+  # Makes as many calls as the run input asks.
+  defmodule Charges do
+    @behaviour Loom.Operation
+    def execute(envelope, options) do
+      ids =
+        for n <- 1..envelope.input["step"]["calls"] do
+          {:ok, id} =
+            Loom.Journal.step(options, "charge-#{n}", :idempotent_mutation, %{"n" => n}, fn ->
+              {:ok, "ch-#{n}"}
+            end)
+
+          id
+        end
+
+      Loom.Operation.result(envelope, :completed, %{"ids" => ids}, receipt_ref: "r")
+    end
+  end
+
   # Makes three calls at once, each from its own process.
   defmodule Fanout do
     @behaviour Loom.Operation
@@ -107,6 +125,12 @@ defmodule LoomReplayCheckTest do
              module: Agent,
              options: %{owner: self(), variant: :same},
              effect: :read_only,
+             journaled: true
+           },
+           {"charges", "1"} => %{
+             module: Charges,
+             options: %{},
+             effect: :idempotent_mutation,
              journaled: true
            },
            {"fanout", "1"} => %{module: Fanout, options: %{}, effect: :read_only, journaled: true},
@@ -230,6 +254,48 @@ defmodule LoomReplayCheckTest do
              Loom.Testing.replay(i, @context, run, "agent", Fanout, %{})
 
     assert Enum.sort(requested) == ["call-1", "call-2", "call-3"]
+  end
+
+  # A rewind that reuses the journal copies the recorded calls; with a corrected
+  # input the new attempt makes fewer of them. Those it never asked for are not
+  # its own recording.
+  test "a rewound step that made fewer of the copied calls replays without a divergence",
+       %{i: i} do
+    d =
+      Loom.Workflow.new("replay-charges",
+        definition_version: "1",
+        policy_version: "1",
+        limits: %{
+          max_steps: 2,
+          max_attempts: 1,
+          max_duration_ms: 3_600_000,
+          max_output_bytes: 4096,
+          max_cost_microunits: 0
+        }
+      )
+      |> Loom.Workflow.operation("agent", "charges", "1", input: %{"calls" => 3})
+
+    {:ok, %{workflow_id: run}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "three", "three", %{}))
+
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+
+    {:ok, %{workflow_id: again}} =
+      Loom.rewind(i, @context, %{
+        schema_version: 1,
+        command_id: "two",
+        workflow_id: run,
+        step_id: "agent",
+        journal: :reuse,
+        step_inputs: [%{step_id: "agent", input: %{"calls" => 2}}]
+      })
+
+    {:ok, done} = Loom.Testing.await_status(i, @context, again, :completed, timeout: 10_000)
+    assert hd(done.steps).output == %{"ids" => ["ch-1", "ch-2"]}
+
+    assert {:ok,
+            %{status: :ok, completed: true, divergences: [], requested: ["charge-1", "charge-2"]}} =
+             Loom.Testing.replay(i, @context, again, "agent", Charges, %{})
   end
 
   test "an unfinished run replays to where its recording ends", %{i: i} do
