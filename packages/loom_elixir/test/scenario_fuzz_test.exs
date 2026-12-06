@@ -742,6 +742,8 @@ defmodule LoomScenarioFuzzTest do
       triggers: %{"t-gold" => true, "t-batch" => true},
       # Operator overrides of the breaker: {state, asked_at, answered_at}.
       overrides: [],
+      # Run metadata as the tester set it (only the tester writes it).
+      metadata: %{},
       max_rate: 3,
       submissions: [],
       decisions: [],
@@ -1086,7 +1088,11 @@ defmodule LoomScenarioFuzzTest do
       {:toggle_trigger, 1},
       {:waitpoint, 3},
       {:request, 3},
-      {:agent_event, 3}
+      {:agent_event, 3},
+      {:bulk, 3},
+      {:schedule_retry, 2},
+      {:cancel_effect, 1},
+      {:metadata, 3}
     ]
 
     weighted = if durable?(state.spec), do: [{:restart, 2} | weighted], else: weighted
@@ -1811,6 +1817,173 @@ defmodule LoomScenarioFuzzTest do
     {agent_event(state, "agent-evt-#{n}", Enum.random(["a1", "a2"])), state}
   end
 
+  # An operator acting on many runs at once: a search-selected batch of any
+  # operation, or exact reviewed targets to cancel or retry.
+  defp run_action(:bulk, state, n) do
+    case Enum.random([:select, :select, :select, :cancel, :retry]) do
+      :select ->
+        operation = Enum.random([:cancel, :pause, :unpause, :resume, :retry, :rewind, :message])
+        # Never the trigger's runs: each event must stay in exactly one run.
+        names = if operation == :rewind, do: ["fuzz-shared"], else: ["fuzz-shared", "fuzz-child"]
+        selection = %{name: Enum.random(names)}
+
+        selection =
+          if :rand.uniform(2) == 1,
+            do:
+              Map.put(
+                selection,
+                :status,
+                Enum.random([:running, :paused, :suspended, :completed, :failed])
+              ),
+            else: selection
+
+        extra =
+          case operation do
+            :message -> %{value: %{"n" => n}}
+            :rewind -> %{journal: Enum.random([:reuse, :fresh])}
+            _ -> %{}
+          end
+
+        command =
+          Map.merge(
+            %{
+              schema_version: 1,
+              command_id: "bulk-#{n}",
+              reason: "fuzz",
+              operation: operation,
+              selection: selection,
+              limit: Enum.random(1..4)
+            },
+            extra
+          )
+
+        bulk_done(state, operation, command, fn ->
+          Loom.bulk_select(state.i, state.ctx, command)
+        end)
+
+      :cancel ->
+        case Enum.take_random(live_snaps(state), Enum.random(1..3)) do
+          [] ->
+            {:skip, state}
+
+          snaps ->
+            command = Loom.Workflow.bulk_cancellation(snaps, "bulk-#{n}", "fuzz")
+
+            bulk_done(state, :cancel, command, fn ->
+              Loom.bulk_cancel(state.i, state.ctx, command)
+            end)
+        end
+
+      :retry ->
+        eligible =
+          for snap <- snapshots(state),
+              snap.status == :suspended,
+              snap.continuation.retry.eligible,
+              do: snap
+
+        case Enum.take_random(eligible, Enum.random(1..3)) do
+          [] ->
+            {:skip, state}
+
+          snaps ->
+            command = Loom.Workflow.bulk_retry(snaps, "bulk-#{n}", "fuzz")
+
+            bulk_done(state, :retry, command, fn ->
+              Loom.bulk_retry(state.i, state.ctx, command)
+            end)
+        end
+    end
+  end
+
+  # Schedule a suspended run's verified retry a little later, or cancel one
+  # already scheduled.
+  defp run_action(:schedule_retry, state, n) do
+    suspended = for snap <- snapshots(state), snap.status == :suspended, do: snap
+    scheduled = Enum.filter(suspended, &(&1.continuation.retry_schedule.status == :scheduled))
+    eligible = Enum.filter(suspended, & &1.continuation.retry.eligible)
+
+    cond do
+      scheduled != [] and :rand.uniform(3) == 1 ->
+        snap = Enum.random(scheduled)
+
+        {Loom.cancel_retry(state.i, state.ctx, Loom.Workflow.cancel_retry(snap, "unretry-#{n}")),
+         state}
+
+      eligible != [] ->
+        snap = Enum.random(eligible)
+        %{step_id: step, attempt_id: attempt} = snap.continuation.retry
+        at = System.system_time(:millisecond) + Enum.random([0, 200, 1_500])
+
+        {Loom.schedule_retry(
+           state.i,
+           state.ctx,
+           Loom.Workflow.schedule_retry(snap, step, attempt, "retry-at-#{n}", at)
+         ), state}
+
+      true ->
+        {:skip, state}
+    end
+  end
+
+  # Ask that an uncertain effect of a suspended run be cancelled (only remote
+  # attempts support it; others refuse).
+  defp run_action(:cancel_effect, state, n) do
+    candidates =
+      for snap <- snapshots(state),
+          snap.status == :suspended,
+          step <- snap.steps,
+          Enum.any?(step.attempts, &(&1.status == :uncertain)),
+          do: {snap, step}
+
+    case if(candidates == [], do: :none, else: Enum.random(candidates)) do
+      {snap, step} ->
+        attempt = Enum.find(step.attempts, &(&1.status == :uncertain))
+
+        {Loom.cancel_effect(
+           state.i,
+           state.ctx,
+           Loom.Workflow.effect_cancellation(snap, step.id, attempt.attempt_id, "stop-#{n}")
+         ), state}
+
+      _ ->
+        {:skip, state}
+    end
+  end
+
+  # Set or delete a metadata key of any run; a finished run refuses.
+  defp run_action(:metadata, state, n) do
+    case Map.keys(state.runs) do
+      [] ->
+        {:skip, state}
+
+      runs ->
+        run = Enum.random(runs)
+        key = "k#{Enum.random(1..3)}"
+
+        update =
+          if :rand.uniform(3) == 1,
+            do: %{op: "delete", key: key},
+            else: %{op: "set", key: key, value: %{"n" => n}}
+
+        result =
+          Loom.update_metadata(state.i, state.ctx, %{workflow_id: run, updates: [update]})
+
+        metadata =
+          case {result, update} do
+            {{:ok, _}, %{op: "set", value: value}} ->
+              Map.update(state.metadata, run, %{key => value}, &Map.put(&1, key, value))
+
+            {{:ok, _}, _} ->
+              Map.update(state.metadata, run, %{}, &Map.delete(&1, key))
+
+            _ ->
+              state.metadata
+          end
+
+        {result, %{state | metadata: metadata}}
+    end
+  end
+
   defp run_action(:tick, state, _) do
     Process.sleep(Enum.random([20, 80, 250]))
     {:skip, state}
@@ -1986,6 +2159,59 @@ defmodule LoomScenarioFuzzTest do
   end
 
   defp held(_, _, _), do: :ok
+
+  defp live_snaps(state),
+    do: Enum.reject(snapshots(state), &(&1.status in @terminal or &1.name == "fuzz-trigger"))
+
+  # Drives a bulk command to completion (a pending batch continues when called
+  # again with the same command) and folds its accepted items into the model.
+  defp bulk_done(state, operation, command, call, tries \\ 20) do
+    case call.() do
+      {:ok, %{status: :pending}} when tries > 0 ->
+        bulk_done(state, operation, command, call, tries - 1)
+
+      {:ok, %{results: rows}} = result ->
+        for row <- rows, not Map.has_key?(state.runs, row.workflow_id) do
+          fail!(
+            state,
+            "bulk #{command.command_id} acted on #{row.workflow_id}, outside the scope"
+          )
+        end
+
+        state =
+          Enum.reduce(rows, state, fn
+            %{status: :accepted, workflow_id: run} = row, state ->
+              case operation do
+                :cancel ->
+                  cancelled(state, run, {:ok, row})
+
+                :rewind ->
+                  again(state, {:ok, %{workflow_id: row.receipt.workflow_id}}, run, [])
+
+                :message ->
+                  id =
+                    get_in(row, [:receipt, :message_id]) ||
+                      fail!(state, "bulk message row #{inspect(row)}")
+
+                  %{state | messages: Map.put(state.messages, id, {run, command.value})}
+
+                _ ->
+                  state
+              end
+
+            %{status: status}, state when status in [:rejected, :withheld, :pending] ->
+              state
+
+            row, state ->
+              fail!(state, "bulk #{command.command_id} row #{inspect(row)}")
+          end)
+
+        {result, state}
+
+      other ->
+        {other, state}
+    end
+  end
 
   defp yield_of(step) do
     case Map.get(step, :yield) do
@@ -2792,6 +3018,7 @@ defmodule LoomScenarioFuzzTest do
     check_loops(state, snaps)
     check_services(state, snaps)
     check_http(state, snaps)
+    check_metadata(state, snaps)
 
     for snap <- Map.values(snaps),
         snap.status == :completed,
@@ -3282,6 +3509,17 @@ defmodule LoomScenarioFuzzTest do
             state,
             "#{run}/#{loop.id} completed with #{inspect(step.output)}, satisfied at #{at} of #{loop.max_iterations}"
           )
+    end
+  end
+
+  # Metadata holds what the tester last set for each key it wrote.
+  defp check_metadata(state, snaps) do
+    for {run, expected} <- state.metadata, snap = snaps[run], snap != nil do
+      held = Map.get(snap, :metadata) || %{}
+
+      unless Map.take(held, Map.keys(expected)) == expected and
+               Enum.all?(["k1", "k2", "k3"] -- Map.keys(expected), &(not Map.has_key?(held, &1))),
+             do: fail!(state, "#{run} metadata is #{inspect(held)}, set #{inspect(expected)}")
     end
   end
 
