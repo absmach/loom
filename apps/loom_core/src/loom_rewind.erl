@@ -51,10 +51,12 @@ plan(P, StepId, Journal, Store, Also, AllowActive) ->
         false -> loom_workflow:error_result(run_not_finished);
         true ->
             Source = maps:get(steps, maps:get(definition, maps:get(submission, W))),
-            case lists:any(fun(#{id := Id}) -> Id =:= StepId end, Source) of
+            %% A loop's iteration (snapshots list each one) rewinds its whole loop.
+            Target = maps:get(loop_id, maps:get(StepId, maps:get(loop_steps, W, #{}), #{}), StepId),
+            case lists:any(fun(#{id := Id}) -> Id =:= Target end, Source) of
                 false -> loom_workflow:error_result(unknown_step);
                 true ->
-                    case plan(P, W, Source, StepId, Journal, Store, Also) of
+                    case plan(P, W, Source, Target, Journal, Store, Also) of
                         {ok, Plan} when Active -> {ok, Plan#{forked_at_unix_ms => loom_clock:now_ms()}};
                         Planned -> Planned
                     end

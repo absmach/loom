@@ -207,7 +207,9 @@ Python `client.rewind(run_id, step_id, command_id)`, Elixir `Loom.rewind/3`, and
   rewound part run again. Loom never finishes a run while an effect is unsettled, so
   a rewind cannot repeat an uncertain effect unseen; a suspended run must be
   reconciled first (`run_not_finished`).
-- **Loops** rewind as one step: rewinding from a loop runs all its iterations again.
+- **Loops** rewind as one step: rewinding (or forking) from a loop, or from any of its
+  iterations' steps as snapshots list them (`@loop/<id>/<n>/generate`), runs all its
+  iterations again.
 - **Recorded calls are reused** inside the journaled steps that run again
   (`journal: "reuse"`, the default). Each starts with a copy of the original's
   completed calls, sleeps and waits: a call made again with the same key and input

@@ -550,6 +550,25 @@ defmodule LoomRewindTest do
            )
   end
 
+  test "rewinding from one iteration of a loop rewinds the whole loop", %{i: i} do
+    d = definition([{"a", []}, {:loop, "l", ["a"]}])
+
+    {:ok, %{workflow_id: original}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "li", "li", %{}))
+
+    {:ok, done} = Loom.Testing.await_status(i, @context, original, :failed, timeout: 10_000)
+    ran()
+    # Snapshots list each iteration's steps; any of them names the loop.
+    assert Enum.any?(done.steps, &(&1.id == "@loop/l/2/generate"))
+
+    {:ok, reply} = rewind(i, original, "li1", "@loop/l/2/generate")
+    assert reply.reused_steps == ["a"] and reply.rerun_steps == ["l"]
+    {:ok, _} = Loom.Testing.await_status(i, @context, reply.workflow_id, :failed, timeout: 10_000)
+    assert Enum.sort(ran()) == ["gen", "ver"]
+
+    assert {:error, %{code: :unknown_step}} = rewind(i, original, "li2", "@loop/x/1/verify")
+  end
+
   test "a rewound journaled step reuses its recorded calls unless their input changed", %{i: i} do
     d = definition([{:agent, "agent", []}])
     :persistent_term.put(:loom_rewind_broken, true)
