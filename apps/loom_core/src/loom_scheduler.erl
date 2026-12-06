@@ -377,8 +377,25 @@ cancel_immediate(Id, S) ->
                     %% is no external effect to reconcile regardless of its class.
                     settle(E, cancelled, #{}, cancel, S),
                     S#state{pending = Rest};
-                error -> ok = loom_task:cancel(loom_project_coordinator:get_task_pid(S#state.coordinator, Id)), S
+                error -> cancel_kept(Id, loom_project_coordinator:get_task_pid(S#state.coordinator, Id), S), S
             end
+    end.
+%% An attempt admitted but not in memory (kept for the unpause while its run
+%% was paused, or found again after a restart) never ran. It ends with its
+%% step, in the same commit: left queued it would hold an outstanding-operation
+%% slot for good.
+cancel_kept(Id, Pid, S) ->
+    T = loom_task:get_task(Pid),
+    case [E || E = #execution{status = queued} <- loom_store:workflow_records(store(S), executions, T#task.project_id),
+            E#execution.task_id =:= Id] of
+        [] -> ok = loom_task:cancel(Pid);
+        [Last | Older] ->
+            Now = loom_clock:now_ms(),
+            ok = loom_task:with_execution(Pid, cancel, Last#execution{status = cancelled, finished_at = Now, heartbeat_at = Now}),
+            %% A step that had already ended does not commit it: end it alone.
+            [finish(#{execution_id => E#execution.id}, cancelled, #{}, S) || E <- [Last | Older],
+                {ok, #execution{status = queued}} <- [loom_store:get(store(S), executions, E#execution.id)]],
+            ok
     end.
 finish(Entry, Status, Result, S) ->
     loom_store:transaction(store(S), fun() ->

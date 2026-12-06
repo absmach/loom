@@ -60,6 +60,18 @@ defmodule LoomInteractionMatrixTest do
     end
   end
 
+  # Holds its worker until the owner lets it go.
+  defmodule Blocker do
+    @behaviour Loom.Operation
+    def execute(envelope, %{owner: owner}) do
+      send(owner, {:blocking, self()})
+
+      receive do
+        :go -> Loom.Operation.result(envelope, :completed, %{}, receipt_ref: "r")
+      end
+    end
+  end
+
   # Runs only on remote workers.
   defmodule NeverHere do
     @behaviour Loom.Operation
@@ -87,6 +99,7 @@ defmodule LoomInteractionMatrixTest do
       authorization: %{module: Policy, options: %{}},
       operations: %{
         {"work", "1"} => %{module: Work, options: %{owner: self()}, effect: :read_only},
+        {"block", "1"} => %{module: Blocker, options: %{owner: self()}, effect: :read_only},
         {"waiter", "1"} => %{
           module: Waiter,
           options: %{},
@@ -721,6 +734,43 @@ defmodule LoomInteractionMatrixTest do
     assert step(i, fork, "r").output == %{"by" => "hand"}
     assert {:ok, %{attempts: []}} = Loom.Workers.pending(i, @context, %{workflow_id: fork})
     assert done.status == :completed
+  end
+
+  # A worker slot freed while the run is paused leaves its admitted attempt
+  # queued for the unpause, known only to the store. A cancel must end it too:
+  # a queued attempt holds an outstanding-operation slot.
+  test "a cancel of a paused run ends the attempt it admitted before the pause", %{i: i} do
+    {:ok, workers} = Loom.capacity(i, @context)
+
+    {:ok, _} =
+      Loom.set_capacity(i, @context, %{
+        schema_version: 1,
+        command_id: "one-worker",
+        expected_revision: workers.revision,
+        max_workers: 1,
+        reason: "matrix"
+      })
+
+    blocker = submit(i, Loom.Workflow.operation(new("hog"), "x", "block", "1"), "hog")
+    assert_receive {:blocking, worker}, 5_000
+
+    run = submit(i, work(new("late"), "b", []), "late")
+    eventually(fn -> match?([%{status: :queued}], step(i, run, "b").attempts) end)
+    pause(i, run)
+    send(worker, :go)
+    {:ok, _} = Loom.Testing.await_status(i, @context, blocker, :completed, timeout: 10_000)
+    Process.sleep(200)
+    assert [%{status: :queued}] = step(i, run, "b").attempts
+
+    {:ok, s} = Loom.get(i, @context, run)
+
+    {:ok, _} =
+      Loom.cancel(i, @context, command(run, "stop", %{expected_revision: s.revision}))
+
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :cancelled, timeout: 10_000)
+    assert [%{status: :cancelled} = a] = Enum.find(done.steps, &(&1.id == "b")).attempts
+    refute a.capacity.status == :held
+    refute_received {:ran, ^run, "b"}
   end
 
   defp attempt_ids(i, run) do
