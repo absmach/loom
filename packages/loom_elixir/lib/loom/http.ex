@@ -68,7 +68,9 @@ defmodule Loom.HTTP do
   followed. A request whose response was lost (a timeout or closed connection)
   is retryable when the effect is `:read_only` or `:idempotent_mutation`; under
   `:uncertain_mutation` it, and a 500, 502 or 504, is reported uncertain, so the
-  run waits for a person instead of sending it twice. A response over
+  run waits for a person instead of sending it twice; inspection
+  (`Loom.reconcile/3`) of an attempt whose result was lost follows the same rule.
+  A response over
   `:max_response_bytes` fails the step for good, or is uncertain under
   `:uncertain_mutation`. Each attempt sends exactly one request. A request the
   destination does not allow, or an invalid step input, fails without being sent.
@@ -122,6 +124,21 @@ defmodule Loom.HTTP do
       {:ok, request} -> send_request(envelope, request, options)
       {:error, reason} -> refuse(envelope, reason)
     end
+  end
+
+  @doc """
+  Inspection of an attempt whose result was lost (`Loom.reconcile/3`), by the
+  same rule as a lost response: a request to a `:read_only` or
+  `:idempotent_mutation` destination is safe to send again; under
+  `:uncertain_mutation` it may have been performed, so it stays uncertain for an
+  operator to resolve.
+  """
+  @impl true
+  def inspect(envelope, options) do
+    if options.effect in [:read_only, :idempotent_mutation],
+      do:
+        Loom.Operation.result(envelope, :safely_retryable, %{}, receipt_ref: "loom:http:resend"),
+      else: Loom.Operation.result(envelope, :uncertain, %{})
   end
 
   @doc """

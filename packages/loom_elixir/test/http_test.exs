@@ -156,6 +156,7 @@ defmodule LoomHTTPTest do
          id: Loom.PostgresTestStorage.id(),
          storage: Loom.PostgresTestStorage.storage(),
          authorization: %{module: Policy, options: %{}},
+         fault_injection: true,
          operations: %{
            {"quote", "1"} => %{module: Quote, options: %{}, effect: :read_only},
            {"http.billing", "1"} => billing,
@@ -178,6 +179,16 @@ defmodule LoomHTTPTest do
   end
 
   defp step(run, id), do: Enum.find(run.steps, &(&1.id == id))
+
+  defp until(i, run, check, tries \\ 250) do
+    {:ok, snap} = Loom.get(i, @context, run)
+
+    cond do
+      check.(snap) -> {:ok, snap}
+      tries == 0 -> flunk("#{run} never got there: #{inspect(snap.steps)}")
+      true -> Process.sleep(20) && until(i, run, check, tries - 1)
+    end
+  end
 
   defp json(%{body: body}), do: :json.decode(body)
 
@@ -368,6 +379,77 @@ defmodule LoomHTTPTest do
     refute Map.has_key?(sent.headers, "idempotency-key")
     send(from, :close)
     {:ok, _} = Loom.Testing.await_status(c.i, @context, run, :suspended, timeout: 10_000)
+    refute_receive {:http, _, _}, 300
+  end
+
+  test "a lost result is settled by inspection only at a deduplicating destination", c do
+    charge =
+      new("unsure")
+      |> Loom.Workflow.http("call", "http.billing",
+        method: "POST",
+        path: "/v1/charges",
+        body: %{}
+      )
+
+    {:ok, _} =
+      Loom.Testing.inject_fault(c.i, %{kind: :outcome, step: "call", outcome: :uncertain})
+
+    run = submit(c.i, charge, "unsure")
+    assert_receive {:http, first, from}, 5_000
+    send(from, {201, [], ""})
+    {:ok, held} = Loom.Testing.await_status(c.i, @context, run, :suspended, timeout: 10_000)
+    [attempt] = step(held, "call").attempts
+
+    # The request carried the step's idempotency key: sending it again is safe.
+    {:ok, _} =
+      Loom.reconcile(
+        c.i,
+        @context,
+        Loom.Workflow.reconciliation(held, "call", attempt.attempt_id, "inspect")
+      )
+
+    {:ok, checked} =
+      until(c.i, run, fn s ->
+        hd(step(s, "call").attempts).reconciliation.status == :checked
+      end)
+
+    assert hd(step(checked, "call").attempts).reconciliation.outcome == :safely_retryable
+
+    {:ok, _} =
+      Loom.retry(c.i, @context, Loom.Workflow.retry(checked, "call", attempt.attempt_id, "again"))
+
+    assert_receive {:http, second, from}, 5_000
+    assert second.headers["idempotency-key"] == first.headers["idempotency-key"]
+    send(from, {201, [], ""})
+    {:ok, _} = Loom.Testing.await_status(c.i, @context, run, :completed, timeout: 10_000)
+
+    # Without a key Loom cannot tell whether the request was performed.
+    mail =
+      new("unsure-mail")
+      |> Loom.Workflow.http("call", "http.mailer", method: "POST", path: "/v1/send", body: %{})
+
+    {:ok, _} =
+      Loom.Testing.inject_fault(c.i, %{kind: :outcome, step: "call", outcome: :uncertain})
+
+    run = submit(c.i, mail, "unsure-mail")
+    assert_receive {:http, _, from}, 5_000
+    send(from, {201, [], ""})
+    {:ok, held} = Loom.Testing.await_status(c.i, @context, run, :suspended, timeout: 10_000)
+    [attempt] = step(held, "call").attempts
+
+    {:ok, _} =
+      Loom.reconcile(
+        c.i,
+        @context,
+        Loom.Workflow.reconciliation(held, "call", attempt.attempt_id, "inspect")
+      )
+
+    {:ok, checked} =
+      until(c.i, run, fn s ->
+        hd(step(s, "call").attempts).reconciliation.status == :checked
+      end)
+
+    assert hd(step(checked, "call").attempts).reconciliation.outcome == :uncertain
     refute_receive {:http, _, _}, 300
   end
 
