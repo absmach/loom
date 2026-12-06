@@ -46,6 +46,7 @@ idle(Instance) ->
         Active =/= []
             andalso loom_store:list_by(Store, executions, fun(E) -> lists:member(E#execution.status, [queued, running]) end) =:= []
             andalso lists:all(fun(P) -> timed(P, loom_store:workflow_records(Store, tasks, P#project.id)) end, Active)
+            andalso lists:all(fun(P) -> armed(Instance, Store, P) end, Active)
     catch _:_ -> false
     end.
 
@@ -58,10 +59,29 @@ waits_on_time(Instance, WorkflowId) ->
             {ok, P = #project{status = active}} ->
                 [] =:= [E || E = #execution{status = S} <- loom_store:workflow_records(Store, executions, WorkflowId),
                     lists:member(S, [queued, running])]
-                    andalso timed(P, loom_store:workflow_records(Store, tasks, WorkflowId));
+                    andalso timed(P, loom_store:workflow_records(Store, tasks, WorkflowId))
+                    andalso armed(Instance, Store, P);
             _ -> false
         end
     catch _:_ -> false
+    end.
+
+%% A step commits that it sleeps (the scheduler, that a step is throttled) before
+%% it arms the timer. A skip in between would jump past it to the next one armed,
+%% often the run's own deadline. Each arms before it answers a call, so a run
+%% that still waits on time after these answers has its timers armed.
+armed(Instance, Store, #project{id = Id}) ->
+    {ok, Sup} = loom_project_sup_sup:project_pid(loom_instance:service(Instance, loom_project_sup_sup), Id),
+    Services = supervisor:which_children(Sup),
+    {_, Coordinator, _, _} = lists:keyfind(loom_project_coordinator, 1, Services),
+    {_, Scheduler, _, _} = lists:keyfind(loom_scheduler, 1, Services),
+    _ = [loom_task:get_task(loom_project_coordinator:get_task_pid(Coordinator, T#task.id)) ||
+        T <- loom_store:workflow_records(Store, tasks, Id),
+        lists:member(T#task.status, [sleeping, retry_waiting])],
+    _ = loom_scheduler:status(Scheduler),
+    case loom_store:get(Store, projects, Id) of
+        {ok, P = #project{status = active}} -> timed(P, loom_store:workflow_records(Store, tasks, Id));
+        _ -> false
     end.
 
 %% A run waiting on time alone: some step sleeps, backs off or waits for its rate

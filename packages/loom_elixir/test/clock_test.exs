@@ -16,6 +16,15 @@ defmodule LoomClockTest do
     end
   end
 
+  # Runs until the test lets it finish.
+  defmodule Held do
+    @behaviour Loom.Operation
+    def execute(envelope, %{owner: owner}) do
+      send(owner, {:held, self()})
+      receive do: (:finish -> Loom.Operation.result(envelope, :completed, %{}))
+    end
+  end
+
   @context %{
     schema_version: 1,
     scope: %{application: "sdk", tenant: "t", resource: "clock"},
@@ -36,6 +45,11 @@ defmodule LoomClockTest do
          operations: %{
            {"fixture.record", "1"} => %{
              module: Record,
+             options: %{owner: self()},
+             effect: :read_only
+           },
+           {"fixture.held", "1"} => %{
+             module: Held,
              options: %{owner: self()},
              effect: :read_only
            }
@@ -92,6 +106,41 @@ defmodule LoomClockTest do
       tries == 0 -> {:error, step(snapshot, id).status}
       true -> Process.sleep(10) && await_step(i, run, id, status, tries - 1)
     end
+  end
+
+  test "a run waits on time only once its sleep is armed", %{i: i} do
+    run =
+      submit(
+        i,
+        base("arming", [])
+        |> Loom.Workflow.operation("held", "fixture.held", "1")
+        |> Loom.Workflow.sleep("nap", @day, dependencies: ["held"]),
+        "arming"
+      )
+
+    assert_receive {:held, code}, 5_000
+    # Only the run's deadline is armed.
+    assert Loom.Clock.status().timers == 1
+
+    # The sleep is committed, and its step stuck arming the timer: a skip now
+    # would jump to the run's deadline.
+    :ok = :sys.suspend(:loom_clock)
+
+    asked =
+      try do
+        send(code, :finish)
+        await_step(i, run, "nap", :sleeping)
+        asked = Task.async(fn -> Loom.Clock.waits_on_time?(i, run) end)
+        refute Task.yield(asked, 300)
+        asked
+      after
+        :sys.resume(:loom_clock)
+      end
+
+    assert Task.await(asked)
+    {:ok, _} = Loom.Clock.skip()
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed)
+    assert step(done, "nap").status == :completed
   end
 
   test "advancing the clock ends a day-long sleep and an hour-long wait at once", %{i: i} do
