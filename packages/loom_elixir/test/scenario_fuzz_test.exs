@@ -43,6 +43,15 @@ defmodule LoomScenarioFuzzTest do
     end
   end
 
+  # Records the input a triggered run was started with (the event, or the batch).
+  defmodule Record do
+    @behaviour Loom.Operation
+    def execute(envelope, %{ledger: ledger}) do
+      :ets.insert(ledger, {{:event_run, envelope.workflow_id}, envelope.input["workflow"]})
+      Loom.Operation.result(envelope, :completed, %{}, receipt_ref: "r")
+    end
+  end
+
   defmodule Policy do
     @behaviour Loom.Authorization
     def authorize(_, _, _, _), do: :allow
@@ -116,7 +125,8 @@ defmodule LoomScenarioFuzzTest do
       charges =
         for n <- 1..calls do
           if envelope.input["step"]["rate"],
-            do: {:ok, _} = Loom.Journal.rate_limit(options, "rate-#{n}", "fuzz-rate", wait_ms: 300)
+            do:
+              {:ok, _} = Loom.Journal.rate_limit(options, "rate-#{n}", "fuzz-rate", wait_ms: 300)
 
           {:ok, charge} =
             Loom.Journal.step(
@@ -382,11 +392,17 @@ defmodule LoomScenarioFuzzTest do
       restart_recovery: recovery,
       rate_limits: %{"fuzz-rate" => %{limit: 3, period_ms: 1_000}},
       circuit_breakers: %{
-        "fuzz-dep" => %{failure_threshold: 2, window_ms: 10_000, open_ms: 1_000, max_open_ms: 2_000}
+        "fuzz-dep" => %{
+          failure_threshold: 2,
+          window_ms: 10_000,
+          open_ms: 1_000,
+          max_open_ms: 2_000
+        }
       },
       operations: %{
         {"work", "1"} => %{module: Work, options: options, effect: :idempotent_mutation},
         {"lookup", "1"} => %{module: Lookup, options: options, effect: :read_only},
+        {"record", "1"} => %{module: Record, options: options, effect: :read_only},
         # The shortest lease: an abandoned claim soon goes through the lost-worker rules.
         {"remote", "1"} => %{
           module: Remote,
@@ -434,6 +450,9 @@ defmodule LoomScenarioFuzzTest do
       messages: %{},
       claims: %{},
       schedules: %{},
+      # Published events (id => payload and reply) and which triggers are enabled.
+      events: %{},
+      triggers: %{"t-gold" => true, "t-batch" => true},
       # Operator overrides of the breaker: {state, asked_at, answered_at}.
       overrides: [],
       max_rate: 3,
@@ -445,6 +464,8 @@ defmodule LoomScenarioFuzzTest do
     }
 
     try do
+      triggers(state)
+
       state =
         Enum.reduce(1..actions, state, fn n, state ->
           state = act(state, n)
@@ -494,7 +515,10 @@ defmodule LoomScenarioFuzzTest do
             fail = Enum.random([0, 0, 0, 1, 2])
             retry = if fail > 0, do: [retry: %{max_attempts: 3, initial_delay_ms: 50}], else: []
             undo = if Enum.random(1..3) == 1, do: [compensate: @undo], else: []
-            rate = if Enum.random(1..2) == 1, do: [rate_limits: [%{limiter: "fuzz-rate"}]], else: []
+
+            rate =
+              if Enum.random(1..2) == 1, do: [rate_limits: [%{limiter: "fuzz-rate"}]], else: []
+
             guard = if Enum.random(1..2) == 1, do: [circuit_breaker: "fuzz-dep"], else: []
 
             Loom.Workflow.operation(
@@ -676,7 +700,9 @@ defmodule LoomScenarioFuzzTest do
       {:schedule, 2},
       {:breaker, 2},
       {:rate_limit, 1},
-      {:worker_build, 2}
+      {:worker_build, 2},
+      {:publish, 5},
+      {:toggle_trigger, 1}
     ]
 
     weighted = if durable?(state.spec), do: [{:restart, 2} | weighted], else: weighted
@@ -749,6 +775,105 @@ defmodule LoomScenarioFuzzTest do
   end
 
   defp run_action(:resubmit, %{submissions: []} = state, _), do: {:skip, state}
+
+  # Publish a new event, or deliver one again (as a webhook does), sometimes
+  # with a changed payload under the same ID. Each event keeps, per trigger that
+  # took it, the run it went into (or :batched until its batch starts).
+  defp run_action(:publish, state, n) do
+    case {Map.keys(state.events), :rand.uniform(4)} do
+      {[_ | _] = ids, 1} ->
+        id = Enum.random(ids)
+        %{payload: payload, taken: taken} = state.events[id]
+        changed = :rand.uniform(3) == 1
+        sent = if changed, do: %{payload | "n" => -1}, else: payload
+
+        case publish(state, id, sent) do
+          {:ok, %{runs: runs}} = result ->
+            by = Map.new(runs, &{&1.trigger_id, &1})
+
+            for {trigger, was} <- taken, state.triggers[trigger] do
+              reply = by[trigger]
+
+              ok =
+                cond do
+                  changed ->
+                    match?(%{status: :rejected, reason: :idempotency_conflict}, reply)
+
+                  trigger == "t-gold" ->
+                    match?(%{status: :accepted, workflow_id: ^was}, reply)
+
+                  true ->
+                    match?(%{duplicate: true, status: :batched}, reply) or
+                      (match?(%{duplicate: true, status: :accepted}, reply) and
+                         was in [:batched, reply.workflow_id])
+                end
+
+              unless ok,
+                do:
+                  fail!(
+                    state,
+                    "event #{id} again (changed=#{changed}) gave #{trigger} " <>
+                      "#{inspect(reply)}, it took it as #{inspect(was)}"
+                  )
+            end
+
+            {result, put_in(state.events[id].taken, taken(state, runs, taken))}
+
+          other ->
+            {other, state}
+        end
+
+      _ ->
+        id = "evt-#{n}"
+
+        payload = %{
+          "tier" => Enum.random(["gold", "silver"]),
+          "account" => Enum.random(["a1", "a2"]),
+          "n" => n
+        }
+
+        case publish(state, id, payload) do
+          {:ok, %{runs: runs}} = result ->
+            gold = for r <- runs, r.trigger_id == "t-gold", do: r.status
+            batch = for r <- runs, r.trigger_id == "t-batch", do: r.status
+            wants_gold = state.triggers["t-gold"] and payload["tier"] == "gold"
+
+            unless (wants_gold and gold == [:accepted]) or (not wants_gold and gold == []),
+              do: fail!(state, "event #{id} (#{inspect(payload)}) gave t-gold #{inspect(gold)}")
+
+            unless (state.triggers["t-batch"] and
+                      match?([s] when s in [:batched, :accepted], batch)) or
+                     (not state.triggers["t-batch"] and batch == []),
+                   do: fail!(state, "event #{id} gave t-batch #{inspect(batch)}")
+
+            {result,
+             put_in(state.events[id], %{payload: payload, taken: taken(state, runs, %{})})}
+
+          other ->
+            {other, state}
+        end
+    end
+  end
+
+  # Enable or disable a trigger at its revision.
+  defp run_action(:toggle_trigger, state, n) do
+    id = Enum.random(["t-gold", "t-batch"])
+    {:ok, trigger} = Loom.event_trigger(state.i, state.ctx, id)
+
+    result =
+      Loom.set_event_trigger(
+        state.i,
+        state.ctx,
+        Loom.EventTrigger.change(trigger, "toggle-#{n}", not trigger.enabled, "fuzz")
+      )
+
+    triggers =
+      if match?({:ok, _}, result),
+        do: Map.put(state.triggers, id, not trigger.enabled),
+        else: state.triggers
+
+    {result, %{state | triggers: triggers}}
+  end
 
   # Deploy: make b1, b2 or no build current, sometimes ramping the other build
   # to half the new runs, rolled back once half of two or more of them fail.
@@ -845,7 +970,8 @@ defmodule LoomScenarioFuzzTest do
 
       {kind, command} =
         if :rand.uniform(2) == 1 do
-          {:once, Loom.Schedule.once(d, id, "create-#{n}", %{}, now + Enum.random(0..800), options)}
+          {:once,
+           Loom.Schedule.once(d, id, "create-#{n}", %{}, now + Enum.random(0..800), options)}
         else
           overlap = Enum.random([:allow, :forbid, :buffer_one, :cancel_other])
 
@@ -855,7 +981,11 @@ defmodule LoomScenarioFuzzTest do
              id,
              "create-#{n}",
              %{},
-             [interval_ms: Enum.random(1_000..2_000), start_at_unix_ms: now + 200, overlap: overlap] ++
+             [
+               interval_ms: Enum.random(1_000..2_000),
+               start_at_unix_ms: now + 200,
+               overlap: overlap
+             ] ++
                options
            )}
         end
@@ -874,17 +1004,6 @@ defmodule LoomScenarioFuzzTest do
 
       {result, %{state | schedules: schedules}}
     end
-  end
-
-  defp submit_options(n) do
-    [
-      {5, :delay_ms, fn -> Enum.random(50..1_500) end},
-      {5, :ttl_ms, fn -> Enum.random(1_000..3_000) end},
-      {3, :priority, fn -> Enum.random([:low, :normal, :high, :critical]) end},
-      {5, :tags, fn -> ["fuzz", "t#{rem(n, 3)}"] end}
-    ]
-    |> Enum.filter(fn {one_in, _, _} -> :rand.uniform(one_in) == 1 end)
-    |> Enum.map(fn {_, key, value} -> {key, value.()} end)
   end
 
   # Pause or resume a definition that recurs (children, the shared name):
@@ -921,43 +1040,6 @@ defmodule LoomScenarioFuzzTest do
        })
      ), state}
   end
-
-  defp pinned(state, setting, {:ok, %{workflow_id: run}}) do
-    {:ok, snap} = Reads.get(state.i, state.ctx, run)
-
-    allowed =
-      case setting.ramp do
-        %{build: ramp} -> [setting.current, ramp]
-        _ -> [setting.current]
-      end
-
-    unless snap.worker_build in allowed,
-      do: fail!(state, "#{run} pinned to #{inspect(snap.worker_build)}; the setting allows #{inspect(allowed)}")
-  end
-
-  defp pinned(_, _, _), do: :ok
-
-  # A paused definition refuses (reject) or holds (hold) a new run: held, it
-  # has started no step.
-  defp held(state, %{paused: true, mode: :reject}, result) do
-    unless match?({:error, %{code: :definition_paused}}, result),
-      do: fail!(state, "a rejecting paused definition accepted a run: #{inspect(result)}")
-  end
-
-  defp held(state, %{paused: true, mode: :hold}, {:ok, %{workflow_id: run}}) do
-    {:ok, snap} = Reads.get(state.i, state.ctx, run)
-
-    # A hold with max_hold_ms may already have expired (cancelled, unstarted).
-    unless snap.status in [:held, :cancelled] and Enum.all?(snap.steps, &(&1.attempt_count == 0)),
-      do: fail!(state, "a run submitted under a definition hold is #{snap.status}")
-  end
-
-  defp held(state, %{paused: true, mode: :hold}, result) do
-    unless match?({:error, %{code: :definition_hold_full}}, result),
-      do: fail!(state, "a held submission returned #{inspect(result)}")
-  end
-
-  defp held(_, _, _), do: :ok
 
   defp run_action(:resubmit, state, _) do
     {command, receipt} = Enum.random(state.submissions)
@@ -1164,7 +1246,8 @@ defmodule LoomScenarioFuzzTest do
   end
 
   defp run_action(:rewind, state, n) do
-    case snapshots(state) |> Enum.filter(&(&1.status in @terminal)) do
+    case snapshots(state)
+         |> Enum.filter(&(&1.status in @terminal and &1.name != "fuzz-trigger")) do
       [] ->
         {:skip, state}
 
@@ -1319,6 +1402,172 @@ defmodule LoomScenarioFuzzTest do
     {{:ok, :restarted}, %{state | i: start(state.spec)}}
   end
 
+  defp submit_options(n) do
+    [
+      {5, :delay_ms, fn -> Enum.random(50..1_500) end},
+      {5, :ttl_ms, fn -> Enum.random(1_000..3_000) end},
+      {3, :priority, fn -> Enum.random([:low, :normal, :high, :critical]) end},
+      {5, :tags, fn -> ["fuzz", "t#{rem(n, 3)}"] end}
+    ]
+    |> Enum.filter(fn {one_in, _, _} -> :rand.uniform(one_in) == 1 end)
+    |> Enum.map(fn {_, key, value} -> {key, value.()} end)
+  end
+
+  defp pinned(state, setting, {:ok, %{workflow_id: run}}) do
+    {:ok, snap} = Reads.get(state.i, state.ctx, run)
+
+    allowed =
+      case setting.ramp do
+        %{build: ramp} -> [setting.current, ramp]
+        _ -> [setting.current]
+      end
+
+    unless snap.worker_build in allowed,
+      do:
+        fail!(
+          state,
+          "#{run} pinned to #{inspect(snap.worker_build)}; the setting allows #{inspect(allowed)}"
+        )
+  end
+
+  defp pinned(_, _, _), do: :ok
+
+  # Fold a publish reply into what each trigger took: a run, once known, never changes.
+  defp taken(state, runs, taken) do
+    Enum.reduce(runs, taken, fn
+      %{status: :accepted, trigger_id: t, workflow_id: run}, acc ->
+        case acc[t] do
+          old when old in [nil, :batched] -> Map.put(acc, t, run)
+          ^run -> acc
+          old -> fail!(state, "trigger #{t} reported run #{run}, earlier #{old}")
+        end
+
+      %{status: :batched, trigger_id: t}, acc ->
+        Map.put_new(acc, t, :batched)
+
+      _, acc ->
+        acc
+    end)
+  end
+
+  defp publish(state, id, payload),
+    do:
+      Loom.publish_event(state.i, state.ctx, %{event_id: id, type: "fuzz.event", payload: payload})
+
+  # A plain trigger for gold events, and one that batches every event per account.
+  defp triggers(state) do
+    d =
+      new("fuzz-trigger")
+      |> Loom.Workflow.operation("record", "record", "1", input: %{})
+      |> Loom.Workflow.operation("after", "work", "1",
+        input: %{"name" => "after", "fail" => 0},
+        dependencies: ["record"]
+      )
+
+    {:ok, _} =
+      Loom.create_event_trigger(
+        state.i,
+        state.ctx,
+        Loom.EventTrigger.create(d, "t-gold", "trigger-gold", "fuzz.event",
+          filter: [Loom.EventTrigger.filter(["tier"], "gold")],
+          reason: "fuzz"
+        )
+      )
+
+    {:ok, _} =
+      Loom.create_event_trigger(
+        state.i,
+        state.ctx,
+        Loom.EventTrigger.create(d, "t-batch", "trigger-batch", "fuzz.event",
+          batch: %{max_size: 3, timeout_ms: 1_000, key: ["account"]},
+          reason: "fuzz"
+        )
+      )
+  end
+
+  # What the triggered runs recorded, once every event a batch took is in one
+  # (a batch opened late in the seed may still be starting), or at the deadline.
+  defp recorded_events(state, deadline) do
+    recorded =
+      Map.new(:ets.match_object(state.ledger, {{:event_run, :_}, :_}), fn {{_, run}, input} ->
+        {run, input}
+      end)
+
+    ids = for {_, %{"events" => events}} <- recorded, e <- events, into: MapSet.new(), do: e["id"]
+
+    waiting =
+      for {id, %{taken: %{"t-batch" => _}}} <- state.events, not MapSet.member?(ids, id), do: id
+
+    if waiting != [] and System.monotonic_time(:millisecond) < deadline do
+      Process.sleep(100)
+      recorded_events(state, deadline)
+    else
+      recorded
+    end
+  end
+
+  # Every event a batch took is in exactly one batch run, with its account's
+  # events only, never more than max_size; every run a publish reported for an
+  # event (gold or batch, first delivery or again) got that event.
+  defp check_events_delivered(state) do
+    recorded = recorded_events(state, System.monotonic_time(:millisecond) + 10_000)
+    batched = for {_, input} <- recorded, input["trigger_id"] == "t-batch", do: input
+
+    for input <- batched do
+      events = input["events"]
+      key = input["batch"]["key"]
+
+      unless length(events) in 1..3 and Enum.all?(events, &(&1["payload"]["account"] == key)),
+        do: fail!(state, "a batch run got #{inspect(input)}")
+    end
+
+    counts = batched |> Enum.flat_map(& &1["events"]) |> Enum.frequencies_by(& &1["id"])
+
+    for {id, %{taken: taken}} <- state.events,
+        Map.has_key?(taken, "t-batch"),
+        Map.get(counts, id, 0) != 1 do
+      fail!(state, "event #{id} is in #{Map.get(counts, id, 0)} batch runs")
+    end
+
+    for {id, %{taken: taken}} <- state.events, {trigger, run} <- taken, is_binary(run) do
+      ids =
+        case recorded[run] do
+          %{"event" => %{"id" => one}} -> [one]
+          %{"events" => events} -> Enum.map(events, & &1["id"])
+          nil -> []
+        end
+
+      unless id in ids,
+        do:
+          fail!(
+            state,
+            "#{trigger} reported run #{run} for event #{id}, which recorded #{inspect(recorded[run])}"
+          )
+    end
+  end
+
+  # A paused definition refuses (reject) or holds (hold) a new run: held, it
+  # has started no step.
+  defp held(state, %{paused: true, mode: :reject}, result) do
+    unless match?({:error, %{code: :definition_paused}}, result),
+      do: fail!(state, "a rejecting paused definition accepted a run: #{inspect(result)}")
+  end
+
+  defp held(state, %{paused: true, mode: :hold}, {:ok, %{workflow_id: run}}) do
+    {:ok, snap} = Reads.get(state.i, state.ctx, run)
+
+    # A hold with max_hold_ms may already have expired (cancelled, unstarted).
+    unless snap.status in [:held, :cancelled] and Enum.all?(snap.steps, &(&1.attempt_count == 0)),
+      do: fail!(state, "a run submitted under a definition hold is #{snap.status}")
+  end
+
+  defp held(state, %{paused: true, mode: :hold}, result) do
+    unless match?({:error, %{code: :definition_hold_full}}, result),
+      do: fail!(state, "a held submission returned #{inspect(result)}")
+  end
+
+  defp held(_, _, _), do: :ok
+
   # A rewind or fork command: random journal mode and, sometimes, a corrected
   # input for one operation step, which the new run's definition then carries.
   defp again_command(state, snap, step, id) do
@@ -1415,7 +1664,7 @@ defmodule LoomScenarioFuzzTest do
   end
 
   defp live(state) do
-    case Enum.reject(snapshots(state), &(&1.status in @terminal)) do
+    case Enum.reject(snapshots(state), &(&1.status in @terminal or &1.name == "fuzz-trigger")) do
       [] -> :none
       live -> {:ok, Enum.random(live)}
     end
@@ -1446,7 +1695,11 @@ defmodule LoomScenarioFuzzTest do
           [Reads.pending(state.i, state.ctx, built(%{workflow_id: snap.workflow_id}, build))],
         a <- attempts do
       unless placed?(state, snap.workflow_id, build),
-        do: fail!(state, "#{a.attempt_id} of #{snap.workflow_id} was offered to build #{inspect(build)}")
+        do:
+          fail!(
+            state,
+            "#{a.attempt_id} of #{snap.workflow_id} was offered to build #{inspect(build)}"
+          )
 
       {snap.workflow_id, a.attempt_id}
     end
@@ -1468,7 +1721,11 @@ defmodule LoomScenarioFuzzTest do
   # unpause (an action, never concurrent) lets one offer again, while a
   # breakpoint may pause a run at any moment.
   defp offered_while_paused(state) do
-    paused = for snap <- snapshots(state), snap.status == :paused, into: MapSet.new(), do: snap.workflow_id
+    paused =
+      for snap <- snapshots(state),
+          snap.status == :paused,
+          into: MapSet.new(),
+          do: snap.workflow_id
 
     {:ok, %{attempts: found}} =
       Reads.discover(state.i, state.ctx, %{
@@ -1476,7 +1733,8 @@ defmodule LoomScenarioFuzzTest do
         limit: 64
       })
 
-    for a <- found, MapSet.member?(paused, a.workflow_id),
+    for a <- found,
+        MapSet.member?(paused, a.workflow_id),
         do: fail!(state, "discovery offered #{a.attempt_id} of paused run #{a.workflow_id}")
   end
 
@@ -1491,7 +1749,8 @@ defmodule LoomScenarioFuzzTest do
 
       {:ok, reply} = result ->
         unless placed,
-          do: fail!(state, "build #{inspect(build)} claimed #{attempt} of #{run}, pinned elsewhere")
+          do:
+            fail!(state, "build #{inspect(build)} claimed #{attempt} of #{run}, pinned elsewhere")
 
         # A lapsed claim its worker never started is offered again; a started
         # attempt never is.
@@ -1506,7 +1765,12 @@ defmodule LoomScenarioFuzzTest do
         unless again == {:ok, reply},
           do: fail!(state, "repeating claim #{attempt} gave #{inspect(again)}")
 
-        rival = Loom.Workers.claim(state.i, state.ctx, built(%{command | claim_id: "rival-#{n}"}, build))
+        rival =
+          Loom.Workers.claim(
+            state.i,
+            state.ctx,
+            built(%{command | claim_id: "rival-#{n}"}, build)
+          )
 
         unless match?({:error, _}, rival),
           do: fail!(state, "a rival claim on #{attempt} gave #{inspect(rival)}")
@@ -1583,7 +1847,11 @@ defmodule LoomScenarioFuzzTest do
     case Reads.pending(state.i, state.ctx, built(%{workflow_id: run}, build)) do
       {:ok, %{attempts: attempts}} ->
         for a <- attempts do
-          command = %{workflow_id: run, attempt_id: a.attempt_id, claim_id: "settle-#{a.attempt_id}"}
+          command = %{
+            workflow_id: run,
+            attempt_id: a.attempt_id,
+            claim_id: "settle-#{a.attempt_id}"
+          }
 
           with {:ok, _} <- Loom.Workers.claim(state.i, state.ctx, built(command, build)),
                {:ok, _} = start <- Loom.Workers.start(state.i, state.ctx, command) do
@@ -1731,7 +1999,10 @@ defmodule LoomScenarioFuzzTest do
             reason: "settle"
           })
 
-        %{state | overrides: state.overrides ++ [{:auto, asked, System.system_time(:millisecond)}]}
+        %{
+          state
+          | overrides: state.overrides ++ [{:auto, asked, System.system_time(:millisecond)}]
+        }
       else
         state
       end
@@ -1740,7 +2011,12 @@ defmodule LoomScenarioFuzzTest do
       {:ok, snap} = Reads.schedule(state.i, state.ctx, id)
 
       if snap.enabled,
-        do: Loom.set_schedule(state.i, state.ctx, Loom.Schedule.change(snap, "settle-#{id}", false, "settle"))
+        do:
+          Loom.set_schedule(
+            state.i,
+            state.ctx,
+            Loom.Schedule.change(snap, "settle-#{id}", false, "settle")
+          )
     end
 
     # Every definition resumes, so held runs are released.
@@ -1760,6 +2036,7 @@ defmodule LoomScenarioFuzzTest do
     end
 
     for {_, claim} <- state.claims, do: finish(state, claim, 0)
+    if state.events != %{}, do: Process.sleep(1_500)
     settle(%{state | claims: %{}}, 1)
   end
 
@@ -1975,6 +2252,7 @@ defmodule LoomScenarioFuzzTest do
     check_remote(state, snaps)
     check_overrides(state, snaps)
     check_rate(state, snaps)
+    check_events_delivered(state)
 
     for snap <- Map.values(snaps),
         snap.status == :completed,
@@ -2127,7 +2405,10 @@ defmodule LoomScenarioFuzzTest do
         Map.get(step, :reused) != true,
         a <- step.attempts,
         is_integer(a.queued_at_unix_ms) and a.queued_at_unix_ms < at do
-      fail!(state, "#{snap.workflow_id} queued #{a.attempt_id} at #{a.queued_at_unix_ms}, before its start at #{at}")
+      fail!(
+        state,
+        "#{snap.workflow_id} queued #{a.attempt_id} at #{a.queued_at_unix_ms}, before its start at #{at}"
+      )
     end
   end
 
@@ -2221,7 +2502,8 @@ defmodule LoomScenarioFuzzTest do
           end)
 
         if length(unfinished) > 1,
-          do: fail!(state, "schedule #{id} forbids overlap but runs #{inspect(unfinished)} overlap")
+          do:
+            fail!(state, "schedule #{id} forbids overlap but runs #{inspect(unfinished)} overlap")
       end
     end
   end
@@ -2536,11 +2818,16 @@ defmodule LoomScenarioFuzzTest do
     rated = length(guarded_attempts(state, by_run, &(&1[:rate_limits] != nil)))
     {:ok, %{circuit_breakers: [breaker]}} = Reads.circuit_breakers(state.i, state.ctx)
 
+    triggered =
+      :ets.match_object(state.ledger, {{:event_run, :_}, :_})
+      |> Enum.frequencies_by(fn {_, input} -> input["trigger_id"] end)
+
     IO.puts(
       "seed #{state.seed}: #{map_size(state.runs)} runs (#{kinds}) cached=#{cached} " <>
         "recovery=#{state.spec[:restart_recovery]} #{finals} " <>
         "guarded=#{guarded} opened=#{breaker.opened_count} rated=#{rated} " <>
-        "reports=#{ignored} | #{actions}"
+        "events=#{map_size(state.events)} gold=#{triggered["t-gold"] || 0} " <>
+        "batches=#{triggered["t-batch"] || 0} reports=#{ignored} | #{actions}"
     )
   end
 
