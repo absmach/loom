@@ -249,7 +249,8 @@ dispatch_active(T, Entry, Next, S) ->
                     ok = loom_task:with_execution(Pid, start_running, Intent#execution{status = running,
                         started_at = loom_clock:now_ms(), result = (loom_remote:initialize(Registration, Intent#execution.result))#{intent => Envelope,
                             adapter => #{module => Module, protocol_version => 1, dispatch => maps:get(dispatch, Registration, execute),
-                                inspection_supported => maps:get(dispatch, Registration, execute) =:= remote orelse erlang:function_exported(Module, inspect, 2),
+                                inspection_supported => maps:get(dispatch, Registration, execute) =:= remote orelse erlang:function_exported(Module, inspect, 2)
+                                    orelse maps:get(effect, Registration) =:= read_only,
                                 cancellation_supported => maps:get(dispatch, Registration, execute) =:= remote orelse erlang:function_exported(Module, cancel, 3)}}}),
                     %% The attempt is queued for remote workers now: wake those waiting.
                     case maps:get(dispatch, Registration, execute) of

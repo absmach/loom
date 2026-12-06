@@ -152,7 +152,7 @@ adapter(Action, E = #execution{result = #{intent := Envelope, adapter := #{modul
             case Effect =:= maps:get(effect, Envelope) andalso
                  maps:get(dispatch, Entry, execute) =:= maps:get(dispatch, Adapter, execute) of
                 true when map_get(dispatch, Adapter) =:= remote -> {ok, Entry};
-                true -> supported(Action, Module, E#execution.result, recovery_options(E, Entry)); false -> {error, incompatible_adapter}
+                true -> supported(Action, Module, Effect, E#execution.result, recovery_options(E, Entry)); false -> {error, incompatible_adapter}
             end;
         _ -> {error, incompatible_adapter}
     end;
@@ -196,15 +196,18 @@ request_event(cancel_effect) -> operation_cancellation_requested.
 unsupported(reconcile) -> inspection_unsupported;
 unsupported(cancel_effect) -> cancellation_unsupported.
 
-supported(cancel_effect, _, #{cancellation := _}, _) -> {error, effect_cancellation_requested};
-supported(cancel_effect, _, #{adapter := Adapter}, _) when not is_map_key(cancellation_supported, Adapter) ->
+supported(cancel_effect, _, _, #{cancellation := _}, _) -> {error, effect_cancellation_requested};
+supported(cancel_effect, _, _, #{adapter := Adapter}, _) when not is_map_key(cancellation_supported, Adapter) ->
     {error, cancellation_unsupported};
-supported(cancel_effect, _, #{adapter := #{cancellation_supported := false}}, _) ->
+supported(cancel_effect, _, _, #{adapter := #{cancellation_supported := false}}, _) ->
     {error, cancellation_unsupported};
-supported(Action, Module, _, Entry) ->
+supported(Action, Module, Effect, _, Entry) ->
     {Function, Arity} = case Action of reconcile -> {inspect, 2}; cancel_effect -> {cancel, 3} end,
-    case erlang:function_exported(Module, Function, Arity) of
-        true -> {ok, Entry}; false -> {error, unsupported(Action)}
+    case {erlang:function_exported(Module, Function, Arity), Action, Effect} of
+        {true, _, _} -> {ok, Entry};
+        %% A read declared free of effects is safe to repeat: Loom answers for it.
+        {false, reconcile, read_only} -> {ok, Entry#{read_only_inspection => true}};
+        _ -> {error, unsupported(Action)}
     end.
 
 invoke(cancel_effect, Envelope, _, #{dispatch := remote, remote_options := Options}) ->
@@ -230,6 +233,10 @@ invoke(reconcile, Envelope, Command, #{dispatch := remote, remote_options := Opt
                 false -> {ok, loom_remote:inspect(Options, Envelope)}
             end
     end;
+invoke(reconcile, Envelope, _, #{read_only_inspection := true}) ->
+    {ok, (maps:with([schema_version, instance_id, scope, workflow_id, task_id, attempt_id,
+        operation_id, generation, input_digest], Envelope))#{outcome => safely_retryable,
+        output => #{}, receipt_ref => <<"loom:read-only">>}};
 invoke(Action, Envelope, Command, #{module := Module, options := Options}) ->
     try case Action of
         reconcile -> Module:inspect(Envelope, Options);

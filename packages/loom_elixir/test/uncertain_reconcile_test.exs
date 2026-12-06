@@ -50,6 +50,12 @@ defmodule LoomUncertainReconcileTest do
     end
   end
 
+  # A read without inspect/2: repeating it is safe by its declared effect.
+  defmodule Read do
+    @behaviour Loom.Operation
+    def execute(envelope, _), do: Loom.Operation.result(envelope, :completed, %{"read" => true})
+  end
+
   # A journaled step making one call once the test lets it go.
   defmodule Note do
     @behaviour Loom.Operation
@@ -97,6 +103,7 @@ defmodule LoomUncertainReconcileTest do
              effect: :idempotent_mutation
            },
            {"decline", "1"} => %{module: Decline, options: %{}, effect: :idempotent_mutation},
+           {"read", "1"} => %{module: Read, options: %{}, effect: :read_only},
            {"note", "1"} => %{
              module: Note,
              options: %{owner: self()},
@@ -160,6 +167,29 @@ defmodule LoomUncertainReconcileTest do
 
     {:ok, waiting} = Loom.Testing.await_status(i, @context, run, :waiting_for_approval)
     assert [%{status: :completed}, %{status: :waiting_gate}] = waiting.steps
+  end
+
+  test "a read-only attempt without inspection is safe to retry by its declared effect" do
+    i = start(:safely_retryable)
+    {:ok, _} = Loom.Testing.inject_fault(i, %{kind: :outcome, step: "pay", outcome: :uncertain})
+
+    d =
+      Loom.Workflow.new("read", definition_version: "1", policy_version: "1", limits: @limits)
+      |> Loom.Workflow.operation("pay", "read", "1", input: %{})
+
+    {:ok, %{workflow_id: run}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "r", "r", %{}))
+
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :suspended)
+    snap = check(i, run)
+    checked = hd(hd(snap.steps).attempts).reconciliation
+    assert checked.outcome == :safely_retryable and checked.supported
+
+    assert {:ok, _} =
+             Loom.retry(i, @context, Loom.Workflow.retry(snap, "pay", attempt(snap), "r"))
+
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed)
+    assert hd(done.steps).output == %{"read" => true}
   end
 
   test "an attempt inspected as failed is not retryable; the run stays suspended until cancelled" do
