@@ -513,6 +513,18 @@ defmodule LoomRewindTest do
       Loom.Testing.await_status(i, @context, reply.workflow_id, :completed, timeout: 10_000)
   end
 
+  test "a held run with a loop can be read before its steps exist", %{i: i} do
+    d = definition([{"a", []}, {:loop, "l", ["a"]}])
+
+    {:ok, %{workflow_id: run}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "lh", "lh", %{}, delay_ms: 60_000))
+
+    assert {:ok, %{status: :held, steps: steps}} = Loom.get(i, @context, run)
+    assert Enum.all?(steps, &(&1.status == :waiting_dependencies))
+    repair = Enum.find(steps, &(&1.id == "@loop/l/2/generate")).repair
+    assert %{status: :waiting, repairs_used: 0} = repair
+  end
+
   test "rewinding from a loop runs all its iterations again", %{i: i} do
     # The fixture's verify step never satisfies the loop, so the run fails in it.
     d = definition([{"a", []}, {:loop, "l", ["a"]}])

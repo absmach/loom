@@ -136,8 +136,12 @@ attempt_projection(_) -> #{status => not_applicable}.
 
 step_projection(P, #{repair := Policy, id := StepId}, Attempts, Store) ->
     W = loom_workflow:metadata(P),
-    {ok, T} = loom_store:get(Store, tasks, maps:get(StepId, maps:get(task_ids, W))),
-    Decision = case lists:reverse(T#task.execution_history) of
+    %% A held run (delayed start, paused definition, flow control) has no tasks yet.
+    History = case loom_store:get(Store, tasks, maps:get(StepId, maps:get(task_ids, W))) of
+        {ok, T} -> T#task.execution_history;
+        _ -> []
+    end,
+    Decision = case lists:reverse(History) of
         [#{repair_decision := D} | _] -> D;
         _ -> case lists:reverse(Attempts) of
             [#execution{result = #{repair := R}} | _] -> public(R);
