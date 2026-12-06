@@ -255,6 +255,42 @@ defmodule LoomUncertainReconcileTest do
     {:ok, _} = Loom.Testing.await_status(i, @context, run, :cancelled)
   end
 
+  # Inspection settled the attempt: its effect no longer matters, whether or
+  # not it is retried. Once its run is cancelled nothing will retry it, so it
+  # must not keep an outstanding-operation slot (or new work is denied forever).
+  test "an attempt inspected as safe to repeat releases its outstanding slot" do
+    i = start(:safely_retryable)
+    {run, _} = uncertain_run(i)
+    {:ok, current} = Loom.outstanding_capacity(i, @context)
+
+    {:ok, _} =
+      Loom.set_outstanding_capacity(i, @context, %{
+        schema_version: 1,
+        command_id: "one",
+        expected_revision: current.revision,
+        max_outstanding: 1,
+        reason: "one at a time"
+      })
+
+    snap = check(i, run)
+    assert hd(hd(snap.steps).attempts).capacity.status == :released
+
+    assert {:ok, _} =
+             Loom.cancel(i, @context, Loom.Workflow.cancellation(snap, "stop", "operator"))
+
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :cancelled)
+    assert hd(hd(done.steps).attempts).capacity.status == :released
+
+    d =
+      Loom.Workflow.new("next", definition_version: "1", policy_version: "1", limits: @limits)
+      |> Loom.Workflow.operation("read", "read", "1", input: %{})
+
+    {:ok, %{workflow_id: next}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "n", "n", %{}))
+
+    assert {:ok, _} = Loom.Testing.await_status(i, @context, next, :completed)
+  end
+
   # A journaled step whose worker dies mid-call while the run is already
   # stopping is not retried: the step fails and its attempt stays uncertain.
   # Nothing will run that attempt again, so it must not keep the run, once

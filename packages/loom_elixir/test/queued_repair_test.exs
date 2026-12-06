@@ -133,6 +133,66 @@ defmodule LoomQueuedRepairTest do
     assert :loom_store.held_count(store(i)) == held - 2
   end
 
+  # v0.2.0 recorded an uncertain attempt that inspection found safe to repeat as
+  # holding its slot, kept for good once its run ended. A start writes it again,
+  # so the slot it recorded follows the current rule.
+  @tag :postgres
+  test "an instance start releases the slot an inspected attempt recorded", c do
+    i = start(c.spec)
+    run = submit(i, "inspected")
+    snap = wait_for(i, run, "w", :waiting_signal)
+    {:ok, _} = Loom.cancel(i, @context, Loom.Workflow.cancellation(snap, "stop", "test"))
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :cancelled)
+
+    store = store(i)
+    id = :loom_store.next_id(store, "execution")
+    now = System.system_time(:millisecond)
+    certificate = %{outcome: :safely_retryable, output: %{}, receipt_ref: "r"}
+
+    inspected =
+      execution(
+        id: id,
+        project_id: run,
+        task_id: step_task(i, run, "a"),
+        attempt: 2,
+        status: :uncertain,
+        queued_at: now,
+        heartbeat_at: now,
+        result: %{
+          capacity: %{reserved: true},
+          intent: %{},
+          reconciliation: %{status: :checked, outcome: :safely_retryable},
+          operation_result: certificate
+        }
+      )
+
+    :ok = :loom_store.put(store, :executions, inspected)
+    released = :loom_store.held_count(store)
+
+    # The row as v0.2.0 wrote it.
+    {:loom_store_pg, %{instance: instance}} = store
+
+    :loom_store.transaction(store, fn ->
+      {:ok, 1} =
+        :loom_pg_tx.query(
+          store,
+          "UPDATE loom.attempts SET capacity_held=true WHERE instance_id=$1 AND attempt_id=$2",
+          [instance, id]
+        )
+    end)
+
+    assert :loom_store.held_count(store) == released + 1
+
+    :ok = stop_supervised(:loom)
+    i = start(c.spec)
+
+    Enum.find_value(1..200, fn _ ->
+      :loom_store.held_count(store(i)) == released || (Process.sleep(25) && nil)
+    end) || flunk("the slot was never released")
+
+    assert status(i, id) == :uncertain
+  end
+
   @tag :postgres
   test "an instance start cancels them", c do
     i = start(c.spec)

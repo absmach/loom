@@ -131,7 +131,9 @@ receiver. The host still owns transport, polling, verification and supervision.
 **Local worker capacity** limits local concurrent execution. Setting it to zero
 pauses new local worker starts; active work continues. **Outstanding-operation
 capacity** limits unresolved admitted operations, including work that has outlived
-a local worker. These limits are shared across scopes in an instance and require
+a local worker. An uncertain attempt holds its slot until it is settled: by an
+inspection's definite outcome, by an inspection that finds it safe to repeat
+(whether or not it is then retried), or by an operator's resolution. These limits are shared across scopes in an instance and require
 separate administrative permissions to change.
 
 **Flow control** is declared on a definition and limits runs per key, a value taken

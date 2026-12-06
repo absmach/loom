@@ -19,6 +19,12 @@ undispatched(#execution{status = Status, result = R}) ->
 
 held(#execution{result = #{capacity := #{reserved := false}}}) -> false;
 held(#execution{status = Status}) when Status =:= queued; Status =:= running -> true;
+%% Inspection found the attempt safe to repeat (loom_continuation:certificate/1):
+%% its effect no longer matters, whether or not it is ever retried, so it is no
+%% longer unresolved work. Without this a run cancelled (or failed) after such a
+%% check kept the slot for good. The result stays while the attempt is checked again.
+held(#execution{status = uncertain, result = #{reconciliation := #{outcome := safely_retryable},
+        operation_result := #{outcome := safely_retryable, receipt_ref := _}}}) -> false;
 held(#execution{status = uncertain, result = #{intent := _}}) -> true;
 held(#execution{status = uncertain, result = #{capacity := #{reserved := true}}}) -> false;
 %% A legacy uncertain record without dispatch evidence cannot prove no work ran.

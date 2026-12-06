@@ -1573,7 +1573,9 @@ step will dispatch: its run or step has finished, or its step has a later attemp
 v0.2.0 could leave such an attempt when a pause landed as a step was admitted; it
 held an outstanding-operation slot and kept its run from being cancelled. It was
 never invoked, so there is nothing to reconcile, and the instance logs how many it
-cancelled.
+cancelled. v0.2.0 also kept the slot of an uncertain attempt that inspection had
+found safe to repeat, for good once its run ended; with PostgreSQL a start
+releases those slots too, and logs how many.
 
 The run records `workflow_recovered` (with the replaced attempt ids) or
 `workflow_reattached`. The same limits apply as at any time: the per-step attempt

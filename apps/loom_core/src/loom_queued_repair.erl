@@ -6,17 +6,39 @@
 %% whose run or step has finished, or whose step has a later attempt. It was
 %% never invoked (an attempt is marked running, with its intent, first), so
 %% there is nothing to reconcile. Repeating the repair changes nothing.
+%%
+%% PostgreSQL also keeps, per attempt, whether it holds a slot as the rule was
+%% when the attempt was written. Up to v0.2.0 an uncertain attempt inspection
+%% found safe to repeat held its slot, kept for good once its run ended
+%% (loom_store_accounting:held/1). Each start writes such an attempt again
+%% unchanged, so its recorded slot follows the current rule.
 -module(loom_queued_repair).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([run/1]).
 
 run(Options) ->
     Store = loom_services:store(Options),
-    Runs = lists:usort([E#execution.project_id || E <- loom_store:queued_held_attempts(Store)]),
+    Runs = lists:usort([E#execution.project_id || E <- loom_store:held_attempts(Store, queued)]),
     case lists:sum([repair(Store, Id) || Id <- Runs]) of
         0 -> ok;
         N -> logger:notice("loom: cancelled ~b queued attempt(s) no step will dispatch", [N])
+    end,
+    case lists:sum([release(Store, E#execution.id) || E <- loom_store:held_attempts(Store, uncertain)]) of
+        0 -> ok;
+        R -> logger:notice("loom: released ~b outstanding slot(s) of attempts inspected as safe to repeat", [R])
     end.
+
+release(Store, Id) ->
+    loom_store:transaction(Store, fun() ->
+        case loom_store:get(Store, executions, Id) of
+            {ok, E = #execution{status = uncertain}} ->
+                case loom_store_accounting:held(E) of
+                    true -> 0;
+                    false -> ok = loom_store:put(Store, executions, E), 1
+                end;
+            _ -> 0
+        end
+    end).
 
 repair(Store, Id) ->
     loom_store:transaction(Store, fun() ->
