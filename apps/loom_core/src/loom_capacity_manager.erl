@@ -30,7 +30,9 @@
     rotation = [],
     costs = #{},
     global_budget = infinity,
-    project_budgets = #{}
+    project_budgets = #{},
+    %% Writes the history notes (log_event/3), so no call waits on the store.
+    notes = undefined
 }).
 
 start_link() ->
@@ -117,6 +119,7 @@ init(Options) ->
     end,
     {ok, #state{
         store = Store,
+        notes = notes_writer(Store),
         control_options = Options,
         control = Control,
         max_workers = case Control of undefined -> maps:get(max_workers, Options, 4); _ -> maps:get(max_workers, Control) end,
@@ -200,7 +203,7 @@ handle_call({request, ProjectId, TaskId, Requester, Priority, Owner}, _From, Sta
                     {reply, {granted, Ref}, State1};
                 false ->
                     State1 = enqueue(Request, State),
-                    log_event(State#state.store, Request, capacity_queued),
+                    log_event(State#state.notes, Request, capacity_queued),
                     {reply, {queued, Ref}, State1}
             end
     end;
@@ -281,7 +284,7 @@ handle_info(_Message, State) ->
     {noreply, State}.
 
 grant(Request = #{ref := Ref}, State) ->
-    log_event(State#state.store, Request, capacity_granted),
+    log_event(State#state.notes, Request, capacity_granted),
     State#state{active = maps:put(Ref, Request, State#state.active)}.
 
 enqueue(Request = #{project_id := ProjectId}, State) ->
@@ -370,19 +373,37 @@ budget_available(ProjectId, State) ->
 below(_Cost, infinity) -> true;
 below(Cost, Budget) -> Cost < Budget.
 
-%% A history note only: a store that sheds it must not crash this service,
-%% which would restart the instance; the admission itself stands.
-log_event(Store, Request, Type) ->
-    loom_api:background(fun() -> log_event_now(Store, Request, Type) end, ok).
+%% A history note only. Every step's admission goes through this service, so
+%% it never waits on the store for one: an overloaded store would hold each
+%% call past its callers' timeout, crashing their runs' schedulers (and
+%% suspending the runs on restart). The notes are written in order by their
+%% own process; one the store sheds is skipped, and the admission stands.
+log_event(Notes, Request, Type) ->
+    Notes ! {note, Request, Type, loom_clock:now_ms() div 1000},
+    ok.
 
-log_event_now(Store, Request, Type) ->
+%% Linked: a store failure it does not skip stops this service, as it did when
+%% the notes were written here. It also ends with this service, however it stops.
+notes_writer(Store) ->
+    Manager = self(),
+    spawn_link(fun() -> notes(Store, monitor(process, Manager)) end).
+
+notes(Store, Manager) ->
+    receive
+        {note, Request, Type, At} ->
+            loom_api:background(fun() -> log_event_now(Store, Request, Type, At) end, ok),
+            notes(Store, Manager);
+        {'DOWN', Manager, process, _, _} -> ok
+    end.
+
+log_event_now(Store, Request, Type, At) ->
     _ = loom_store:append_event(Store, #event{
         id = loom_store:next_event_id(Store),
         project_id = maps:get(project_id, Request),
         task_id = maps:get(task_id, Request),
         type = Type,
         payload = #{requester => maps:get(requester, Request)},
-        at = (loom_clock:now_ms() div 1000)
+        at = At
     }),
     ok.
 
