@@ -26,6 +26,7 @@ defmodule LoomScenarioFuzzTest do
     def circuit_breakers(i, c), do: retry(fn -> Loom.circuit_breakers(i, c) end)
     def rate_limits(i, c), do: retry(fn -> Loom.rate_limits(i, c) end)
     def worker_build(i, c), do: retry(fn -> Loom.worker_build(i, c) end)
+    def stream(i, c, id, options), do: retry(fn -> Loom.stream(i, c, id, options) end)
     def discover(i, c, query), do: retry(fn -> Loom.Workers.discover(i, c, query) end)
 
     defp retry(read, deadline \\ nil, backoff \\ 20) do
@@ -64,9 +65,10 @@ defmodule LoomScenarioFuzzTest do
   # retryably on its first `fail` executions in a run.
   defmodule Work do
     @behaviour Loom.Operation
-    def execute(envelope, %{ledger: ledger}) do
+    def execute(envelope, %{ledger: ledger} = options) do
       :ets.update_counter(ledger, {:attempt, envelope.attempt_id}, 1, {nil, 0})
       name = envelope.input["step"]["name"]
+      emit(envelope, name, options)
       runs = :ets.update_counter(ledger, {:step, envelope.workflow_id, name}, 1, {nil, 0})
 
       outcome = if runs <= (envelope.input["step"]["fail"] || 0), do: :failed, else: :completed
@@ -80,6 +82,22 @@ defmodule LoomScenarioFuzzTest do
       case :ets.lookup(ledger, {:result, envelope.attempt_id}) do
         [{_, :completed, name}] -> report(envelope, :completed, name)
         _ -> Loom.Operation.result(envelope, :safely_retryable, %{}, receipt_ref: "r")
+      end
+    end
+
+    # Progress on the run's output stream. The ledger keeps every try (an entry
+    # committed just before a restart has no record of its sequence) and what
+    # was appended, to compare with what readers see.
+    defp emit(envelope, name, %{ledger: ledger} = options) do
+      :ets.insert(ledger, {{:emitting, envelope.attempt_id}})
+      data = %{"attempt" => envelope.attempt_id, "step" => name}
+
+      case Loom.Stream.emit(options, "work", data) do
+        {:ok, %{sequence: seq}} ->
+          :ets.insert(ledger, {{:emitted, envelope.workflow_id, seq}, envelope.attempt_id})
+
+        {:error, %{code: code}} ->
+          :ets.insert(ledger, {{:emit_refused, envelope.attempt_id}, code})
       end
     end
 
@@ -124,7 +142,9 @@ defmodule LoomScenarioFuzzTest do
   defmodule Charge do
     @behaviour Loom.Operation
     def execute(envelope, %{ledger: ledger} = options) do
-      :ets.update_counter(ledger, {:attempt, envelope.attempt_id}, 1, {nil, 0})
+      unless options[:replay],
+        do: :ets.update_counter(ledger, {:attempt, envelope.attempt_id}, 1, {nil, 0})
+
       calls = envelope.input["step"]["calls"] || 1
 
       guard =
@@ -157,7 +177,7 @@ defmodule LoomScenarioFuzzTest do
           charge
         end
 
-      :ets.insert(ledger, {{:result, envelope.attempt_id}, charges})
+      unless options[:replay], do: :ets.insert(ledger, {{:result, envelope.attempt_id}, charges})
       Loom.Operation.result(envelope, :completed, %{"charges" => charges}, receipt_ref: "r")
     end
 
@@ -220,7 +240,9 @@ defmodule LoomScenarioFuzzTest do
   defmodule Session do
     @behaviour Loom.Operation
     def execute(envelope, %{ledger: ledger} = options) do
-      :ets.update_counter(ledger, {:attempt, envelope.attempt_id}, 1, {nil, 0})
+      unless options[:replay],
+        do: :ets.update_counter(ledger, {:attempt, envelope.attempt_id}, 1, {nil, 0})
+
       turn = envelope.input["workflow"]["turn"] || 1
 
       {:ok, _} =
@@ -229,7 +251,9 @@ defmodule LoomScenarioFuzzTest do
       if turn < envelope.input["step"]["turns"] do
         Loom.Journal.continue_as_new(options, %{"turn" => turn + 1})
       else
-        :ets.insert(ledger, {{:result, envelope.attempt_id}, :completed, "session"})
+        unless options[:replay],
+          do: :ets.insert(ledger, {{:result, envelope.attempt_id}, :completed, "session"})
+
         Loom.Operation.result(envelope, :completed, %{"final" => turn}, receipt_ref: "r")
       end
     end
@@ -246,7 +270,9 @@ defmodule LoomScenarioFuzzTest do
   defmodule Agent do
     @behaviour Loom.Operation
     def execute(envelope, %{ledger: ledger} = options) do
-      :ets.update_counter(ledger, {:attempt, envelope.attempt_id}, 1, {nil, 0})
+      unless options[:replay],
+        do: :ets.update_counter(ledger, {:attempt, envelope.attempt_id}, 1, {nil, 0})
+
       plan = envelope.input["step"]["plan"]
       name = envelope.input["step"]["name"]
 
@@ -1131,7 +1157,10 @@ defmodule LoomScenarioFuzzTest do
       {:submit_many, 2},
       {:message_start, 2},
       {:trigger_schedule, 1},
-      {:backfill, 2}
+      {:backfill, 2},
+      {:replay, 2},
+      {:recover_build, 1},
+      {:stream, 2}
     ]
 
     weighted = if durable?(state.spec), do: [{:restart, 2} | weighted], else: weighted
@@ -1309,6 +1338,135 @@ defmodule LoomScenarioFuzzTest do
 
   # Deploy: make b1, b2 or no build current, sometimes ramping the other build
   # to half the new runs, rolled back once half of two or more of them fail.
+  # Run a recorded run's definition again as a new run, as after a fix. The
+  # same command answers the same run.
+  defp run_action(:replay, state, n) do
+    case for(s <- snapshots(state), Map.has_key?(state.defs, s.workflow_id), do: s) do
+      [] ->
+        {:skip, state}
+
+      runs ->
+        snap = Enum.random(runs)
+        from = snap.workflow_id
+        command = %{schema_version: 1, command_id: "replay-#{n}", workflow_id: from}
+        result = Loom.replay(state.i, state.ctx, command)
+
+        case result do
+          {:ok, %{workflow_id: new}} ->
+            again = Loom.replay(state.i, state.ctx, command)
+
+            unless again == result,
+              do:
+                fail!(
+                  state,
+                  "replay-#{n} of #{from} again returned #{inspect(again)}, first #{inspect(result)}"
+                )
+
+            :ets.insert(state.ledger, {{:replayed, new}, from})
+
+            account(state, from) &&
+              :ets.insert(state.ledger, {{:account, new}, account(state, from)})
+
+            {result,
+             %{
+               state
+               | runs: Map.put(state.runs, new, true),
+                 defs: Map.put(state.defs, new, state.defs[from])
+             }}
+
+          _ ->
+            {result, state}
+        end
+    end
+  end
+
+  # Recover from a bad build: runs it ran steps of are rewound onto the current
+  # one. Refused while the bad build is current or ramping.
+  defp run_action(:recover_build, state, n) do
+    {:ok, before} = Reads.worker_build(state.i, state.ctx)
+    bad = Enum.random(["b1", "b2"])
+    statuses = Enum.take_random([:failed, :completed, :cancelled, :rejected], Enum.random(1..3))
+
+    command = %{
+      schema_version: 1,
+      command_id: "recover-#{n}",
+      bad_build: bad,
+      statuses: statuses,
+      limit: Enum.random(1..4),
+      reason: "fuzz"
+    }
+
+    call = fn -> Loom.recover_build(state.i, state.ctx, command) end
+
+    case call.() do
+      {:error, %{code: code}} = refused
+      when code in [:bad_build_is_current, :bad_build_is_ramping] ->
+        {:ok, now} = Reads.worker_build(state.i, state.ctx)
+        uses = fn s -> if code == :bad_build_is_current, do: [s.current], else: ramp_builds(s) end
+
+        unless bad in uses.(before) or bad in uses.(now),
+          do:
+            fail!(
+              state,
+              "recover_build #{bad} refused #{code}; builds #{inspect(before)}, then #{inspect(now)}"
+            )
+
+        {refused, state}
+
+      {:ok, _} ->
+        {result, state} = bulk_done(state, :rewind, command, call)
+
+        for %{status: :accepted, receipt: %{workflow_id: new}} <- elem(result, 1).results do
+          {:ok, snap} = Reads.get(state.i, state.ctx, new)
+
+          if snap.worker_build == bad,
+            do: fail!(state, "recover-#{n} rewound onto the bad build #{bad}: #{new}")
+
+          :ets.update_counter(state.ledger, {:tally, :recovered}, 1, {nil, 0})
+        end
+
+        for %{status: :rejected} = row <- elem(result, 1).results,
+            row.code not in [:run_not_finished, :status_not_selected, :no_attempt_on_build],
+            do: fail!(state, "recover-#{n} rejected #{inspect(row)}")
+
+        {result, state}
+
+      other ->
+        {other, state}
+    end
+  end
+
+  # Read a run's output stream from a point: entries follow the cursor, in
+  # order, each one what an attempt emitted.
+  defp run_action(:stream, state, _n) do
+    case snapshots(state) do
+      [] ->
+        {:skip, state}
+
+      snaps ->
+        snap = Enum.random(snaps)
+        from = Enum.random(0..3)
+        options = [after: from, limit: Enum.random(1..5), wait_ms: Enum.random([0, 0, 50])]
+        result = Reads.stream(state.i, state.ctx, snap.workflow_id, options)
+
+        with {:ok, %{entries: entries, next_after: next}} <- result do
+          seqs = Enum.map(entries, & &1.sequence)
+
+          unless seqs == Enum.to_list((from + 1)..(from + length(seqs))//1) and
+                   next == (List.last(seqs) || from),
+                 do:
+                   fail!(
+                     state,
+                     "stream of #{snap.workflow_id} after #{from}: #{inspect(seqs)}, next #{next}"
+                   )
+
+          check_entries(state, snap.workflow_id, entries)
+        end
+
+        {result, state}
+    end
+  end
+
   defp run_action(:worker_build, state, n) do
     {:ok, setting} = Reads.worker_build(state.i, state.ctx)
     current = Enum.random(["b1", "b2", :null])
@@ -2334,6 +2492,9 @@ defmodule LoomScenarioFuzzTest do
   end
 
   defp pinned(_, _, _), do: :ok
+
+  defp ramp_builds(%{ramp: %{build: build}}), do: [build]
+  defp ramp_builds(_), do: []
 
   # Fold a publish reply into what each trigger took: a run, once known, never changes.
   defp taken(state, runs, taken) do
@@ -3593,6 +3754,10 @@ defmodule LoomScenarioFuzzTest do
     check_metadata(state, snaps)
     check_admissions(state, snaps)
     check_schedule_runs(state)
+    check_replays(state, snaps)
+    check_streams(state, snaps)
+    # Last: replaying runs the code again (its journal calls are answered).
+    check_step_replays(state, snaps)
 
     for snap <- Map.values(snaps),
         snap.status == :completed,
@@ -4161,6 +4326,126 @@ defmodule LoomScenarioFuzzTest do
   # it; nothing was admitted while new admissions were closed. Once every run
   # has ended, no attempt still holds a budget reservation or an outstanding
   # operation slot.
+  defp tally(state, key) do
+    case :ets.lookup(state.ledger, {:tally, key}) do
+      [{_, n}] -> n
+      [] -> 0
+    end
+  end
+
+  # A replayed run reports its original and runs the same definition.
+  defp check_replays(state, snaps) do
+    for {{:replayed, new}, from} <- :ets.match_object(state.ledger, {{:replayed, :_}, :_}) do
+      snap = snaps[new]
+
+      unless snap.replayed_from == from and snap.name == snaps[from].name,
+        do:
+          fail!(
+            state,
+            "#{new} replays #{from} but reports #{inspect(snap.replayed_from)} (#{snap.name})"
+          )
+    end
+  end
+
+  # Each finished run's stream reads complete: every entry an attempt emitted,
+  # once, in order, numbered from 1, and nothing else.
+  defp check_streams(state, snaps) do
+    for {ctx, runs} <- [
+          {state.ctx, Map.values(snaps)},
+          {state.svc_ctx, callees(state, Map.values(snaps))}
+        ],
+        snap <- runs do
+      run = snap.workflow_id
+      entries = read_stream(state, ctx, run, 0, [])
+      seqs = Enum.map(entries, & &1.sequence)
+
+      unless seqs == Enum.to_list(1..length(seqs)//1),
+        do: fail!(state, "stream of #{run} has sequences #{inspect(seqs)}")
+
+      check_entries(state, run, entries)
+      :ets.update_counter(state.ledger, {:tally, :streamed}, length(entries), {nil, 0})
+
+      for [seq, attempt] <- :ets.match(state.ledger, {{:emitted, run, :"$1"}, :"$2"}),
+          not Enum.any?(entries, &(&1.sequence == seq and &1.attempt_id == attempt)),
+          do:
+            fail!(
+              state,
+              "#{attempt} emitted #{run} entry #{seq}; the stream holds #{inspect(entries, limit: 20)}"
+            )
+    end
+  end
+
+  defp read_stream(state, ctx, run, from, acc) do
+    case Reads.stream(state.i, ctx, run, after: from, limit: Enum.random(1..7)) do
+      {:ok, %{entries: [], complete: complete, workflow_status: status}} ->
+        unless complete,
+          do: fail!(state, "stream of #{run} (#{status}) is not complete after #{from}")
+
+        Enum.reverse(acc)
+
+      {:ok, %{entries: entries, next_after: next}} ->
+        read_stream(state, ctx, run, next, Enum.reverse(entries, acc))
+
+      other ->
+        fail!(state, "stream of #{run} after #{from} returned #{inspect(other)}")
+    end
+  end
+
+  defp check_entries(state, run, entries) do
+    for e <- entries do
+      unless e.channel == "work" and
+               e.data == %{"attempt" => e.attempt_id, "step" => e.data["step"]} and
+               :ets.member(state.ledger, {:emitting, e.attempt_id}),
+             do: fail!(state, "stream of #{run} holds #{inspect(e)}, which no attempt emitted")
+
+      case :ets.lookup(state.ledger, {:emitted, run, e.sequence}) do
+        [] ->
+          :ok
+
+        [{_, attempt}] when attempt == e.attempt_id ->
+          :ok
+
+        [{_, attempt}] ->
+          fail!(state, "#{attempt} emitted #{run} entry #{e.sequence}, read as #{inspect(e)}")
+      end
+    end
+  end
+
+  # A completed journaled step replays against its code with no divergence:
+  # the check before deploying a change passes when nothing changed.
+  defp check_step_replays(state, snaps) do
+    modules = %{"agent" => Agent, "charge" => Charge, "session" => Session}
+
+    candidates =
+      for snap <- Map.values(snaps),
+          d = state.defs[snap.workflow_id],
+          d != nil,
+          step <- snap.steps,
+          step.status == :completed,
+          # A step reused by a rewind or fork has no attempt of its own.
+          Enum.any?(step.attempts, &(&1.status == :completed)),
+          planned = Enum.find(d.steps, &(&1.id == step.id)),
+          module = modules[planned[:operation]],
+          module != nil,
+          do: {snap, step, planned.operation, module}
+
+    for {snap, step, operation, module} <- Enum.take_random(candidates, 12) do
+      options = %{ledger: state.ledger, replay: true}
+
+      case Loom.Testing.replay(state.i, state.ctx, snap.workflow_id, step.id, module, options) do
+        {:ok, %{status: :ok, completed: true}} ->
+          :ets.update_counter(state.ledger, {:tally, :step_replays}, 1, {nil, 0})
+
+        other ->
+          fail!(
+            state,
+            "replaying #{snap.workflow_id}/#{step.id} (#{operation}) against its code: " <>
+              inspect(other, limit: 40)
+          )
+      end
+    end
+  end
+
   # A finished run's event types, oldest first, to tell how it ended.
   defp run_events(state, snap) do
     Enum.find_value([state.ctx, state.svc_ctx], "unreadable", fn ctx ->
@@ -4473,6 +4758,8 @@ defmodule LoomScenarioFuzzTest do
         "flow=#{inspect(Process.get(:fuzz_flow))} " <>
         "loops=#{Enum.count(loops, &(&1 == :completed))}/#{length(loops)} services=#{calls} " <>
         "leftovers=#{length(:ets.match_object(state.ledger, {{:leftover, :_}}))} " <>
+        "streamed=#{tally(state, :streamed)} step_replays=#{tally(state, :step_replays)} " <>
+        "recovered=#{tally(state, :recovered)} " <>
         "recovery=#{state.spec[:restart_recovery]} #{finals} " <>
         "guarded=#{guarded} opened=#{breaker.opened_count} rated=#{rated} " <>
         "events=#{map_size(state.events)} gold=#{triggered["t-gold"] || 0} " <>
