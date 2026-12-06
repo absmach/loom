@@ -931,7 +931,8 @@ outstanding_recovery_test_() -> {timeout, 30, fun() ->
         {ok, Receipt} = loom_control:reconcile(I, context(), Next),
         E = await_inspection(I, Id, Next, checked),
         ?assertEqual({ok, Receipt}, loom_control:reconcile(I, context(), Next)),
-        case lists:member(Outcome, [completed, failed, cancelled]) of
+        %% An attempt inspected as safe to repeat no longer holds its slot.
+        case lists:member(Outcome, [completed, failed, cancelled, safely_retryable]) of
             true ->
                 ?assertMatch(#{status := released}, maps:get(capacity, E)),
                 {New, _} = suspended_attempt(I, <<"after-check">>, #{<<"remote">> => true}),
