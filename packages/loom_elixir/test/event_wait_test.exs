@@ -68,29 +68,27 @@ defmodule LoomEventWaitTest do
   }
 
   setup do
-    i =
-      start_supervised!(
-        {Loom,
-         id: Loom.PostgresTestStorage.id(),
-         storage: Loom.PostgresTestStorage.storage(),
-         authorization: %{module: Policy, options: %{}},
-         operations: %{
-           {"shop.checkout", "1"} => %{
-             module: Checkout,
-             options: %{},
-             effect: :read_only,
-             journaled: true
-           },
-           {"shop.large", "1"} => %{
-             module: LargePayment,
-             options: %{},
-             effect: :read_only,
-             journaled: true
-           }
-         }}
-      )
+    spec = [
+      id: Loom.PostgresTestStorage.id(),
+      storage: Loom.PostgresTestStorage.storage(),
+      authorization: %{module: Policy, options: %{}},
+      operations: %{
+        {"shop.checkout", "1"} => %{
+          module: Checkout,
+          options: %{},
+          effect: :read_only,
+          journaled: true
+        },
+        {"shop.large", "1"} => %{
+          module: LargePayment,
+          options: %{},
+          effect: :read_only,
+          journaled: true
+        }
+      }
+    ]
 
-    %{i: i}
+    %{i: start_supervised!(Supervisor.child_spec({Loom, spec}, id: :loom)), spec: spec}
   end
 
   defp checkout,
@@ -142,6 +140,38 @@ defmodule LoomEventWaitTest do
     # Delivered once: publishing the same event again resumes nothing.
     assert %{resumed: []} =
              publish(i, "e3", "payment.completed", %{"order" => "A-1", "amount" => 10})
+  end
+
+  # An event published while the run is paused is not lost, and the step still
+  # waits for the next one: the watch outlives the pause.
+  test "a step waiting for an event while its run is paused still gets one", %{i: i} do
+    run = run!(i, checkout(), "o-paused", %{"order" => "P-1"})
+    await_step(i, run, :waiting_signal)
+    command = &%{schema_version: 1, command_id: &1, workflow_id: run, reason: "test"}
+    {:ok, _} = Loom.pause(i, @context, command.("pause"))
+    publish(i, "p1", "payment.completed", %{"order" => "P-1", "n" => 1})
+    {:ok, _} = Loom.unpause(i, @context, command.("unpause"))
+    publish(i, "p2", "payment.completed", %{"order" => "P-1", "n" => 2})
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+    assert %{"payment" => %{"order" => "P-1"}} = hd(done.steps).output
+  end
+
+  # A restart suspends the run (explicit recovery). An event published while it
+  # is suspended is kept for the step, which takes it once the run resumes.
+  test "an event published while the run is suspended reaches the step on resume",
+       %{spec: spec} do
+    explicit = spec ++ [restart_recovery: :explicit]
+    :ok = stop_supervised(:loom)
+    i = start_supervised!(Supervisor.child_spec({Loom, explicit}, id: :loom))
+    run = run!(i, checkout(), "o-suspended", %{"order" => "S-1"})
+    await_step(i, run, :waiting_signal)
+    :ok = stop_supervised(:loom)
+    i = start_supervised!(Supervisor.child_spec({Loom, explicit}, id: :loom))
+    {:ok, held} = Loom.Testing.await_status(i, @context, run, :suspended, timeout: 10_000)
+    publish(i, "s1", "payment.completed", %{"order" => "S-1", "n" => 1})
+    {:ok, _} = Loom.resume(i, @context, Loom.Workflow.resumption(held, "resume"))
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+    assert hd(done.steps).output == %{"payment" => %{"order" => "S-1", "n" => 1}}
   end
 
   test "a wait matches with comparisons, lists and presence", %{i: i} do

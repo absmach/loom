@@ -181,7 +181,8 @@ defmodule Loom.Journal do
   payload matches every condition in `filter` (at most 8, such as
   `%{path: ["amount"], gte: 100}`; build them with `Loom.EventTrigger.filter/3`). Like `wait/4` it ends the attempt until the event
   arrives or `timeout_ms` passes; returns `{:ok, %{"id", "type", "payload"}}` or
-  `:timeout`. Only events published after the wait was recorded count.
+  `:timeout`. Only events published after the wait was recorded count; one
+  published while the run is suspended is kept until it resumes.
   """
   def wait_for_event(options, key, type, filter, timeout_ms) do
     pause(

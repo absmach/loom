@@ -790,7 +790,8 @@ when an event's payload paths equal the given paths of the run's input and its
 optional `filter` [conditions](../../docs/execution-primitives.md#conditions) match
 the payload. Only events
 published after the wait or run was recorded count, and each event acts on a run at
-most once. `publish_event/3` reports the runs it resumed and cancelled in `resumed`
+most once. An event that arrives while the run is suspended is kept for the step,
+which takes it once the run resumes. `publish_event/3` reports the runs it resumed and cancelled in `resumed`
 and `cancelled`; delivery acts as the run's own context, under its current authority.
 A scope holds at most 1,000 waiting watches per event type.
 

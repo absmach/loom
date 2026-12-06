@@ -88,6 +88,10 @@ deliver_wait(Instance, Store, Id, #{workflow_id := W} = Watch, Type, Event, Comm
             case {loom_control:signal(Instance, maps:get(context, Meta), Command), Tries > 1} of
                 {{error, #{code := stale_revision}}, true} ->
                     deliver_wait(Instance, Store, Id, Watch, Type, Event, CommandId, Tries - 1);
+                %% A suspended run takes no signal; resumed, its step pauses at
+                %% this wait again and takes the event then.
+                {{error, #{code := workflow_not_active}}, _} when P#project.status =:= suspended ->
+                    hold(Store, Id, Watch, Type, Event, stopped);
                 {{error, #{code := signal_not_waiting}}, true} ->
                     case hold(Store, Id, Watch, Type, Event, running) of
                         paused -> deliver_wait(Instance, Store, Id, Watch, Type, Event, CommandId, Tries - 1);
@@ -112,10 +116,18 @@ deliver_wait(Instance, Store, Id, #{workflow_id := W} = Watch, Type, Event, Comm
 %% ending). Keep the event on the watch; the step takes it in its pause commit.
 %% If it paused meanwhile, deliver again; both checks serialize with that commit.
 %% With `waiting`, a step already paused on it also gets the event held: its
-%% coordinator could not take it.
+%% coordinator could not take it. With `stopped` (its run is suspended), so does
+%% a step whose open wait is still this one, whatever its status meanwhile.
 hold(Store, Id, #{task_id := T, scope := Scope}, Type, Event, Mode) ->
     loom_store:transaction(Store, fun() ->
         case {loom_store:get(Store, tasks, T), maps:find(Id, watches(Store, Scope, Type))} of
+            {{ok, Task}, {ok, Current}} when Mode =:= stopped ->
+                case loom_journal:waiting_entry(Store, Task) of
+                    #journal_entry{data = #{key := Key}} when element(4, Id) =:= Key ->
+                        save(Store, Scope, Type, (watches(Store, Scope, Type))#{Id => Current#{held => Event}}),
+                        held;
+                    _ -> gone
+                end;
             {{ok, #task{status = waiting_signal}}, {ok, Current}} when Mode =:= waiting ->
                 save(Store, Scope, Type, (watches(Store, Scope, Type))#{Id => Current#{held => Event}}),
                 held;
