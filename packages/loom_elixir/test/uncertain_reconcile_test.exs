@@ -67,6 +67,15 @@ defmodule LoomUncertainReconcileTest do
     end
   end
 
+  # A Note whose call inspection can see: it completed.
+  defmodule SeenNote do
+    @behaviour Loom.Operation
+    defdelegate execute(envelope, options), to: Note
+
+    def inspect(envelope, _),
+      do: Loom.Operation.result(envelope, :completed, %{}, receipt_ref: "seen")
+  end
+
   @context %{
     schema_version: 1,
     scope: %{application: "sdk", tenant: "t", resource: "reconcile"},
@@ -106,6 +115,12 @@ defmodule LoomUncertainReconcileTest do
            {"read", "1"} => %{module: Read, options: %{}, effect: :read_only},
            {"note", "1"} => %{
              module: Note,
+             options: %{owner: self()},
+             effect: :idempotent_mutation,
+             journaled: true
+           },
+           {"seen-note", "1"} => %{
+             module: SeenNote,
              options: %{owner: self()},
              effect: :idempotent_mutation,
              journaled: true
@@ -291,12 +306,83 @@ defmodule LoomUncertainReconcileTest do
     assert {:ok, _} = Loom.Testing.await_status(i, @context, next, :completed)
   end
 
+  test "a run with a step failed on a lost journaled call can be cancelled" do
+    i = start(:safely_retryable)
+    lost_call_cancelled(i, "note")
+  end
+
+  # The cancelled run ended with note's attempt uncertain: it still holds an
+  # outstanding-operation slot, until something settles it.
+  test "an uncertain attempt of an ended run can be inspected, which releases its slot" do
+    i = start(:safely_retryable)
+    run = lost_call_cancelled(i, "seen-note")
+    {:ok, snap} = Loom.get(i, @context, run)
+    note = Enum.find(snap.steps, &(&1.id == "note"))
+    [attempt] = note.attempts
+    assert attempt.capacity.status == :held
+
+    {:ok, _} =
+      Loom.reconcile(
+        i,
+        @context,
+        Loom.Workflow.reconciliation(snap, "note", attempt.attempt_id, "late")
+      )
+
+    done =
+      Enum.find_value(1..200, fn _ ->
+        {:ok, s} = Loom.get(i, @context, run)
+        [a] = Enum.find(s.steps, &(&1.id == "note")).attempts
+        (a.reconciliation.status == :checked && s) || (Process.sleep(25) && nil)
+      end) || flunk("the inspection never finished")
+
+    # The attempt is settled; the run and its steps stay as they ended.
+    after_note = Enum.find(done.steps, &(&1.id == "note"))
+    assert [%{status: :completed, capacity: %{status: :released}}] = after_note.attempts
+    assert done.status == :cancelled and after_note.status == note.status
+  end
+
+  test "an operator can resolve an uncertain attempt of an ended run, which releases its slot" do
+    i = start(:safely_retryable)
+    run = lost_call_cancelled(i, "note")
+    {:ok, snap} = Loom.get(i, @context, run)
+    note = Enum.find(snap.steps, &(&1.id == "note"))
+    [attempt] = note.attempts
+
+    # Nothing can inspect it.
+    assert {:error, %{code: :inspection_unsupported}} =
+             Loom.reconcile(
+               i,
+               @context,
+               Loom.Workflow.reconciliation(snap, "note", attempt.attempt_id, "late")
+             )
+
+    resolution = %{
+      command_id: "settle-note",
+      workflow_id: run,
+      step_id: "note",
+      outcome: :failed,
+      reason: "checked the ledger by hand"
+    }
+
+    assert {:ok, _} = Loom.resolve_step(i, @context, resolution)
+    # The same command returns the same receipt.
+    assert {:ok, _} = Loom.resolve_step(i, @context, resolution)
+
+    {:ok, done} = Loom.get(i, @context, run)
+    after_note = Enum.find(done.steps, &(&1.id == "note"))
+    assert [%{status: :failed, capacity: %{status: :released}}] = after_note.attempts
+    assert done.status == :cancelled and after_note.status == note.status
+
+    # Settled: the run has simply ended.
+    assert {:error, %{code: :workflow_not_active}} =
+             Loom.resolve_step(i, @context, %{resolution | command_id: "again"})
+  end
+
   # A journaled step whose worker dies mid-call while the run is already
   # stopping is not retried: the step fails and its attempt stays uncertain.
   # Nothing will run that attempt again, so it must not keep the run, once
   # suspended by another step, from being cancelled.
-  test "a run with a step failed on a lost journaled call can be cancelled" do
-    i = start(:safely_retryable)
+  defp lost_call_cancelled(i, note) do
     {:ok, _} = Loom.Testing.inject_fault(i, %{kind: :outcome, step: "pay", outcome: :uncertain})
 
     {:ok, _} =
@@ -305,7 +391,7 @@ defmodule LoomUncertainReconcileTest do
     d =
       Loom.Workflow.new("lost", definition_version: "1", policy_version: "1", limits: @limits)
       |> Loom.Workflow.operation("pay", "slow", "1", input: %{})
-      |> Loom.Workflow.operation("note", "note", "1", input: %{})
+      |> Loom.Workflow.operation("note", note, "1", input: %{})
       |> Loom.Workflow.operation("ship", "decline", "1", input: %{})
 
     {:ok, %{workflow_id: run}} =
@@ -341,5 +427,6 @@ defmodule LoomUncertainReconcileTest do
              Loom.cancel(i, @context, Loom.Workflow.cancellation(snap, "stop", "operator"))
 
     {:ok, _} = Loom.Testing.await_status(i, @context, run, :cancelled)
+    run
   end
 end

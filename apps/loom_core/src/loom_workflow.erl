@@ -486,7 +486,8 @@ prepare_fresh(Type, Project, Command, Digest, Options) ->
         true -> maps:get(expected_revision, Command, maps:get(revision, W));
         false -> maps:get(expected_revision, Command)
     end,
-    MayResolve = Type =:= resolve_step andalso Project#project.status =:= suspended,
+    MayResolve = Type =:= resolve_step andalso lists:member(Project#project.status,
+        [suspended, completed, failed, cancelled, rejected]),
     case {Expected =:= maps:get(revision, W), Project#project.status =:= active orelse MayCancelHold orelse MayResolve} of
         {false, _} -> error_result(stale_revision);
         {true, true} ->
@@ -546,6 +547,32 @@ command_action(resolve_step, Project = #project{status = suspended}, #{step_id :
                     lists:member(Outcome, [completed, failed]), iolist_size(json:encode(Output)) =< Limit} of
                 {_, _, _, false} -> error_result(output_limit_exceeded);
                 {uncertain, [#execution{status = uncertain, id = Id, result = R} | _], true, true} ->
+                    case maps:get(status, maps:get(reconciliation, R, #{}), not_checked) of
+                        checking -> error_result(reconciliation_in_progress);
+                        _ -> {ok, {resolve_uncertain, TaskId, Id, Outcome, Output}}
+                    end;
+                _ -> error_result(step_not_resolvable)
+            end
+    end;
+%% After the run ended, an uncertain attempt of the step still holds its
+%% outstanding-operation slot, and nothing inspected it or nothing can: the
+%% operator states its outcome for that attempt alone (the latest uncertain
+%% one). The run and its steps stay as they ended.
+command_action(resolve_step, Project = #project{status = Status}, #{step_id := StepId} = Command, Options)
+        when Status =:= completed; Status =:= failed; Status =:= cancelled; Status =:= rejected ->
+    W = metadata(Project), Store = loom_services:store(Options),
+    case maps:find(StepId, maps:get(task_ids, W)) of
+        error -> error_result(unknown_step);
+        {ok, TaskId} ->
+            Output = maps:get(output, Command, null), Outcome = maps:get(outcome, Command),
+            Limit = maps:get(max_output_bytes, maps:get(limits, maps:get(definition, W))),
+            Uncertain = lists:reverse(lists:keysort(#execution.attempt, [E || E <- loom_store:workflow_records(Store,
+                executions, Project#project.id), E#execution.task_id =:= TaskId, E#execution.status =:= uncertain])),
+            case {Uncertain, lists:member(Outcome, [completed, failed]), iolist_size(json:encode(Output)) =< Limit} of
+                %% Nothing is left unsettled: the run has simply ended.
+                {[], _, _} -> error_result(workflow_not_active);
+                {_, _, false} -> error_result(output_limit_exceeded);
+                {[#execution{id = Id, result = R} | _], true, true} ->
                     case maps:get(status, maps:get(reconciliation, R, #{}), not_checked) of
                         checking -> error_result(reconciliation_in_progress);
                         _ -> {ok, {resolve_uncertain, TaskId, Id, Outcome, Output}}

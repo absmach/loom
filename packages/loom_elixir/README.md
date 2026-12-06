@@ -178,7 +178,9 @@ command = Loom.Workflow.reconciliation(snapshot, "draft", attempt_id, "check-123
 # evidence.reconciliation reports checking/checked/failed/interrupted and the outcome.
 ```
 
-Only an uncertain attempt in a suspended run qualifies. The host must authorize
+Only an uncertain attempt qualifies, in a suspended run or one that ended (there
+the outcome settles the attempt alone and releases its outstanding-operation slot;
+the run stays as it ended). The host must authorize
 `:reconcile` and verify the correlated result through `:reconcile_complete`, which
 receives the original envelope with `:result` added. Final/safely-retryable observations
 require a host receipt. Checks run asynchronously in supervised jobs (five seconds,

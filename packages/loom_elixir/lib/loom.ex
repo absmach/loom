@@ -669,6 +669,12 @@ defmodule Loom do
   receipt is `loom:resolved:<command_id>`), so the run can then be resumed,
   retried or cancelled, and `workflow_step_resolved` records who stated it and
   why. `:failed` is accepted only there.
+
+  After the run **ended** (completed, failed, cancelled or rejected), an
+  `uncertain` attempt of the step still holds its outstanding-operation slot:
+  resolving the step states the outcome (`:completed` or `:failed`) of its latest
+  uncertain attempt alone, which releases the slot. The run and its steps stay
+  as they ended.
   """
   @spec resolve_step(instance(), context(), map()) :: result()
   def resolve_step(instance, context, command),
@@ -1078,12 +1084,20 @@ defmodule Loom do
   def resume(instance, context, command),
     do: call(fn -> :loom_control.resume(instance, context, command) end)
 
-  @doc "Request cancellation of an uncertain external effect; acceptance is not proof it stopped."
+  @doc """
+  Request cancellation of an uncertain external effect, in a suspended run or one
+  that ended; acceptance is not proof it stopped.
+  """
   @spec cancel_effect(instance(), context(), map()) :: result()
   def cancel_effect(instance, context, command),
     do: call(fn -> :loom_control.cancel_effect(instance, context, command) end)
 
-  @doc "Inspect an uncertain outcome or missing usage for a settled attempt, without rerunning work."
+  @doc """
+  Inspect an uncertain outcome or missing usage for a settled attempt, without
+  rerunning work. An uncertain attempt can be inspected while its run is
+  suspended, and after the run ended: then a definite outcome (or one safe to
+  repeat) settles the attempt alone and releases its outstanding-operation slot.
+  """
   @spec reconcile(instance(), context(), map()) :: result()
   def reconcile(instance, context, command),
     do: call(fn -> :loom_control.reconcile(instance, context, command) end)

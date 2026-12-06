@@ -48,8 +48,17 @@ defmodule Loom.Dashboard.Actions do
       run.status == :paused ->
         Enum.filter([:unpause, :cancel] ++ resolvable ++ [:score_run], &(&1 in offered))
 
+      # An ended run's uncertain attempt still holds its outstanding slot: its
+      # outcome can still be checked (or its effect stopped), which settles it.
       run.status in [:completed, :failed, :cancelled, :rejected] and is_map(selected) ->
-        Enum.filter([:rewind, :score_run], &(&1 in offered)) ++ usage
+        Enum.filter([:rewind, :score_run], &(&1 in offered)) ++
+          Enum.uniq(
+            usage ++
+              Enum.filter(
+                [:reconcile, :cancel_effect],
+                &(&1 in offered and recoverable?(evidence, &1))
+              )
+          )
 
       run.status == :suspended ->
         Enum.filter([:reconcile, :cancel_effect], &(&1 in offered and recoverable?(evidence, &1))) ++

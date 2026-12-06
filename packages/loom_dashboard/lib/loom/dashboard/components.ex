@@ -3107,7 +3107,7 @@ defmodule Loom.Dashboard.Components do
 
   defp action_explanation(:cancel_effect),
     do:
-      "Ask the host to stop this exact external operation. It may already have completed. A lost response leaves the outcome unknown; use Check outcome to inspect it. This run stays paused."
+      "Ask the host to stop this exact external operation. It may already have completed. A lost response leaves the outcome unknown; use Check outcome to inspect it. This run stays as it is."
 
   defp action_explanation(:reconcile),
     do:

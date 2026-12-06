@@ -104,8 +104,13 @@ admit(Action, Options, Context, P, Command, Digest, Capacity) ->
         {false, _, _} -> err(stale_revision);
         {true, ProjectStatus, {ok, E = #execution{project_id = ProjectId, task_id = TaskId}}}
                 when ProjectId =:= P#project.id ->
-            case {ProjectStatus =:= suspended andalso E#execution.status =:= uncertain,
-                  Action =:= reconcile andalso loom_budget:pending(E)} of
+            %% After the run ended, an uncertain attempt still holds its
+            %% outstanding-operation slot (loom_store_accounting:held/1): it can
+            %% still be inspected or its effect cancelled, which settles the
+            %% attempt alone (see record/5).
+            Unsettled = E#execution.status =:= uncertain andalso
+                (ProjectStatus =:= suspended orelse finished(ProjectStatus)),
+            case {Unsettled, Action =:= reconcile andalso loom_budget:pending(E)} of
                 {false, false} -> case ProjectStatus of suspended -> err(attempt_not_reconcilable); _ -> err(workflow_not_suspended) end;
                 _ -> admit_attempt(Action, Options, Context, P, Command, Digest, Capacity, E)
             end;
@@ -163,7 +168,7 @@ recovery_options(#execution{result = #{remote_submission := #{remote_ref := Ref}
 recovery_options(_, Entry) -> Entry#{options => maps:remove(loom_remote_ref, maps:get(options, Entry))}.
 
 %% An operator's statement of an uncertain attempt's outcome (resolve_step on a
-%% suspended run). Recorded as an inspection's definite result would be, so
+%% suspended run, or on a finished one to release its slot). Recorded as an inspection's definite result would be, so
 %% resume, retry and cancel treat it alike, but its receipt and the run's
 %% `workflow_step_resolved` event say who stated it and why: it is not evidence.
 resolve(P, Options, Context, Command, {resolve_uncertain, TaskId, AttemptId, Outcome, Output}) ->
@@ -187,9 +192,16 @@ resolve(P, Options, Context, Command, {resolve_uncertain, TaskId, AttemptId, Out
         Audit = #{<<"actor_id">> => Actor, <<"command_id">> => Id, <<"step_id">> => maps:get(step_id, Command),
             <<"attempt_id">> => AttemptId, <<"outcome">> => atom_to_binary(Outcome), <<"reason">> => Reason,
             <<"expected_revision">> => maps:get(expected_revision, Command, null)},
-        {ok, loom_workflow:save(P, (maps:get(statuses, W))#{TaskId => Outcome}, Options, workflow_step_resolved,
-            Audit, [{executions, NextE}, {tasks, NextT}])}
+        %% After the run ended the statement settles the attempt alone.
+        {Statuses, Tasks} = case finished(P#project.status) of
+            true -> {maps:get(statuses, W), []};
+            false -> {(maps:get(statuses, W))#{TaskId => Outcome}, [{tasks, NextT}]}
+        end,
+        {ok, loom_workflow:save(P, Statuses, Options, workflow_step_resolved,
+            Audit, [{executions, NextE} | Tasks])}
     end).
+
+finished(Status) -> lists:member(Status, [completed, failed, cancelled, rejected]).
 
 request_event(reconcile) -> operation_reconciliation_requested;
 request_event(cancel_effect) -> operation_cancellation_requested.
@@ -311,7 +323,10 @@ record(Options, AttemptId, CommandId, Result, Usage) ->
                 NextE = E#execution{status = Status, result = maps:merge(E#execution.result,
                     maps:merge(maps:merge(Extra#{reconciliation => NextCheck}, Remote),
                         loom_budget:first_usage(E#execution.result, Usage)))},
-                {Statuses, Tasks} = case not UsageOnly andalso lists:member(Status, [completed, failed, cancelled]) of
+                %% A finished run and its steps stay as they ended: the outcome
+                %% settles the attempt (and its slot) only.
+                {Statuses, Tasks} = case not UsageOnly andalso not finished(P#project.status)
+                        andalso lists:member(Status, [completed, failed, cancelled]) of
                     false -> {maps:get(statuses, W), []};
                     true ->
                         {ok, T} = loom_store:get(Store, tasks, E#execution.task_id),

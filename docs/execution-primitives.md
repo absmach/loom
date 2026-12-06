@@ -1400,6 +1400,13 @@ Loom.resolve_step(i, context, %{command_id: "unstick-1", workflow_id: run,
   answers for that statement: it is recorded as a definite inspection result would
   be, with the receipt `loom:resolved:<command_id>`, so the run can then be
   resumed, retried or cancelled. `failed` is accepted only here; `skipped` is not.
+- **After the run ended:** a run can end with an attempt still `uncertain` (it
+  was cancelled once its other attempts were settled, or it failed). That attempt
+  still holds its outstanding-operation slot. Resolving its step as `completed` or
+  `failed` settles its latest uncertain attempt alone and releases the slot; the
+  run and its steps stay as they ended. With nothing uncertain left the answer is
+  `workflow_not_active`. Inspection (`reconcile`) and `cancel_effect` are accepted
+  for such an attempt too.
 
 ## Moving a step's timer
 

@@ -314,7 +314,8 @@ To enable **Stop external work**, offer `:cancel_effect` and return `:ok` from
 `authorize_action(:cancel_effect, access, command)`. The native engine separately
 checks `:cancel_effect` and verifies results with `:cancel_effect_complete`.
 Operations must advertise optional `cancel/3` at dispatch. Only uncertain attempts
-in suspended runs qualify. Confirmation names the exact attempt; request time and
+qualify, in suspended runs or in runs that ended (where settling one releases its
+outstanding-operation slot). Confirmation names the exact attempt; request time and
 verified outcome remain distinct in the evidence panel. A timeout never proves the
 external work stopped. One cancellation request is allowed per attempt; inspect a
 lost response with **Check outcome**. Neither action resumes the run. Hosts own the

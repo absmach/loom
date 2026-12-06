@@ -117,6 +117,45 @@ defmodule Loom.Dashboard.ActionsTest do
            ) == []
   end
 
+  # An ended run can keep an uncertain attempt: it still holds its outstanding
+  # slot, so checking its outcome (or stopping its effect) is still offered.
+  test "an ended run's uncertain attempt can still be checked or stopped" do
+    Code.ensure_loaded!(UsageHost)
+
+    evidence = %{
+      status: :uncertain,
+      reconciliation: %{
+        supported: true,
+        cancellation_supported: true,
+        cancellation_requested_at_unix_ms: :null,
+        status: :not_checked,
+        checks: 0,
+        limit: 32
+      }
+    }
+
+    for status <- [:cancelled, :failed] do
+      assert Actions.available(UsageHost, %{}, %{status: status}, %{status: status}, evidence) ==
+               [:reconcile, :cancel_effect]
+    end
+
+    busy = put_in(evidence, [:reconciliation, :status], :checking)
+
+    assert Actions.available(UsageHost, %{}, %{status: :cancelled}, %{status: :cancelled}, busy) ==
+             []
+
+    settled = %{evidence | status: :completed}
+
+    assert Actions.available(
+             UsageHost,
+             %{},
+             %{status: :cancelled},
+             %{status: :cancelled},
+             settled
+           ) ==
+             []
+  end
+
   defmodule HoldHost do
     def actions(_, _), do: [:cancel, :resume]
     def authorize_action(_, _, _), do: :ok

@@ -120,7 +120,11 @@ without `inspect/2` is inspected by Loom itself as safe to retry (receipt
 Inspection does not resume a
 workflow. When nothing can tell, an operator can state the outcome of a suspended
 run's uncertain step with `resolve_step`, so no run is left with no way on or out. Retry requires verified retry-safe evidence; continuation after
-verified completion preserves the original attempt and limits.
+verified completion preserves the original attempt and limits. A run can end with
+an attempt still uncertain (cancelled once its other attempts were settled, or
+failed): that attempt can still be inspected, its effect cancelled, or its outcome
+resolved, which settles the attempt alone and releases its outstanding-operation
+slot. The run and its steps stay as they ended.
 
 `Loom.Effects` can commit a PostgreSQL business mutation and its receipt in the same
 transaction. `Loom.Outbox` retains delivery intent for an authenticated, deduplicating
@@ -133,7 +137,8 @@ pauses new local worker starts; active work continues. **Outstanding-operation
 capacity** limits unresolved admitted operations, including work that has outlived
 a local worker. An uncertain attempt holds its slot until it is settled: by an
 inspection's definite outcome, by an inspection that finds it safe to repeat
-(whether or not it is then retried), or by an operator's resolution. These limits are shared across scopes in an instance and require
+(whether or not it is then retried), or by an operator's resolution, also after
+its run ended. These limits are shared across scopes in an instance and require
 separate administrative permissions to change.
 
 **Flow control** is declared on a definition and limits runs per key, a value taken
