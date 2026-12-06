@@ -30,7 +30,18 @@ burst_command(C = #{definition := D = #{limits := Limits}}) ->
         _ -> C#{definition => D#{limits => Limits#{max_duration_ms => 180000}}}
     end.
 
-start_link(#{storage := ets, id := Id} = Options) ->
+%% Returns once the instance's start recovery has run, as commands wait for it
+%% (loom_instance_recovery `ready`). Fixtures that write runs straight to the
+%% store otherwise race it: on PostgreSQL it can still be scanning, and takes a
+%% run written meanwhile for one left by a restart.
+start_link(Options) -> recovered(start(Options)).
+
+recovered({ok, I} = Started) ->
+    ok = gen_server:call(loom_instance:service(I, loom_instance_recovery), ready, 30000),
+    Started;
+recovered(Other) -> Other.
+
+start(#{storage := ets, id := Id} = Options) ->
     case persistent_term:get(?MODULE, undefined) of
         undefined -> loom_instance:start_link(Options);
         #{pool := Pool, count := Count} ->
@@ -38,7 +49,7 @@ start_link(#{storage := ets, id := Id} = Options) ->
             Unique = <<Id/binary, "-pg-", (integer_to_binary(erlang:unique_integer([positive, monotonic])))/binary>>,
             loom_instance:start_link(Options#{id => Unique, storage => {postgres, Pool}})
     end;
-start_link(#{storage := postgres_test} = Options) ->
+start(#{storage := postgres_test} = Options) ->
     #{pool := Pool} = persistent_term:get(?MODULE),
     Id = maps:get(id, Options), Suffix = get(loom_pg_test_namespace),
     Scoped = case binary:match(Id, Suffix) of
@@ -46,7 +57,7 @@ start_link(#{storage := postgres_test} = Options) ->
         _ -> Id
     end,
     loom_instance:start_link(Options#{id => Scoped, storage => {postgres, Pool}});
-start_link(Options) -> loom_instance:start_link(Options).
+start(Options) -> loom_instance:start_link(Options).
 
 with_postgres(Fun) ->
     case persistent_term:get(?MODULE, undefined) of
