@@ -318,6 +318,243 @@ defmodule LoomScenarioFuzzTest do
           %{"op" => "peek", "message_id" => nil}
       end
     end
+
+    # Several provider calls at once, each journaled under its own key.
+    defp op(%{"op" => "par", "calls" => n}, key, _, _, %{ledger: ledger} = options) do
+      calls = Map.new(1..n, &{"#{key}/#{&1}", fn %{idempotency_key: k} -> provide(ledger, k) end})
+
+      {:ok, results} =
+        Loom.Journal.parallel(options, :idempotent_mutation, calls, concurrency: 2)
+
+      %{"op" => "par", "calls" => results}
+    end
+
+    # One provider call per item, at most two at a time, results in item order.
+    defp op(%{"op" => "jmap", "items" => n}, key, _, _, %{ledger: ledger} = options) do
+      {:ok, results} =
+        Loom.Journal.map(
+          options,
+          key,
+          :idempotent_mutation,
+          Enum.to_list(1..n),
+          fn item, %{idempotency_key: k} ->
+            {:ok, charge} = provide(ledger, k)
+            {:ok, Map.put(charge, "item", item)}
+          end,
+          concurrency: 2
+        )
+
+      %{"op" => "jmap", "results" => results}
+    end
+
+    # Sleep until a time fixed in the plan (the journal holds it, so every
+    # attempt must ask for the same one).
+    defp op(%{"op" => "until", "at" => at}, key, _, _, options) do
+      Loom.Journal.sleep_until(options, key, at)
+      %{"op" => "until", "woke" => System.os_time(:millisecond)}
+    end
+
+    # Wait for an event about one account.
+    defp op(%{"op" => "event"} = op, key, _, _, options) do
+      filter = [Loom.EventTrigger.filter(["account"], op["account"])]
+
+      case Loom.Journal.wait_for_event(options, key, "fuzz.agent", filter, op["timeout_ms"]) do
+        {:ok, event} -> %{"op" => "event", "got" => event["id"], "payload" => event["payload"]}
+        :timeout -> %{"op" => "event", "got" => "timeout"}
+      end
+    end
+
+    # Hand out a waitpoint token (the tester finds it in the ledger), then wait
+    # for its signal.
+    defp op(%{"op" => "waitpoint"} = op, key, name, envelope, %{ledger: ledger} = options) do
+      {:ok, token} = Loom.Journal.create_waitpoint(options, key, "wp")
+      :ets.insert(ledger, {{:token, envelope.workflow_id, name, token}})
+
+      case Loom.Journal.wait(options, key <> ":wait", "wp", op["timeout_ms"]) do
+        {:ok, value} -> %{"op" => "waitpoint", "token" => token, "got" => value}
+        :timeout -> %{"op" => "waitpoint", "token" => token, "got" => "timeout"}
+      end
+    end
+
+    # Wait for a request and answer it with what was asked.
+    defp op(%{"op" => "request"} = op, key, _, _, options) do
+      case Loom.Journal.wait(options, key, "req", op["timeout_ms"]) do
+        {:ok, value} ->
+          responded =
+            case Loom.Journal.respond(options, key, %{"echo" => value}) do
+              :ok -> "ok"
+              {:error, %{code: code}} -> Atom.to_string(code)
+            end
+
+          %{"op" => "request", "got" => value, "responded" => responded}
+
+        :timeout ->
+          %{"op" => "request", "got" => "timeout"}
+      end
+    end
+
+    # Start a child run in code and wait for it.
+    defp op(%{"op" => "spawn"}, key, _, _, options) do
+      case Loom.Journal.spawn(options, key, "leaf", %{"from" => key}) do
+        {:ok, %{workflow_id: _}} ->
+          {:ok, joined} = Loom.Journal.join(options, key <> ":join", [key])
+          %{"op" => "spawn", "children" => [Map.take(joined[key], ["status", "workflow_id"])]}
+
+        {:error, %{code: code}} ->
+          %{"op" => "spawn", "refused" => Atom.to_string(code), "child" => nil}
+      end
+    end
+
+    # Start two child runs and wait for both.
+    defp op(%{"op" => "fan"}, key, _, _, options) do
+      case Loom.Journal.fan_out(options, key, "leaf", [%{"i" => 0}, %{"i" => 1}]) do
+        {:ok, children} ->
+          %{
+            "op" => "fan",
+            "children" => Enum.map(children, &Map.take(&1, ["status", "workflow_id"]))
+          }
+
+        {:error, %{code: code}} ->
+          %{"op" => "fan", "refused" => Atom.to_string(code)}
+      end
+    end
+
+    # A provider that deduplicates on the idempotency key, as Charge's does.
+    defp provide(ledger, key) do
+      :ets.insert_new(ledger, {{:provider, key}, "ch-#{System.unique_integer([:positive])}"})
+      [{_, held}] = :ets.lookup(ledger, {:provider, key})
+      {:ok, %{"key" => key, "id" => held}}
+    end
+  end
+
+  # A loop's generator: proposes the candidate of its iteration.
+  defmodule Generate do
+    @behaviour Loom.Operation
+    def execute(envelope, %{ledger: ledger}) do
+      :ets.update_counter(ledger, {:attempt, envelope.attempt_id}, 1, {nil, 0})
+      %{iteration: n} = envelope.loop
+      Loom.Operation.result(envelope, :completed, %{"candidate" => n}, receipt_ref: "r")
+    end
+
+    def inspect(envelope, _),
+      do: Loom.Operation.result(envelope, :safely_retryable, %{}, receipt_ref: "r")
+  end
+
+  # A loop's verifier: satisfied from iteration `satisfy_at` on. A stalled loop
+  # reports the same progress every time.
+  defmodule Verify do
+    @behaviour Loom.Operation
+    def execute(envelope, %{ledger: ledger}) do
+      :ets.update_counter(ledger, {:attempt, envelope.attempt_id}, 1, {nil, 0})
+      %{iteration: n} = envelope.loop
+      step = envelope.input["step"]
+      decision = if n >= step["satisfy_at"], do: :satisfied, else: :repair
+      progress = if step["stall"], do: "same", else: "p-#{n}"
+
+      Loom.Operation.result(
+        envelope,
+        :completed,
+        %{"iteration" => n, "decision" => Atom.to_string(decision)},
+        receipt_ref: "r",
+        progress: %{
+          candidate_digest: digest("c-#{n}"),
+          progress_digest: digest(progress),
+          decision: decision
+        }
+      )
+    end
+
+    def inspect(envelope, _),
+      do: Loom.Operation.result(envelope, :safely_retryable, %{}, receipt_ref: "r")
+
+    defp digest(text), do: Base.encode16(:crypto.hash(:sha256, text), case: :lower)
+  end
+
+  # A payment API on a local port, the destination of http steps. It charges
+  # once per Idempotency-Key and answers with that charge. Per key, its attempt
+  # number decides (so a seed replays the same way) whether it answers, fails
+  # with a 503 before charging, or charges and drops the response.
+  defmodule PayAPI do
+    def start(ledger) do
+      opts = [:binary, active: false, reuseaddr: true, ip: {127, 0, 0, 1}]
+      {:ok, listen} = :gen_tcp.listen(0, opts)
+      {:ok, port} = :inet.port(listen)
+      pid = spawn(fn -> accept(listen, ledger) end)
+      :ok = :gen_tcp.controlling_process(listen, pid)
+      {port, listen}
+    end
+
+    defp accept(listen, ledger) do
+      case :gen_tcp.accept(listen) do
+        {:ok, socket} ->
+          handler = spawn(fn -> receive(do: (:go -> serve(socket, ledger))) end)
+          :ok = :gen_tcp.controlling_process(socket, handler)
+          send(handler, :go)
+          accept(listen, ledger)
+
+        {:error, :closed} ->
+          :ok
+
+        _ ->
+          accept(listen, ledger)
+      end
+    end
+
+    defp serve(socket, ledger) do
+      with {:ok, head} <- read_head(socket, "") do
+        [_request | lines] = String.split(head, "\r\n")
+
+        headers =
+          Map.new(lines, fn line ->
+            [k, v] = String.split(line, ":", parts: 2)
+            {String.downcase(k), String.trim(v)}
+          end)
+
+        key = headers["idempotency-key"]
+        n = :ets.update_counter(ledger, {:http_seen, key}, 1, {nil, 0})
+
+        case rem(:erlang.phash2({key, n}), 6) do
+          0 ->
+            reply(socket, 503, "")
+
+          1 ->
+            charge(ledger, key)
+
+          _ ->
+            reply(socket, 200, JSON.encode!(charge(ledger, key)))
+        end
+      end
+
+      :gen_tcp.close(socket)
+    end
+
+    defp charge(ledger, key) do
+      :ets.insert_new(ledger, {{:provider, key}, "ch-#{System.unique_integer([:positive])}"})
+      [{_, held}] = :ets.lookup(ledger, {:provider, key})
+      %{"key" => key, "id" => held}
+    end
+
+    # Reads the head and whatever body arrived with it; the body is ignored.
+    defp read_head(socket, acc) do
+      case :binary.split(acc, "\r\n\r\n") do
+        [head, _] ->
+          {:ok, head}
+
+        _ ->
+          case :gen_tcp.recv(socket, 0, 5_000) do
+            {:ok, data} -> read_head(socket, acc <> data)
+            error -> error
+          end
+      end
+    end
+
+    defp reply(socket, status, body) do
+      :gen_tcp.send(
+        socket,
+        "HTTP/1.1 #{status} X\r\ncontent-type: application/json\r\nretry-after: 0\r\n" <>
+          "content-length: #{byte_size(body)}\r\nconnection: close\r\n\r\n#{body}"
+      )
+    end
   end
 
   # Records engine error reports (crashed processes) while a scenario runs.
@@ -337,7 +574,7 @@ defmodule LoomScenarioFuzzTest do
   }
 
   @limits %{
-    max_steps: 16,
+    max_steps: 32,
     max_attempts: 3,
     max_duration_ms: 600_000,
     max_output_bytes: 8192,
@@ -380,9 +617,23 @@ defmodule LoomScenarioFuzzTest do
     :ok = :logger.add_handler(handler, Crashes, %{config: %{table: crashes}})
 
     options = %{ledger: ledger}
+    {pay_port, pay_listen} = PayAPI.start(ledger)
     # Each scenario restarts under one recovery mode: runs resume where they
     # safely can, or every active run is suspended for an operator.
     recovery = Enum.random([:automatic, :explicit])
+
+    # The shared definition's flow control, per account in the run input.
+    flow =
+      Enum.random([
+        nil,
+        [max_running: 1],
+        [max_running: 2, strategy: :cancel_newest],
+        [max_running: 1, strategy: :cancel_in_progress],
+        [rate: %{limit: 2, period_ms: 1_000}],
+        [debounce: %{wait_ms: 200, max_wait_ms: 1_000}]
+      ])
+
+    Process.put(:fuzz_flow, flow)
 
     spec = [
       id: Loom.PostgresTestStorage.id(),
@@ -403,6 +654,15 @@ defmodule LoomScenarioFuzzTest do
         {"work", "1"} => %{module: Work, options: options, effect: :idempotent_mutation},
         {"lookup", "1"} => %{module: Lookup, options: options, effect: :read_only},
         {"record", "1"} => %{module: Record, options: options, effect: :read_only},
+        {"http.pay", "1"} =>
+          Loom.HTTP.operation(
+            base_url: "http://127.0.0.1:#{pay_port}",
+            allow: [{"POST", "/v1/charges"}],
+            idempotency_header: "Idempotency-Key",
+            timeout_ms: 2_000
+          ),
+        {"gen", "1"} => %{module: Generate, options: options, effect: :read_only},
+        {"verify", "1"} => %{module: Verify, options: options, effect: :read_only},
         # The shortest lease: an abandoned claim soon goes through the lost-worker rules.
         {"remote", "1"} => %{
           module: Remote,
@@ -435,10 +695,37 @@ defmodule LoomScenarioFuzzTest do
 
     # Each scenario has a scope of its own, so scenarios sharing a database
     # never see each other's runs or command IDs.
-    ctx = put_in(@context.scope.resource, "fuzz-#{seed}-#{System.unique_integer([:positive])}")
+    resource = "fuzz-#{seed}-#{System.unique_integer([:positive])}"
+    ctx = put_in(@context.scope.resource, resource)
+
+    # A service another team runs in its own scope: flaky work, then a charge.
+    svc_ctx = %{
+      schema_version: 1,
+      scope: %{application: "svc", tenant: "t", resource: resource},
+      actor: %{id: "svc", authority_ref: "grant"}
+    }
+
+    spec =
+      Keyword.put(spec, :services, %{
+        "fuzz.svc" => %{
+          scope: %{svc_ctx.scope | tenant: :caller},
+          actor: svc_ctx.actor,
+          definition:
+            new("fuzz-svc")
+            |> Loom.Workflow.operation("work", "work", "1",
+              input: %{"name" => "work", "fail" => 1},
+              retry: %{max_attempts: 3, initial_delay_ms: 50}
+            )
+            |> Loom.Workflow.operation("charge", "charge", "1",
+              input: %{"calls" => 2, "undo" => false, "rate" => false, "breaker" => false},
+              dependencies: ["work"]
+            )
+        }
+      })
 
     state = %{
       ctx: ctx,
+      svc_ctx: svc_ctx,
       seed: seed,
       spec: spec,
       i: start(spec),
@@ -478,6 +765,7 @@ defmodule LoomScenarioFuzzTest do
     after
       :logger.remove_handler(handler)
       stop_supervised(:loom)
+      :gen_tcp.close(pay_listen)
     end
   end
 
@@ -506,7 +794,8 @@ defmodule LoomScenarioFuzzTest do
 
       kinds =
         [:work, :work, :charge, :charge, :sleep, :gate, :wait, :lookup, :child, :session] ++
-          [:timed_wait, :agent, :agent, :remote, :remote] ++
+          [:timed_wait, :agent, :agent, :agent, :remote, :remote, :loop, :loop, :service] ++
+          [:http, :http] ++
           if(lookups == [], do: [], else: [:map, :map])
 
       d =
@@ -528,6 +817,39 @@ defmodule LoomScenarioFuzzTest do
               "1",
               [input: %{"name" => id, "fail" => fail}, dependencies: deps] ++
                 retry ++ undo ++ rate ++ guard
+            )
+
+          # A generate/verify loop satisfied at iteration satisfy_at, which may
+          # be past its last iteration; a stalled one may be stopped early.
+          :loop ->
+            max = Enum.random(1..3)
+
+            Loom.Workflow.loop(
+              d,
+              id,
+              %{operation: "gen", operation_version: "1", input: %{"name" => id}},
+              %{
+                operation: "verify",
+                operation_version: "1",
+                input: %{
+                  "satisfy_at" => Enum.random(1..(max + 1)),
+                  "stall" => Enum.random(1..4) == 1
+                }
+              },
+              max_iterations: max,
+              dependencies: deps
+            )
+
+          :service ->
+            Loom.Workflow.service(d, id, "fuzz.svc", dependencies: deps)
+
+          :http ->
+            Loom.Workflow.http(d, id, "http.pay",
+              method: "POST",
+              path: "/v1/charges",
+              body: %{"amount" => 1},
+              retry: %{max_attempts: 3, initial_delay_ms: 10},
+              dependencies: deps
             )
 
           :remote ->
@@ -573,9 +895,25 @@ defmodule LoomScenarioFuzzTest do
             Loom.Workflow.child(d, id, child_definition(), %{}, deps)
 
           :agent ->
-            Loom.Workflow.operation(d, id, "agent", "1",
-              input: %{"name" => id, "plan" => agent_plan()},
-              dependencies: deps
+            plan = agent_plan()
+            children = Enum.sum(for op <- plan, do: %{"spawn" => 1, "fan" => 2}[op["op"]] || 0)
+
+            spawn =
+              if children > 0,
+                do: [
+                  spawn: %{
+                    max_children: children,
+                    definitions: [%{name: "leaf", definition: child_definition()}]
+                  }
+                ],
+                else: []
+
+            Loom.Workflow.operation(
+              d,
+              id,
+              "agent",
+              "1",
+              [input: %{"name" => id, "plan" => plan}, dependencies: deps] ++ spawn
             )
 
           :session ->
@@ -622,8 +960,41 @@ defmodule LoomScenarioFuzzTest do
 
   # One to four journal ops for an agent step, in random order.
   defp agent_plan do
+    ops =
+      [:wait, :wait, :ask, :ask, :count, :count, :note, :score, :patch, :peek] ++
+        [:par, :jmap, :until, :event, :event, :waitpoint, :waitpoint, :request, :request] ++
+        [:spawn, :fan]
+
     for _ <- 1..Enum.random(1..4) do
-      case Enum.random([:wait, :wait, :ask, :ask, :count, :count, :note, :score, :patch, :peek]) do
+      case Enum.random(ops) do
+        :par ->
+          %{"op" => "par", "calls" => Enum.random(1..3)}
+
+        :jmap ->
+          %{"op" => "jmap", "items" => Enum.random(1..3)}
+
+        :until ->
+          %{"op" => "until", "at" => System.os_time(:millisecond) + Enum.random([50, 400, 1_500])}
+
+        :event ->
+          %{
+            "op" => "event",
+            "account" => Enum.random(["a1", "a2"]),
+            "timeout_ms" => Enum.random([300, 600_000, 600_000])
+          }
+
+        :waitpoint ->
+          %{"op" => "waitpoint", "timeout_ms" => Enum.random([300, 600_000, 600_000])}
+
+        :request ->
+          %{"op" => "request", "timeout_ms" => Enum.random([300, 600_000, 600_000])}
+
+        :spawn ->
+          %{"op" => "spawn"}
+
+        :fan ->
+          %{"op" => "fan"}
+
         :wait ->
           %{"op" => "wait", "timeout_ms" => Enum.random([300, 600_000, 600_000])}
 
@@ -669,8 +1040,18 @@ defmodule LoomScenarioFuzzTest do
     if Enum.random([true, false]), do: Loom.Workflow.wait(c, "c2", "go", 600_000, ["c1"]), else: c
   end
 
-  defp new(name),
-    do: Loom.Workflow.new(name, definition_version: "1", policy_version: "1", limits: @limits)
+  defp new(name) do
+    flow =
+      case {name, Process.get(:fuzz_flow)} do
+        {"fuzz-shared", [_ | _] = flow} -> [flow: Loom.Workflow.flow(["account"], flow)]
+        _ -> []
+      end
+
+    Loom.Workflow.new(
+      name,
+      [definition_version: "1", policy_version: "1", limits: @limits] ++ flow
+    )
+  end
 
   ## Actions
 
@@ -702,7 +1083,10 @@ defmodule LoomScenarioFuzzTest do
       {:rate_limit, 1},
       {:worker_build, 2},
       {:publish, 5},
-      {:toggle_trigger, 1}
+      {:toggle_trigger, 1},
+      {:waitpoint, 3},
+      {:request, 3},
+      {:agent_event, 3}
     ]
 
     weighted = if durable?(state.spec), do: [{:restart, 2} | weighted], else: weighted
@@ -752,7 +1136,8 @@ defmodule LoomScenarioFuzzTest do
 
   defp run_action(:submit, state, n) do
     d = definition(n)
-    command = Loom.Workflow.submission(d, "sub-#{n}", "run-#{n}", %{}, submit_options(n))
+    input = %{"account" => Enum.random(["a1", "a2"])}
+    command = Loom.Workflow.submission(d, "sub-#{n}", "run-#{n}", input, submit_options(n))
     {:ok, gate} = Reads.definition_pause(state.i, state.ctx, d.name)
     {:ok, setting} = Reads.worker_build(state.i, state.ctx)
     result = Loom.submit(state.i, state.ctx, command)
@@ -761,6 +1146,8 @@ defmodule LoomScenarioFuzzTest do
 
     case result do
       {:ok, %{workflow_id: run} = receipt} ->
+        :ets.insert(state.ledger, {{:account, run}, input["account"]})
+
         {result,
          %{
            state
@@ -1276,6 +1663,8 @@ defmodule LoomScenarioFuzzTest do
   defp run_action(:move_timer, state, n) do
     case waiting(state, &(&1.status in [:sleeping, :waiting_signal])) do
       {:ok, snap, step} ->
+        :ets.insert(state.ledger, {{:moved, snap.workflow_id}})
+
         {Loom.reschedule_timer(state.i, state.ctx, %{
            schema_version: 1,
            command_id: "timer-#{n}",
@@ -1365,7 +1754,11 @@ defmodule LoomScenarioFuzzTest do
               Enum.random([
                 %{
                   kind: :crash,
-                  key: "charge-#{Enum.random(1..3)}",
+                  key:
+                    Enum.random(
+                      ["charge-#{Enum.random(1..3)}", "charge-#{Enum.random(1..3)}"] ++
+                        ["op-#{Enum.random(1..4)}/#{Enum.random(0..3)}"]
+                    ),
                   at: Enum.random([:before_call, :after_call, :after_commit]),
                   workflow_id: snap.workflow_id,
                   step: step.id
@@ -1390,6 +1783,32 @@ defmodule LoomScenarioFuzzTest do
 
   defp run_action(:clear_cache, state, _) do
     {Loom.clear_step_cache(state.i, state.ctx, "step:lookup@1"), state}
+  end
+
+  # Complete a waitpoint token some agent handed out (its run may be waiting
+  # for it, or long past it).
+  defp run_action(:waitpoint, state, n) do
+    case :ets.match_object(state.ledger, {{:token, :_, :_, :_}}) do
+      [] ->
+        {:skip, state}
+
+      tokens ->
+        {{_, _, _, token}} = Enum.random(tokens)
+        {complete_waitpoint(state, token, "wp-#{n}"), state}
+    end
+  end
+
+  # Ask an agent waiting for a request; its answer must echo the question.
+  defp run_action(:request, state, n) do
+    case waiting(state, &(yield_of(&1)[:signal_name] == "req")) do
+      {:ok, snap, step} -> {request(state, snap, step, "req-#{n}", %{"q" => n}, 2_000), state}
+      _ -> {:skip, state}
+    end
+  end
+
+  # An event about one account, for agents waiting on one.
+  defp run_action(:agent_event, state, n) do
+    {agent_event(state, "agent-evt-#{n}", Enum.random(["a1", "a2"])), state}
   end
 
   defp run_action(:tick, state, _) do
@@ -1568,6 +1987,44 @@ defmodule LoomScenarioFuzzTest do
 
   defp held(_, _, _), do: :ok
 
+  defp yield_of(step) do
+    case Map.get(step, :yield) do
+      %{} = y -> y
+      _ -> %{}
+    end
+  end
+
+  defp complete_waitpoint(state, token, sent) do
+    :ets.insert(state.ledger, {{:wp_sent, sent}, token})
+    Loom.complete_waitpoint(state.i, token, %{"wp" => sent})
+  end
+
+  defp request(state, snap, step, id, value, timeout) do
+    result =
+      Loom.send_request(state.i, state.ctx, %{
+        request_id: id,
+        workflow_id: snap.workflow_id,
+        step_id: step.id,
+        name: "req",
+        value: value,
+        timeout_ms: timeout
+      })
+
+    with {:ok, %{response: response}} <- result,
+         false <- response == %{"echo" => value} do
+      fail!(state, "request #{id} to #{snap.workflow_id}/#{step.id} got #{inspect(response)}")
+    end
+
+    result
+  end
+
+  # Recorded before it is published, so a run it wakes always finds it.
+  defp agent_event(state, id, account) do
+    payload = %{"account" => account}
+    :ets.insert(state.ledger, {{:agent_event, id}, payload})
+    Loom.publish_event(state.i, state.ctx, %{event_id: id, type: "fuzz.agent", payload: payload})
+  end
+
   # A rewind or fork command: random journal mode and, sometimes, a corrected
   # input for one operation step, which the new run's definition then carries.
   defp again_command(state, snap, step, id) do
@@ -1606,6 +2063,8 @@ defmodule LoomScenarioFuzzTest do
   end
 
   defp again(state, {:ok, %{workflow_id: new}}, from, corrections) do
+    account(state, from) && :ets.insert(state.ledger, {{:account, new}, account(state, from)})
+
     defs =
       case state.defs do
         %{^from => d} ->
@@ -1878,9 +2337,11 @@ defmodule LoomScenarioFuzzTest do
 
   defp check(state) do
     state = discover(state)
+    snaps = snapshots(state)
+    check_flow(state, snaps)
 
     seen =
-      Enum.reduce(snapshots(state), state.seen, fn snap, seen ->
+      Enum.reduce(snaps, state.seen, fn snap, seen ->
         run = snap.workflow_id
         before = Map.get(seen, run)
 
@@ -1901,6 +2362,38 @@ defmodule LoomScenarioFuzzTest do
     check_breaker(state)
     check_attempts(state)
     %{state | seen: seen}
+  end
+
+  # Under a max_running flow that queues or refuses, an account never has more
+  # runs of the shared definition active (running, paused, suspended or
+  # cancelling) than the limit. cancel_in_progress may overlap the newest run
+  # with the old ones it is cancelling.
+  defp check_flow(state, snaps) do
+    with [_ | _] = flow <- Process.get(:fuzz_flow),
+         max when is_integer(max) <- flow[:max_running],
+         false <- flow[:strategy] == :cancel_in_progress do
+      snaps
+      |> Enum.filter(&(&1.name == "fuzz-shared" and &1.status not in [:held | @terminal]))
+      |> Enum.group_by(&account(state, &1.workflow_id))
+      |> Enum.each(fn {account, active} ->
+        if length(active) > max,
+          do:
+            fail!(
+              state,
+              "flow allows #{max} per account, #{inspect(account)} has " <>
+                inspect(Enum.map(active, &{&1.workflow_id, &1.status}))
+            )
+      end)
+    end
+  end
+
+  # The account a run was submitted for (copied to its rewinds and forks);
+  # nil for runs the tester did not submit with one.
+  defp account(state, run) do
+    case :ets.lookup(state.ledger, {:account, run}) do
+      [{_, account}] -> account
+      [] -> nil
+    end
   end
 
   # Event sequences are run revisions: strictly increasing, never past the run.
@@ -2073,6 +2566,10 @@ defmodule LoomScenarioFuzzTest do
           "  admission_hold: #{inspect(Map.get(snap, :admission_hold))}\n" <>
           "  stored: #{stored(state, run)}\n" <>
           "  steps: #{inspect(Enum.map(snap.steps, &Map.take(&1, [:id, :status, :attempts])), limit: 60, printable_limit: 500)}\n" <>
+          "  kinds: #{inspect(for d <- [state.defs[run]], d != nil, st <- d.steps, do: {st.id, st[:kind], st[:operation] || st[:destination]})}\n" <>
+          "  reconcile: #{inspect(for st <- snap.steps, a <- st.attempts, a.status == :uncertain, do: {st.id, Loom.reconcile(state.i, state.ctx, Loom.Workflow.reconciliation(snap, st.id, a.attempt_id, "probe-" <> a.attempt_id))})}\n" <>
+          "  yields: #{inspect(for st <- snap.steps, Map.has_key?(st, :yield), do: {st.id, st.yield})}\n" <>
+          "  plans: #{inspect(for d <- [state.defs[run]], d != nil, st <- d.steps, st[:operation] == "agent", do: {st.id, st.input["plan"]})}\n" <>
           "  events: #{Enum.map_join(events, ", ", &"#{&1.sequence}:#{&1.type}")}"
       end
 
@@ -2086,6 +2583,10 @@ defmodule LoomScenarioFuzzTest do
     :ok = Loom.Testing.clear_faults(state.i)
     snaps = snapshots(state)
     live = Enum.reject(snaps, &(&1.status in @terminal))
+    svc = %{state | ctx: state.svc_ctx}
+    callees = Enum.reject(callees(state, snaps), &(&1.status in @terminal))
+    Enum.each(callees, &nudge(svc, &1, round))
+    live = live ++ callees
 
     # A compensation run starts after its run ended, when its notification is
     # delivered: wait for it to be there too.
@@ -2102,6 +2603,17 @@ defmodule LoomScenarioFuzzTest do
       if live == [], do: Process.sleep(100)
       Process.sleep(50)
       settle(check(state), round + 1)
+    end
+  end
+
+  # The service runs these runs called, read in the service's scope.
+  defp callees(state, snaps) do
+    for snap <- snaps,
+        step <- snap.steps,
+        callee = Map.get(step, :service_workflow_id),
+        is_binary(callee) do
+      {:ok, callee} = Reads.get(state.i, state.svc_ctx, callee)
+      callee
     end
   end
 
@@ -2138,6 +2650,8 @@ defmodule LoomScenarioFuzzTest do
               Loom.decide_gate(state.i, state.ctx, command)
 
             :sleeping ->
+              :ets.insert(state.ledger, {{:moved, snap.workflow_id}})
+
               Loom.reschedule_timer(state.i, state.ctx, %{
                 schema_version: 1,
                 command_id: id <> step.id <> "-wake",
@@ -2148,7 +2662,29 @@ defmodule LoomScenarioFuzzTest do
               })
 
             :waiting_signal ->
+              # A journaled wait for an event shows as a wait for "event:<type>".
+              waits_for = Map.get(yield_of(step), :signal_name)
+
+              yield = %{
+                event: is_binary(waits_for) and waits_for =~ ~r/^event:/,
+                signal_name: waits_for
+              }
+
               case Enum.find(snap.questions, &(&1.step_id == step.id)) do
+                nil when yield.event ->
+                  for account <- ["a1", "a2"],
+                      do: agent_event(state, "#{id}-#{step.id}-#{account}", account)
+
+                nil when yield.signal_name == "wp" ->
+                  tokens =
+                    :ets.match_object(state.ledger, {{:token, snap.workflow_id, step.id, :_}})
+
+                  for {{_, _, _, token}} <- tokens,
+                      do: complete_waitpoint(state, token, "#{id}-#{step.id}")
+
+                nil when yield.signal_name == "req" ->
+                  request(state, snap, step, id <> step.id, %{"q" => "settle"}, 300)
+
                 nil ->
                   Loom.signal(state.i, state.ctx, %{
                     schema_version: 1,
@@ -2253,6 +2789,9 @@ defmodule LoomScenarioFuzzTest do
     check_overrides(state, snaps)
     check_rate(state, snaps)
     check_events_delivered(state)
+    check_loops(state, snaps)
+    check_services(state, snaps)
+    check_http(state, snaps)
 
     for snap <- Map.values(snaps),
         snap.status == :completed,
@@ -2643,6 +3182,70 @@ defmodule LoomScenarioFuzzTest do
               do: fail!(state, "#{where}: memory #{key} holds #{inspect(held)}")
           end
 
+        %{"op" => "par", "calls" => calls} ->
+          for {_, charge} <- calls, do: check_provided(state, where, charge)
+
+        %{"op" => "jmap", "results" => results} ->
+          unless Enum.map(results, & &1["item"]) == Enum.to_list(1..planned["items"]),
+            do: fail!(state, "#{where} mapped #{inspect(results)} for #{inspect(planned)}")
+
+          for r <- results, do: check_provided(state, where, r)
+
+        # Woken no earlier than planned, unless an operator moved a timer.
+        %{"op" => "until", "woke" => woke} ->
+          moved =
+            Enum.any?(lineage(state, snap.workflow_id), &:ets.member(state.ledger, {:moved, &1}))
+
+          if not moved and woke < planned["at"],
+            do: fail!(state, "#{where} woke at #{woke}, before #{planned["at"]}")
+
+        %{"op" => "event", "got" => id} when id != "timeout" ->
+          published = :ets.lookup(state.ledger, {:agent_event, id})
+          expected = [{{:agent_event, id}, %{"account" => planned["account"]}}]
+
+          unless published == expected and op["payload"] == %{"account" => planned["account"]},
+            do:
+              fail!(
+                state,
+                "#{where} got event #{inspect(op)} for #{inspect(planned)}, published #{inspect(published)}"
+              )
+
+        # Woken through a token this step (or the step it was copied from) handed out.
+        %{"op" => "waitpoint", "got" => got} when got != "timeout" ->
+          token =
+            case got do
+              %{"wp" => sent} -> :ets.lookup(state.ledger, {:wp_sent, sent})
+              _ -> []
+            end
+
+          held =
+            for [{_, token}] <- [token],
+                run <- lineage(state, snap.workflow_id),
+                :ets.member(state.ledger, {:token, run, step.id, token}),
+                do: run
+
+          if held == [],
+            do:
+              fail!(
+                state,
+                "#{where} got #{inspect(got)} through token #{inspect(token)}, not its own"
+              )
+
+        %{"op" => "request", "got" => got} = op when got != "timeout" ->
+          unless match?(%{"q" => _}, got) and op["responded"] == "ok",
+            do: fail!(state, "#{where} handled request #{inspect(op)}")
+
+        %{"refused" => code} ->
+          fail!(state, "#{where} could not start its children: #{code}")
+
+        %{"children" => children} ->
+          for c <- children do
+            {:ok, child} = Reads.get(state.i, state.ctx, c["workflow_id"])
+
+            unless Atom.to_string(child.status) == c["status"] and child.status in @terminal,
+              do: fail!(state, "#{where} joined #{inspect(c)}, the child is #{child.status}")
+          end
+
         %{"message_id" => id} when is_binary(id) ->
           check_message(state, snap, step, id, op["value"])
 
@@ -2653,6 +3256,73 @@ defmodule LoomScenarioFuzzTest do
 
     check_received_once(state, ops)
     check_scores(state, agents)
+  end
+
+  defp check_provided(state, where, %{"key" => key, "id" => id}) do
+    held = :ets.lookup(state.ledger, {:provider, key})
+
+    unless held == [{{:provider, key}, id}],
+      do: fail!(state, "#{where} recorded #{key} => #{id}, provider holds #{inspect(held)}")
+  end
+
+  # A completed loop was satisfied at the iteration its verifier first says
+  # so, and only within its iterations.
+  defp check_loops(state, snaps) do
+    for {run, d} <- state.defs,
+        %{kind: :loop} = loop <- d.steps,
+        snap = snaps[run],
+        step <- snap.steps,
+        step.id == loop.id,
+        step.status == :completed do
+      at = loop.verify.input["satisfy_at"]
+
+      unless at <= loop.max_iterations and step.output["iteration"] == at,
+        do:
+          fail!(
+            state,
+            "#{run}/#{loop.id} completed with #{inspect(step.output)}, satisfied at #{at} of #{loop.max_iterations}"
+          )
+    end
+  end
+
+  # A completed payment request holds the charge the API made for its key.
+  defp check_http(state, snaps) do
+    for snap <- Map.values(snaps),
+        step <- snap.steps,
+        step.status == :completed,
+        %{"status" => 200, "body" => %{"key" => _} = body} <- [Map.get(step, :output)] do
+      check_provided(state, "#{snap.workflow_id}/#{step.id}", body)
+    end
+  end
+
+  # Every run a service step called has ended; a completed call holds the
+  # callee's charges, as its provider recorded them.
+  defp check_services(state, snaps) do
+    by_id = Map.new(callees(state, Map.values(snaps)), &{&1.workflow_id, &1})
+
+    for {id, callee} <- by_id, callee.status not in @terminal do
+      fail!(state, "service run #{id} is still #{callee.status}")
+    end
+
+    for snap <- Map.values(snaps),
+        step <- snap.steps,
+        Map.get(step, :service) == "fuzz.svc",
+        step.status == :completed,
+        is_map(step.output) and Map.has_key?(step.output, "service_workflow_id") do
+      where = "#{snap.workflow_id}/#{step.id}"
+      callee = by_id[step.output["service_workflow_id"]]
+
+      unless callee && callee.status == :completed,
+        do:
+          fail!(
+            state,
+            "#{where} completed, its service run is #{inspect(callee && callee.status)}"
+          )
+
+      for charge <- get_in(step.output, ["output", "charge", "charges"]) || [] do
+        check_provided(state, where, charge)
+      end
+    end
   end
 
   # A received message was sent to this run (or, for a reused step, to the run
@@ -2822,8 +3492,35 @@ defmodule LoomScenarioFuzzTest do
       :ets.match_object(state.ledger, {{:event_run, :_}, :_})
       |> Enum.frequencies_by(fn {_, input} -> input["trigger_id"] end)
 
+    ops =
+      for s <- snaps,
+          s.status == :completed,
+          step <- s.steps,
+          is_map(Map.get(step, :output)),
+          is_list(step.output["plan"]),
+          op <- step.output["plan"],
+          op["op"] in ~w(par jmap until event waitpoint request spawn fan) do
+        op["op"]
+      end
+      |> Enum.frequencies()
+      |> Enum.sort()
+      |> Enum.map_join(",", fn {k, n} -> "#{k}=#{n}" end)
+
+    loops =
+      for {run, d} <- state.defs,
+          %{kind: :loop} = l <- d.steps,
+          snap <- [by_run[run]],
+          snap != nil,
+          step <- snap.steps,
+          step.id == l.id,
+          do: step.status
+
+    calls = length(callees(state, snaps))
+
     IO.puts(
-      "seed #{state.seed}: #{map_size(state.runs)} runs (#{kinds}) cached=#{cached} " <>
+      "seed #{state.seed}: #{map_size(state.runs)} runs (#{kinds}) cached=#{cached} ops=[#{ops}] " <>
+        "flow=#{inspect(Process.get(:fuzz_flow))} " <>
+        "loops=#{Enum.count(loops, &(&1 == :completed))}/#{length(loops)} services=#{calls} " <>
         "recovery=#{state.spec[:restart_recovery]} #{finals} " <>
         "guarded=#{guarded} opened=#{breaker.opened_count} rated=#{rated} " <>
         "events=#{map_size(state.events)} gold=#{triggered["t-gold"] || 0} " <>
