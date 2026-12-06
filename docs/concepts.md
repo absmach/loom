@@ -145,7 +145,8 @@ separate administrative permissions to change.
 from the run input: concurrent runs (`max_running`, with `queue`, `cancel_newest` or
 `cancel_in_progress`), starts per time window (`rate`) and bursts (`debounce`, which
 runs only the last). Runs that must wait are `held` and start in submission
-`priority` order. Remote pools separately share worker capacity fairly between
+`priority` order. `cancel_in_progress` never ends a suspended run whose effect
+is still unknown: it stays suspended for an operator, and the newer run waits. Remote pools separately share worker capacity fairly between
 tenants with weights and per-tenant limits.
 
 **Placement** routes remote steps to workers. An operation step's `placement`

@@ -270,6 +270,60 @@ defmodule LoomUncertainReconcileTest do
     {:ok, _} = Loom.Testing.await_status(i, @context, run, :cancelled)
   end
 
+  # Flow control's cancel_in_progress supersedes the older run of a key. One
+  # suspended on an uncertain attempt has nothing running: it ends at once when
+  # its effects are settled, and otherwise stays suspended for an operator.
+  defp superseding(i, id) do
+    d =
+      Loom.Workflow.new("superseded",
+        definition_version: "1",
+        policy_version: "1",
+        limits: @limits,
+        flow: Loom.Workflow.flow(["k"], max_running: 1, strategy: :cancel_in_progress)
+      )
+      |> Loom.Workflow.operation("pay", "flaky", "1", input: %{})
+
+    {:ok, %{workflow_id: run}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, id, id, %{"k" => "one"}))
+
+    run
+  end
+
+  test "a superseded run suspended on an unknown effect waits for an operator" do
+    i = start(:as_executed)
+    {:ok, _} = Loom.Testing.inject_fault(i, %{kind: :outcome, step: "pay", outcome: :uncertain})
+    older = superseding(i, "older")
+    {:ok, _} = Loom.Testing.await_status(i, @context, older, :suspended)
+    Loom.Testing.clear_faults(i)
+
+    newer = superseding(i, "newer")
+    Process.sleep(300)
+    assert {:ok, %{status: :suspended}} = Loom.get(i, @context, older)
+    assert {:ok, %{status: :held}} = Loom.get(i, @context, newer)
+
+    # Inspected, it can be cancelled; then the newer run starts.
+    snap = check(i, older)
+
+    assert {:ok, _} =
+             Loom.cancel(i, @context, Loom.Workflow.cancellation(snap, "stop", "operator"))
+
+    {:ok, _} = Loom.Testing.await_status(i, @context, older, :cancelled)
+    {:ok, _} = Loom.Testing.await_status(i, @context, newer, :completed)
+  end
+
+  test "a superseded run suspended with its effects settled ends at once" do
+    i = start(:as_executed)
+    {:ok, _} = Loom.Testing.inject_fault(i, %{kind: :outcome, step: "pay", outcome: :uncertain})
+    older = superseding(i, "older")
+    {:ok, _} = Loom.Testing.await_status(i, @context, older, :suspended)
+    Loom.Testing.clear_faults(i)
+    check(i, older)
+
+    newer = superseding(i, "newer")
+    {:ok, _} = Loom.Testing.await_status(i, @context, older, :cancelled)
+    {:ok, _} = Loom.Testing.await_status(i, @context, newer, :completed)
+  end
+
   # Inspection settled the attempt: its effect no longer matters, whether or
   # not it is retried. Once its run is cancelled nothing will retry it, so it
   # must not keep an outstanding-operation slot (or new work is denied forever).

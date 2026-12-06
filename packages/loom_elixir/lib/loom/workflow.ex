@@ -22,7 +22,10 @@ defmodule Loom.Workflow do
     * `max_running` (1–1000) — active runs per key. `strategy:` decides what a run
       over the limit does: `:queue` (default) waits; `:cancel_newest` is rejected
       with `:flow_limit_reached`; `:cancel_in_progress` cancels the oldest running
-      runs and every queued one, and runs next.
+      runs and every queued one, and runs next. A superseded run that is
+      suspended ends at once when its effects are settled; one with an effect
+      still unknown stays suspended for an operator (as `Loom.cancel/3` would be
+      refused), and the newer run starts once it ends.
     * `rate: %{limit: n, period_ms: ms}` — at most `n` starts per key in any window.
     * `debounce: %{wait_ms: ms, max_wait_ms: ms}` — a run waits `wait_ms`; a newer
       run with the same key cancels it as superseded, so only the last of a burst
