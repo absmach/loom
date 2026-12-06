@@ -4,7 +4,8 @@ defmodule LoomScenarioFuzzTest do
   # on PostgreSQL). After every action the invariants every run must keep are
   # checked; at the end every run is driven to a finish. A failure prints its
   # seed: LOOM_FUZZ_SEED=<seed> replays exactly that scenario, LOOM_FUZZ_RUNS=<n>
-  # sets how many seeds run, LOOM_FUZZ_ACTIONS=<n> how many actions each takes.
+  # sets how many seeds run, LOOM_FUZZ_ACTIONS=<n> how many actions each takes,
+  # LOOM_FUZZ_FLOW=<strategy> (cancel_in_progress, ...) fixes the flow control.
   use ExUnit.Case, async: false
 
   @moduletag timeout: :infinity
@@ -383,8 +384,10 @@ defmodule LoomScenarioFuzzTest do
 
     # Sleep until a time fixed in the plan (the journal holds it, so every
     # attempt must ask for the same one).
-    defp op(%{"op" => "until", "at" => at}, key, _, _, options) do
-      Loom.Journal.sleep_until(options, key, at)
+    defp op(%{"op" => "until", "at" => at}, key, _, envelope, options) do
+      with {:error, error} <- Loom.Journal.sleep_until(options, key, at),
+           do: swallowed(options, envelope, key, error)
+
       %{"op" => "until", "woke" => System.os_time(:millisecond)}
     end
 
@@ -428,19 +431,20 @@ defmodule LoomScenarioFuzzTest do
     end
 
     # Start a child run in code and wait for it.
-    defp op(%{"op" => "spawn"}, key, _, _, options) do
+    defp op(%{"op" => "spawn"}, key, _, envelope, options) do
       case Loom.Journal.spawn(options, key, "leaf", %{"from" => key}) do
         {:ok, %{workflow_id: _}} ->
           {:ok, joined} = Loom.Journal.join(options, key <> ":join", [key])
           %{"op" => "spawn", "children" => [Map.take(joined[key], ["status", "workflow_id"])]}
 
-        {:error, %{code: code}} ->
+        {:error, %{code: code} = error} ->
+          swallowed(options, envelope, key, error)
           %{"op" => "spawn", "refused" => Atom.to_string(code), "child" => nil}
       end
     end
 
     # Start two child runs and wait for both.
-    defp op(%{"op" => "fan"}, key, _, _, options) do
+    defp op(%{"op" => "fan"}, key, _, envelope, options) do
       case Loom.Journal.fan_out(options, key, "leaf", [%{"i" => 0}, %{"i" => 1}]) do
         {:ok, children} ->
           %{
@@ -448,10 +452,16 @@ defmodule LoomScenarioFuzzTest do
             "children" => Enum.map(children, &Map.take(&1, ["status", "workflow_id"]))
           }
 
-        {:error, %{code: code}} ->
+        {:error, %{code: code} = error} ->
+          swallowed(options, envelope, key, error)
           %{"op" => "fan", "refused" => Atom.to_string(code)}
       end
     end
+
+    # An error the journal did not record, which this code goes on from.
+    defp swallowed(%{ledger: ledger}, envelope, key, error),
+      do:
+        :ets.insert(ledger, {{:swallowed, envelope.workflow_id, envelope.attempt_id, key}, error})
 
     # A provider that deduplicates on the idempotency key, as Charge's does.
     defp provide(ledger, key) do
@@ -667,6 +677,13 @@ defmodule LoomScenarioFuzzTest do
         [debounce: %{wait_ms: 200, max_wait_ms: 1_000}]
       ])
 
+    # LOOM_FUZZ_FLOW=<strategy> keeps every scenario on that strategy.
+    flow =
+      case System.get_env("LOOM_FUZZ_FLOW") do
+        nil -> flow
+        strategy -> [max_running: 1, strategy: String.to_existing_atom(strategy)]
+      end
+
     Process.put(:fuzz_flow, flow)
     # What a step denied by the budget or a capacity limit does: fail, or
     # suspend its run for an operator to continue.
@@ -815,6 +832,7 @@ defmodule LoomScenarioFuzzTest do
         end)
 
       state = settle(state)
+      state = recover_all(state)
       final(state)
       summary(state)
     after
@@ -1159,7 +1177,7 @@ defmodule LoomScenarioFuzzTest do
       {:trigger_schedule, 1},
       {:backfill, 2},
       {:replay, 2},
-      {:recover_build, 1},
+      {:recover_build, 2},
       {:stream, 2}
     ]
 
@@ -1380,60 +1398,13 @@ defmodule LoomScenarioFuzzTest do
     end
   end
 
-  # Recover from a bad build: runs it ran steps of are rewound onto the current
-  # one. Refused while the bad build is current or ramping.
+  # Recover from a bad build. Mostly the other build is deployed first, as an
+  # operator would.
   defp run_action(:recover_build, state, n) do
-    {:ok, before} = Reads.worker_build(state.i, state.ctx)
     bad = Enum.random(["b1", "b2"])
+    if :rand.uniform(4) > 1, do: deploy_other(state, bad, "good-#{n}")
     statuses = Enum.take_random([:failed, :completed, :cancelled, :rejected], Enum.random(1..3))
-
-    command = %{
-      schema_version: 1,
-      command_id: "recover-#{n}",
-      bad_build: bad,
-      statuses: statuses,
-      limit: Enum.random(1..4),
-      reason: "fuzz"
-    }
-
-    call = fn -> Loom.recover_build(state.i, state.ctx, command) end
-
-    case call.() do
-      {:error, %{code: code}} = refused
-      when code in [:bad_build_is_current, :bad_build_is_ramping] ->
-        {:ok, now} = Reads.worker_build(state.i, state.ctx)
-        uses = fn s -> if code == :bad_build_is_current, do: [s.current], else: ramp_builds(s) end
-
-        unless bad in uses.(before) or bad in uses.(now),
-          do:
-            fail!(
-              state,
-              "recover_build #{bad} refused #{code}; builds #{inspect(before)}, then #{inspect(now)}"
-            )
-
-        {refused, state}
-
-      {:ok, _} ->
-        {result, state} = bulk_done(state, :rewind, command, call)
-
-        for %{status: :accepted, receipt: %{workflow_id: new}} <- elem(result, 1).results do
-          {:ok, snap} = Reads.get(state.i, state.ctx, new)
-
-          if snap.worker_build == bad,
-            do: fail!(state, "recover-#{n} rewound onto the bad build #{bad}: #{new}")
-
-          :ets.update_counter(state.ledger, {:tally, :recovered}, 1, {nil, 0})
-        end
-
-        for %{status: :rejected} = row <- elem(result, 1).results,
-            row.code not in [:run_not_finished, :status_not_selected, :no_attempt_on_build],
-            do: fail!(state, "recover-#{n} rejected #{inspect(row)}")
-
-        {result, state}
-
-      other ->
-        {other, state}
-    end
+    recover(state, bad, statuses, Enum.random(1..4), "recover-#{n}")
   end
 
   # Read a run's output stream from a point: entries follow the cursor, in
@@ -3068,6 +3039,8 @@ defmodule LoomScenarioFuzzTest do
           do:
             fail!(state, "build #{inspect(build)} claimed #{attempt} of #{run}, pinned elsewhere")
 
+        :ets.insert(state.ledger, {{:claimed, attempt}, run, build})
+
         # A lapsed claim its worker never started is offered again; a started
         # attempt never is.
         case :ets.lookup(state.ledger, {:started, attempt}) do
@@ -3156,7 +3129,7 @@ defmodule LoomScenarioFuzzTest do
 
   # Settling: a worker serves every attempt waiting for one.
   defp serve(state, run) do
-    for build <- [:null, "b1", "b2"], do: serve(state, run, build)
+    for build <- Enum.shuffle([:null, "b1", "b2"]), do: serve(state, run, build)
   end
 
   defp serve(state, run, build) do
@@ -3171,6 +3144,7 @@ defmodule LoomScenarioFuzzTest do
 
           with {:ok, _} <- Loom.Workers.claim(state.i, state.ctx, built(command, build)),
                {:ok, _} = start <- Loom.Workers.start(state.i, state.ctx, command) do
+            :ets.insert(state.ledger, {{:claimed, a.attempt_id}, run, build})
             started(state, command, start)
             report(state, command, :completed, %{"attempt" => a.attempt_id, "n" => 0}, %{})
           end
@@ -4429,7 +4403,7 @@ defmodule LoomScenarioFuzzTest do
           module != nil,
           do: {snap, step, planned.operation, module}
 
-    for {snap, step, operation, module} <- Enum.take_random(candidates, 12) do
+    for {snap, step, operation, module} <- Enum.take_random(candidates, 40) do
       options = %{ledger: state.ledger, replay: true}
 
       case Loom.Testing.replay(state.i, state.ctx, snap.workflow_id, step.id, module, options) do
@@ -4442,7 +4416,11 @@ defmodule LoomScenarioFuzzTest do
             "replaying #{snap.workflow_id}/#{step.id} (#{operation}) against its code: " <>
               inspect(other, limit: 40) <>
               " journal #{inspect(journal_keys(state, snap.workflow_id, step.id), limit: :infinity)}" <>
-              " from #{inspect(Map.take(snap, [:rewound_from, :forked_from, :replayed_from]))}"
+              " from #{inspect(Map.take(snap, [:rewound_from, :forked_from, :replayed_from]))}" <>
+              " run #{snap.status} output #{inspect(step.output, limit: :infinity)}" <>
+              " attempts #{inspect(Enum.map(step.attempts, &{&1.attempt_id, &1.status}))}" <>
+              " swallowed #{inspect(:ets.match_object(state.ledger, {{:swallowed, snap.workflow_id, :_, :_}, :_}))}" <>
+              " events #{run_events(state, snap)}"
           )
       end
     end
@@ -4592,6 +4570,148 @@ defmodule LoomScenarioFuzzTest do
           state,
           "#{snap.workflow_id}/#{step.id} received #{id} = #{inspect(value)}, sent #{inspect(other)}"
         )
+    end
+  end
+
+  ## Bad-deploy recovery
+
+  defp deploy_other(state, bad, id) do
+    {:ok, setting} = Reads.worker_build(state.i, state.ctx)
+
+    Loom.set_worker_build(state.i, state.ctx, %{
+      command_id: id,
+      expected_revision: setting.revision,
+      current: if(bad == "b1", do: "b2", else: "b1"),
+      ramp: :null,
+      reason: "fuzz"
+    })
+  end
+
+  # One command: top runs the bad build touched are rewound onto the current one,
+  # each once. Refused while the bad build is current or ramping, or while no
+  # build is current.
+  defp recover(state, bad, statuses, limit, id) do
+    {:ok, before} = Reads.worker_build(state.i, state.ctx)
+
+    command = %{
+      schema_version: 1,
+      command_id: id,
+      bad_build: bad,
+      statuses: statuses,
+      limit: limit,
+      reason: "fuzz"
+    }
+
+    call = fn -> Loom.recover_build(state.i, state.ctx, command) end
+
+    case call.() do
+      {:error, %{code: code}} = refused
+      when code in [:bad_build_is_current, :bad_build_is_ramping, :current_build_required] ->
+        {:ok, now} = Reads.worker_build(state.i, state.ctx)
+
+        why = fn s ->
+          case code do
+            :bad_build_is_current -> s.current == bad
+            :bad_build_is_ramping -> bad in ramp_builds(s)
+            :current_build_required -> s.current == :null
+          end
+        end
+
+        unless why.(before) or why.(now),
+          do:
+            fail!(
+              state,
+              "#{id} of #{bad} refused #{code}; builds #{inspect(before)}, then #{inspect(now)}"
+            )
+
+        {refused, state}
+
+      {:ok, _} ->
+        {result, state} = bulk_done(state, :rewind, command, call)
+        for row <- elem(result, 1).results, do: recovered(state, bad, id, row)
+        {result, state}
+
+      other ->
+        {other, state}
+    end
+  end
+
+  defp recovered(state, bad, id, %{status: :accepted, workflow_id: from, receipt: receipt}) do
+    new = receipt.workflow_id
+    {:ok, snap} = Reads.get(state.i, state.ctx, new)
+
+    if snap.worker_build == bad,
+      do: fail!(state, "#{id} rewound onto the bad build #{bad}: #{new}")
+
+    unless :ets.insert_new(state.ledger, {{:recovered, bad, from}, new}),
+      do: fail!(state, "#{id} recovered #{from} from #{bad} again, as #{new}")
+
+    unless top_run(state, from) == from, do: fail!(state, "#{id} rewound the child #{from} alone")
+    :ets.update_counter(state.ledger, {:tally, :recovered}, 1, {nil, 0})
+  end
+
+  defp recovered(state, bad, _, %{status: :rejected, code: code, workflow_id: from})
+       when code in [:rewind_repeats_uncertain_effect, :definition_paused],
+       do: :ets.insert(state.ledger, {{:unrecoverable, bad, from}})
+
+  defp recovered(state, _, id, row), do: fail!(state, "#{id} row #{inspect(row)}")
+
+  defp top_run(state, run) do
+    case run_metadata(state, run) do
+      %{orchestrated_parent: parent} -> top_run(state, parent)
+      _ -> run
+    end
+  end
+
+  defp run_metadata(state, run) do
+    store = :loom_services.store(:loom_instance.options(state.i))
+    {:ok, p} = :loom_store.get(store, :projects, run)
+    :loom_workflow.metadata(p)
+  end
+
+  # Once every run ended, a build turns out bad: commands with a small limit,
+  # sent until one returns no rows, reach every run a worker of that build
+  # started an attempt in. The recovered runs then finish too.
+  defp recover_all(state) do
+    bad = Enum.random(["b1", "b2"])
+    {:ok, _} = deploy_other(state, bad, "recover-all-good")
+
+    touched =
+      for {{:claimed, attempt}, run, ^bad} <-
+            :ets.match_object(state.ledger, {{:claimed, :_}, :_, :_}),
+          :ets.member(state.ledger, {:started, attempt}),
+          uniq: true,
+          do: top_run(state, run)
+
+    state = recover_rounds(state, bad, 1)
+
+    for run <- touched,
+        not :ets.member(state.ledger, {:recovered, bad, run}),
+        not :ets.member(state.ledger, {:unrecoverable, bad, run}),
+        # Started again by the run it continued.
+        not is_map_key(run_metadata(state, run), :continued_from),
+        do: fail!(state, "#{run}, which #{bad} ran, was never recovered")
+
+    settle(state, 1)
+  end
+
+  defp recover_rounds(state, _, 200), do: fail!(state, "recovery never ran out of runs")
+
+  defp recover_rounds(state, bad, round) do
+    all = [:failed, :completed, :cancelled, :rejected]
+
+    case recover(state, bad, all, 3, "recover-all-#{round}") do
+      {{:ok, %{results: rows}}, state} ->
+        if Enum.any?(rows, &(&1.status == :accepted)),
+          do: recover_rounds(state, bad, round + 1),
+          else: state
+
+      {{:error, %{code: :unavailable}}, state} ->
+        Process.sleep(100)
+        recover_rounds(state, bad, round + 1)
+
+      {other, state} ->
+        fail!(state, "recovery round #{round} of #{bad} gave #{inspect(other)}")
     end
   end
 
