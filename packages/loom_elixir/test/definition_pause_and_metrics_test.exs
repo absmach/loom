@@ -123,7 +123,7 @@ defmodule LoomDefinitionPauseAndMetricsTest do
     assert {:ok, %{held: 1}} =
              Loom.aggregate(i, @context,
                created_from_unix_ms: 0,
-               created_before_unix_ms: System.system_time(:millisecond) + 1
+               created_before_unix_ms: :os.system_time(:millisecond) + 1
              )
              |> then(fn {:ok, a} -> {:ok, a.by_status} end)
 
@@ -145,7 +145,7 @@ defmodule LoomDefinitionPauseAndMetricsTest do
                reason: "resume"
              })
 
-    released_at = System.system_time(:millisecond)
+    released_at = :os.system_time(:millisecond)
     assert {:ok, %{paused: false, held_count: 1}} = pause(i, "draft-review", "resume-1", false)
     {:ok, running} = await(i, held, :waiting_for_approval)
     assert running.deadline_unix_ms >= released_at + 60_000
@@ -250,7 +250,7 @@ defmodule LoomDefinitionPauseAndMetricsTest do
         "nightly",
         "create-nightly",
         %{},
-        System.system_time(:millisecond),
+        :os.system_time(:millisecond),
         misfire: :coalesce,
         misfire_grace_ms: 0,
         enabled: true,

@@ -3611,6 +3611,7 @@ defmodule LoomScenarioFuzzTest do
     svc = %{state | ctx: state.svc_ctx}
     callees = Enum.reject(callees(state, snaps), &(&1.status in @terminal))
     Enum.each(callees, &nudge(svc, &1, round))
+    Enum.each(live, &nudge(state, &1, round))
     live = live ++ callees
 
     # A compensation run starts after its run ended, when its notification is
@@ -3626,7 +3627,6 @@ defmodule LoomScenarioFuzzTest do
     if live == [] and pending == [] do
       state
     else
-      Enum.each(live, &nudge(state, &1, round))
       if live == [], do: Process.sleep(100)
       Process.sleep(50)
       settle(check(state), round + 1)
