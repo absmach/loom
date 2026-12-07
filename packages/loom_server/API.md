@@ -235,6 +235,7 @@ URL-encoded), keeps only runs matching all of them, on `/v1/runs` and
 | `limit` | Integer 1–100 | 50 |
 | `after_id` | Text, at most 256 bytes | Empty; ascending workflow-ID order |
 | `order` | `workflow_id` or `created_desc` | `workflow_id` |
+| `totals` | Boolean | true; `false` reads only the page, newest first |
 | `cursor` | Text, at most 1024 bytes | Empty; opaque cursor for `created_desc` |
 | `search` | Text, at most 256 bytes | Native search filter (name, host run ID or workflow ID) |
 | `name` | Definition name | Any; only runs of exactly that definition |
@@ -253,6 +254,13 @@ Replies include `workflows`, `next_cursor`, `has_more` and `aggregate`. For ID o
 pass `next_cursor` back as `after_id`. For newest-first order, pass it as `cursor`
 with the original filters. Stop when `has_more` is false. Reusing a newest-first
 cursor with different scope or filters returns `invalid_cursor` (422).
+
+With totals, a list reads every run in its creation range, and more than `scan_limit`
+runs are refused (`query_limit_exceeded`). Use `totals=false` to page through any
+number of runs: `aggregate` is `null`, the order is newest first, and a page takes the
+same time however many runs are kept. With a filter that few runs match, a page ends
+once `scan_limit` runs were read: it may be short or empty while `has_more` is true;
+go on with `next_cursor`.
 
 Both collection `list` and per-run `read` permission apply. Hidden runs are absent
 from summaries and aggregates. Optional execution/usage projections preserve their

@@ -21,6 +21,7 @@ defmodule Loom.Server.Query do
       after_id: {:text, 256},
       limit: {:integer, 1, 100},
       order: {:enum, [:workflow_id, :created_desc]},
+      totals: :boolean,
       cursor: {:text, 1024},
       search: {:text, 256},
       status: {:enum, @statuses},
@@ -138,7 +139,7 @@ defmodule Loom.Server.Query do
 
   def decode(_, _), do: invalid(nil, :query_too_large)
 
-  defp schema(:aggregate), do: Keyword.drop(@schemas.list, [:after_id, :limit, :order, :cursor])
+  defp schema(:aggregate), do: Keyword.drop(@schemas.list, [:after_id, :limit, :order, :cursor, :totals])
   defp schema(name), do: Map.fetch!(@schemas, name)
 
   def sequence(raw), do: parse(raw, {:integer, 0, @max_integer})

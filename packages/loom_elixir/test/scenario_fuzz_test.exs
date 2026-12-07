@@ -4832,6 +4832,20 @@ defmodule LoomScenarioFuzzTest do
 
     created = Enum.map(newest, & &1.created_at_unix_ms)
 
+    # The same runs, read page by page without totals.
+    paged =
+      pages(
+        state,
+        &Loom.list(state.i, state.ctx, [totals: false, limit: 7] ++ &1),
+        range,
+        :workflows
+      )
+
+    unpaged =
+      if Enum.map(paged, & &1.workflow_id) != Enum.map(newest, & &1.workflow_id),
+        do: ["the list without totals has other runs"],
+        else: []
+
     rows =
       for row <- newest,
           snap = runs[row.workflow_id],
@@ -4866,7 +4880,7 @@ defmodule LoomScenarioFuzzTest do
 
     same_ids("list", Enum.map(newest, & &1.workflow_id), Map.keys(runs)) ++
       if(created != Enum.sort(created, :desc), do: ["list is not newest first"], else: []) ++
-      rows ++ filtered
+      rows ++ filtered ++ unpaged
   end
 
   defp read_totals(state, runs, range, by_status) do

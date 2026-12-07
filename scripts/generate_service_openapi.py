@@ -63,7 +63,7 @@ STATUS = enum("running", "waiting_for_approval", "paused", "cancelling", "comple
 PAGE = {"limit": integer(1, 100), "cursor": string(1024)}
 # A path and one operator, or an any_of / all_of group (components/schemas/Condition).
 CONDITION = {"$ref": "#/components/schemas/Condition"}
-LIST = {**PAGE, "where": array(CONDITION, 1, 8), "name": ID, "tag": string(64), "worker_build": ID, "after_id": string(), "order": enum("workflow_id", "created_desc"),
+LIST = {**PAGE, "where": array(CONDITION, 1, 8), "name": ID, "tag": string(64), "worker_build": ID, "after_id": string(), "order": enum("workflow_id", "created_desc"), "totals": BOOL,
         "search": string(), "status": STATUS, "created_from_unix_ms": integer(),
         "created_before_unix_ms": integer(), "scan_limit": integer(1, 200000),
         "include_execution": BOOL, "execution_scan_limit": integer(1, 200000),
@@ -215,7 +215,7 @@ def generate():
                          "cancel_retry": {**REV, "schedule_command_id": ID}}.items():
         add(name, "post", run + "/" + name.replace("_", "-"), body=obj(fields))
     add("sessions", "get", "/v1/sessions", {**PAGE, "session": SESSION, "scan_limit": integer(1, 10000)})
-    add("aggregate", "get", "/v1/run-aggregates", {k: v for k, v in LIST.items() if k not in ["limit", "cursor", "after_id", "order"]}, ["created_from_unix_ms", "created_before_unix_ms"])
+    add("aggregate", "get", "/v1/run-aggregates", {k: v for k, v in LIST.items() if k not in ["limit", "cursor", "after_id", "order", "totals"]}, ["created_from_unix_ms", "created_before_unix_ms"])
     add("history", "get", "/v1/run-history", {"from_unix_ms": integer(), "before_unix_ms": integer(), "bucket_ms": integer(1), "search": string(), "status": STATUS, "scan_limit": integer(1, 200000)}, ["from_unix_ms", "before_unix_ms", "bucket_ms"])
     add("attention", "get", "/v1/attention", {**PAGE, "kind": enum("all", "approval_needed", "outcome_unknown", "recovery_required", "cleanup_unconfirmed", "capacity_blocked", "budget_blocked"), "scan_limit": integer(1, 10000), "attempt_scan_limit": integer(1, 10000)})
     for name, path in [("event_feed", "/v1/events"), ("scheduled_runs", "/v1/scheduled-runs")]:

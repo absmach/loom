@@ -244,6 +244,11 @@ time_range(Value) ->
         _ -> require(false, [created_from_unix_ms], incomplete_time_range)
     end.
 
+list_cursor(#{totals := false} = Value) ->
+    %% One page, newest first, and nothing computed from the other runs.
+    require(maps:get(order, Value, created_desc) =:= created_desc, [order], totals_required),
+    [require(not maps:get(K, Value, false), [K], totals_required) || K <- [include_execution, include_usage]],
+    require(maps:get(after_id, Value) =:= <<>>, [after_id], incompatible_cursor);
 list_cursor(Value) ->
     case maps:get(order, Value, workflow_id) of
         workflow_id -> require(maps:get(cursor, Value, <<>>) =:= <<>>, [cursor], incompatible_cursor);
@@ -391,13 +396,14 @@ schema(workflow_list) -> object(#{schema_version => version, name => {optional, 
     contributor_limit => {optional, {integer, 1, 100}},
     attempt_scan_limit => {optional, {integer, 1, 200000}},
     order => {optional, {enum, [workflow_id, created_desc]}}, cursor => {optional, {text, 1024}},
+    totals => {optional, {enum, [true, false]}},
     scan_limit => {optional, {integer, 1, 200000}},
     created_from_unix_ms => {optional, revision}, created_before_unix_ms => {optional, revision},
     search => {optional, {text, 256}}, status => {optional, {enum, [running, waiting_for_approval,
         paused, cancelling, completed, failed, rejected, cancelled, suspended, held]}}});
 schema(workflow_aggregate) ->
     {object, Fields} = schema(workflow_list),
-    object((maps:without([after_id, limit, order, cursor], Fields))#{
+    object((maps:without([after_id, limit, order, cursor, totals], Fields))#{
         created_from_unix_ms => revision, created_before_unix_ms => revision});
 schema(budget_query) -> object(#{schema_version => version});
 %% Pause new top-level runs of one definition name within the caller's scope.

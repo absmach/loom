@@ -29,7 +29,7 @@
     stream_page/4, stream_stats/2, memory_page/7, memory_expired/3, memory_forget/2]).
 
 -export([workflow_attempt_timings/3]).
--export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
+-export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_page/5,workflow_query_finishes/6,workflow_query_executions/3]).
 -export([workflow_projects/2,workflow_events/2,group_events/1,discovery_runs/3,discovery_events/2]).
 -export([held_attempts/2,build_runs/6,build_children/3,existing_runs/2]).
 %% Full workflow records for supplied IDs, in one read (missing IDs are left out).
@@ -117,6 +117,9 @@ group_events(Events)->
     lists:foldr(fun(E=#event{project_id=W},Acc)->Acc#{W=>[E|maps:get(W,Acc,[])]} end,#{},Events).
 workflow_query_range({loom_store_pg,_}=H,S,F,B,L)->loom_store_pg:workflow_query_range(H,S,F,B,L);
 workflow_query_range(H,S,F,B,L)->workflow_range(H,S,F,B,L).
+%% Up to Limit runs of a scope created before {CreatedAt, Id}, newest first.
+workflow_query_page({loom_store_pg,_}=H,S,F,B,L)->loom_store_pg:workflow_query_page(H,S,F,B,L);
+workflow_query_page({Module,H},S,F,B,L)->Module:workflow_query_page({Module,H},S,F,B,L).
 workflow_query_finishes({loom_store_pg,_}=H,S,St,F,B,L)->loom_store_pg:workflow_query_finishes(H,S,St,F,B,L);
 workflow_query_finishes(H,S,St,F,B,L)->workflow_finishes(H,S,St,F,B,L).
 %% Timing reads never hydrate operation payloads on PostgreSQL.

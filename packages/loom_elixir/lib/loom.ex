@@ -1141,6 +1141,10 @@ defmodule Loom do
   `where:` takes up to 8 conditions (`%{path: ["metadata" | "input", ...], equals: v}`
   or another operator, see the conditions in `docs/execution-primitives.md`) that
   must all match the run's metadata or input; `aggregate/3` takes it too.
+  `totals: false` reads only the page, newest first, so it takes the same time however
+  many runs are kept; `aggregate` is then `:null`. With a filter that few runs match,
+  a page ends early once `scan_limit` runs were read: it may be short or empty while
+  `has_more` is true, and `next_cursor` goes on from there.
   `scan_limit` (1..200_000, default 10_000) bounds creation-range candidates before
   search/status/read filtering. Oversized cohorts return `:query_limit_exceeded`.
   `include_execution: true` adds operation step states and local worker counts

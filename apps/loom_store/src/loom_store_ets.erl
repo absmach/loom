@@ -18,7 +18,7 @@
     next_event_id/0
 ]).
 
--export([workflow_range/5, workflow_executions/3, workflow_finishes/6]).
+-export([workflow_range/5, workflow_query_page/5, workflow_executions/3, workflow_finishes/6]).
 -export([open/0, put/3, get/3, list/2, delete/3, append_event/2, list_events/2, next_id/2, next_event_id/1]).
 
 -export([transaction/2, read_transaction/2, capabilities/0]).
@@ -220,6 +220,16 @@ workflow_range(Handle, Scope, From, Before, Limit) ->
         0 = map_size(erlang:get({?MODULE, Handle})),
         range_prev(Handle, Scope, From, {Scope, Before, <<>>}, Limit, [])
     end).
+workflow_query_page(Handle, Scope, From, {At, Id}, Limit) ->
+    transaction(Handle, fun() -> {ok, page_prev(Handle, Scope, From, {Scope, At, Id}, Limit)} end).
+page_prev(_, _, _, _, 0) -> [];
+page_prev(Handle, Scope, From, Key, Limit) ->
+    case ets:prev(table(Handle, workflow_index), Key) of
+        {Scope, Created, Id} = Next when Created >= From ->
+            [R] = ets:lookup(table(Handle, projects), Id),
+            [R | page_prev(Handle, Scope, From, Next, Limit - 1)];
+        _ -> []
+    end.
 range_prev(Handle, Scope, From, Key, Limit, Acc) ->
     case ets:prev(table(Handle, workflow_index), Key) of
         {Scope, Created, Id} = Next when Created >= From ->

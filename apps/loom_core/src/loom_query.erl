@@ -120,6 +120,7 @@ event_page(Project, Options, W, After, Limit, Types) ->
         event_history => loom_event_history:projection(W)}).
 %% Lists and aggregates share one authorized snapshot, before pagination. Host
 %% policy callbacks run outside retryable storage transactions.
+list_call(Instance, Context, #{totals := false} = Query) -> page(Instance, Context, Query);
 list_call(Instance, Context, Query) ->
     collection(workflow_list, Instance, Context, Query, fun(Summaries, AsOf, Execution) ->
         case ordered_page(Summaries, Instance, Context, Query) of
@@ -128,6 +129,52 @@ list_call(Instance, Context, Query) ->
                 has_more => More, aggregate => aggregate_projection(Summaries, Query, AsOf, Execution)}
         end
     end).
+
+%% A page without totals reads only as far as it needs, so it costs the same however
+%% many runs are kept. A filter that few runs match may reach scan_limit first: the
+%% page then ends early, with has_more and a cursor to go on from.
+page(Instance, Context, Query) ->
+    case loom_workflow:boundary(workflow_list, Context, Query) of
+        ok ->
+            Options = loom_instance:options(Instance),
+            loom_telemetry:span(Options, workflow_list, fun() ->
+                case {loom_authorization:check(Options, list, Context, Query),
+                        decode_cursor(maps:get(cursor, Query, <<>>), cursor_binding(Instance, Context, Query))} of
+                    {ok, {ok, first}} ->
+                        page(Options, Context, Query, {maps:get(created_before_unix_ms, Query, 9007199254740991), <<>>},
+                            maps:get(scan_limit, Query, 10000), [], Instance);
+                    {ok, {ok, Boundary}} -> page(Options, Context, Query, Boundary, maps:get(scan_limit, Query, 10000), [], Instance);
+                    {ok, Error} -> Error;
+                    {Error, _} -> Error
+                end
+            end);
+        Error -> Error
+    end.
+page(Options, Context, Query, Boundary, Left, Found, Instance) ->
+    Limit = maps:get(limit, Query), Chunk = min(Left, max(Limit + 1, 200)),
+    Store = loom_services:store(Options),
+    case loom_store:read_transaction(Store, fun() -> loom_store:workflow_query_page(Store, maps:get(scope, Context),
+            maps:get(created_from_unix_ms, Query, 0), Boundary, Chunk) end) of
+        {ok, Projects} ->
+            Read = [{loom_workflow:summary(P), P} || P <- Projects],
+            All = Found ++ [S || {S, P} <- Read, in_scope(P, Context), matches(S, Query),
+                ok =:= loom_authorization:check(Options, read, Context, #{workflow_id => maps:get(workflow_id, S)}),
+                matches_where(P, maps:get(where, Query, []), Options)],
+            Last = case Read of [] -> Boundary; _ -> creation_key(element(1, lists:last(Read))) end,
+            End = length(Read) < Chunk,
+            case length(All) > Limit of
+                true -> Page = lists:sublist(All, Limit), page_reply(Page, creation_key(lists:last(Page)), true, Instance, Context, Query);
+                false when End; Left =< Chunk -> page_reply(All, Last, not End, Instance, Context, Query);
+                false -> page(Options, Context, Query, Last, Left - Chunk, All, Instance)
+            end;
+        {error, Reason} -> loom_workflow:error_result(Reason)
+    end.
+page_reply(Page, Last, More, Instance, Context, Query) ->
+    bounded(#{schema_version => 1, workflows => Page, has_more => More, aggregate => null,
+        next_cursor => case More of
+            true -> encode_cursor(Last, cursor_binding(Instance, Context, Query));
+            false -> maps:get(cursor, Query, <<>>)
+        end}).
 
 ordered_page(Summaries, Instance, Context, Query) ->
     case maps:get(order, Query, workflow_id) of

@@ -16,7 +16,7 @@ defmodule Loom.Server.Service.Resources do
       now = System.os_time(:millisecond)
 
       runs =
-        case Loom.list(instance, context, limit: @runs, order: :created_desc) do
+        case Loom.list(instance, context, limit: @runs, totals: false) do
           {:ok, page} ->
             Enum.group_by(page.workflows, &{&1.name, &1.definition_version}, & &1.workflow_id)
 
