@@ -759,6 +759,9 @@ type MemoryEntry struct {
 	Revision        int64           `json:"revision"`
 	UpdatedAtUnixMs int64           `json:"updated_at_unix_ms"`
 	ExpiresAtUnixMs *int64          `json:"expires_at_unix_ms"`
+	// ValueOmitted: the value is too large for a listing recorded in a step
+	// (Value is null); read it with GetMemory.
+	ValueOmitted bool `json:"value_omitted,omitempty"`
 }
 
 // MemoryPage is one page of a listing; Next continues it (nil at the end).

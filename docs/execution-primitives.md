@@ -831,7 +831,9 @@ journal key, as for every journaled call.
 - **Listing.** `listMemory(key, store, { prefix, after, limit })` (`list_memory`,
   `ListMemory`, `Loom.Journal.list_memory/4`) returns a store's keys starting with
   `prefix`, in key (byte) order, with their values, revisions and expiry: at most
-  `limit` (20, up to 100) and 64 KiB of values per page, recorded like a read.
+  `limit` (20, up to 100) and 64 KiB of entries per page, recorded like a read.
+  A value too large for a page is left out: its entry has `value: null` and
+  `value_omitted: true`, and `getMemory` reads it.
   `next` is the cursor to pass as `after` for the next page, or null at the end. Use
   key prefixes as a hierarchy: `user-42/preferences`, `user-42/facts/…`.
 - **Expiry.** `putMemory(..., { ttlMs })` (1 s to 10 years) keeps a key until its

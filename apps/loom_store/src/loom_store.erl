@@ -26,7 +26,7 @@
 -export([budget_totals/2, held_count/1, correction_receipt_used/2, fold_costs/3]).
 
 -export([due_retries/3, due_runs/4, reconciliation_page/3, pending_notifications/2, journal_entries/3,
-    stream_page/4, stream_stats/2, memory_page/6, memory_expired/3, memory_forget/2]).
+    stream_page/4, stream_stats/2, memory_page/7, memory_expired/3, memory_forget/2]).
 
 -export([workflow_attempt_timings/3]).
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
@@ -162,13 +162,14 @@ stream_stats(H, W) ->
 
 %% Durable memory (loom_memory): one store's keys after `After` starting with
 %% `Prefix`, in key order; entries whose deadline passed; and a scope's removal.
-memory_page({loom_store_pg, _} = H, Scope, Store, Prefix, After, Limit) ->
-    loom_store_pg:memory_page(H, Scope, Store, Prefix, After, Limit);
-memory_page(H, Scope, Store, Prefix, After, Limit) ->
+memory_page({loom_store_pg, _} = H, Scope, Store, Prefix, After, Limit, Now) ->
+    loom_store_pg:memory_page(H, Scope, Store, Prefix, After, Limit, Now);
+memory_page(H, Scope, Store, Prefix, After, Limit, Now) ->
     N = byte_size(Prefix),
     lists:sublist(lists:keysort(#memory_entry.id, list_by(H, memory_entries,
-        fun(#memory_entry{id = {Sc, St, K}}) ->
-            Sc =:= Scope andalso St =:= Store andalso K > After
+        fun(#memory_entry{id = {Sc, St, K}, data = D}) ->
+            X = maps:get(expires_at_unix_ms, D, null),
+            (not is_integer(X) orelse X > Now) andalso Sc =:= Scope andalso St =:= Store andalso K > After
                 andalso byte_size(K) >= N andalso binary:part(K, 0, N) =:= Prefix
         end)), Limit).
 memory_expired({loom_store_pg, _} = H, Now, Limit) -> loom_store_pg:memory_expired(H, Now, Limit);

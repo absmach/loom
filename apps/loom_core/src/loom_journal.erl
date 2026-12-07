@@ -982,9 +982,11 @@ memory_apply(Store, Envelope, memory_list, #{store := Name} = R) ->
     case Budget > 0 of
         false -> {error, journal_limit_reached};
         true ->
-            {Entries, Next} = loom_memory:page(Store, maps:get(scope, Envelope), Name, maps:get(prefix, R, <<>>),
-                maps:get('after', R, <<>>), maps:get(limit, R, 20), Budget),
-            {ok, #{<<"entries">> => Entries, <<"next">> => Next}}
+            case loom_memory:page(Store, maps:get(scope, Envelope), Name, maps:get(prefix, R, <<>>),
+                    maps:get('after', R, <<>>), maps:get(limit, R, 20), Budget) of
+                full -> {error, journal_limit_reached};
+                {Entries, Next} -> {ok, #{<<"entries">> => Entries, <<"next">> => Next}}
+            end
     end;
 memory_apply(Store, Envelope, Kind, #{store := Name, memory_key := MemoryKey} = R) ->
     Scope = maps:get(scope, Envelope), Expected = maps:get(expected_revision, R, null),

@@ -14,7 +14,7 @@
 -export([workflow_attempt_timings/3]).
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
 -export([workflow_projects/2,workflow_events/2,discovery_runs/3,discovery_events/2]).
--export([stream_page/4,stream_stats/2,memory_page/6,memory_expired/3,memory_forget/2]).
+-export([stream_page/4,stream_stats/2,memory_page/7,memory_expired/3,memory_forget/2]).
 -export([due_retries/3,due_runs/4,reconciliation_page/3,pending_notifications/2,journal_entries/3,remote_page/4,remote_held_count/1,pool_attempts/3,runtime_binding/2]).
 
 open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
@@ -149,10 +149,11 @@ stream_stats(H,WorkflowId) -> read_transaction(H,fun()->
 end).
 %% Keys of one store after `After` that start with `Prefix`, in key order (C
 %% collation, as binaries compare), skipping the store's counter row ('').
-memory_page(H,Scope,Store,Prefix,After,Limit) -> read_transaction(H,fun()->
+memory_page(H,Scope,Store,Prefix,After,Limit,Now) -> read_transaction(H,fun()->
     rows(H,"SELECT payload FROM loom.memory_entries WHERE instance_id=$1 AND scope=$2 AND store=$3 "
-        "AND memory_key > $4 AND starts_with(memory_key,$5) ORDER BY memory_key LIMIT $6",
-        [instance(H),loom_pg_records:encode(Scope),Store,After,Prefix,Limit])
+        "AND memory_key > $4 AND starts_with(memory_key,$5) AND (expires_at_ms IS NULL OR expires_at_ms > $7) "
+        "ORDER BY memory_key LIMIT $6",
+        [instance(H),loom_pg_records:encode(Scope),Store,After,Prefix,Limit,Now])
 end).
 memory_expired(H,Now,Limit) -> read_transaction(H,fun()->
     rows(H,"SELECT payload FROM loom.memory_entries WHERE instance_id=$1 AND expires_at_ms <= $2 "

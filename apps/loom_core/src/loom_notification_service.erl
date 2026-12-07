@@ -47,13 +47,18 @@ schedule(Delay, State = #{timer := Timer}) ->
     case Timer of undefined -> ok; _ -> erlang:cancel_timer(Timer) end,
     State#{timer => erlang:send_after(Delay, self(), poll)}.
 
-%% Durable memory past its deadline (loom_memory) is swept once a minute.
+%% Durable memory past its deadline (loom_memory) is swept once a minute, and again
+%% at the next poll while a whole batch was due: otherwise a store whose keys
+%% expire faster than a batch a minute would fill up with expired ones.
 memory(State = #{options := Options}) ->
     Now = loom_clock:now_ms(),
     case Now - maps:get(memory_swept, State, 0) >= 60000 andalso maps:is_key(project_options, Options) of
         true ->
-            _ = try loom_memory:sweep(maps:get(project_options, Options)) catch _:_ -> 0 end,
-            State#{memory_swept => Now};
+            Full = loom_memory:sweep_batch(),
+            case try loom_memory:sweep(maps:get(project_options, Options)) catch _:_ -> 0 end of
+                Swept when Swept >= Full -> State;
+                _ -> State#{memory_swept => Now}
+            end;
         false -> State
     end.
 
