@@ -173,6 +173,12 @@ It is Streamable HTTP with JSON responses (protocol 2025-11-25, 2025-06-18 or
   returns on `initialize` and the JSON-RPC request ID, so a retried request
   reaches the same run. Without a session, every call starts a new run.
 
+On a server that takes deployments (the durable server and `mix loom.serve` do), an agent
+can also write workflows. `loom_workflow_guide` explains a definition, with an example and
+the operations there are, and `loom_run_workflow` starts any version by name. With an
+operator credential, `loom_deploy_workflow` and `loom_retire_workflow` change what is
+deployed; a refusal lists every problem for the model to correct.
+
 ```json
 {"mcpServers": {"loom": {"type": "http", "url": "https://loom.example.com/v1/mcp",
   "headers": {"Authorization": "Bearer <application token>"}}}}

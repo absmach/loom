@@ -165,6 +165,9 @@ mix loom.serve --workflows ../../my-app/workflows --skip-time
   effects, e.g. `{"agent.research@1": {"effect": "billable"}}` (default
   `idempotent_mutation`), rate limits, circuit breakers, leases and recovery; see
   [the folder](durable-server.md#the-folder).
+- **Changes are served at once:** save a file and the server offers it a second or two
+  later. Here a version may be edited in place; the durable server wants a new
+  `definition_version` for changed content.
 - **Workers and apps:** point the JavaScript, Python or Go worker at the URL with
   token `dev-worker`, and the application client with token `dev`.
 - **Virtual time:** sleeps, wait timeouts, retry backoffs and deadlines follow a

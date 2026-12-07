@@ -60,7 +60,8 @@ def report(ctx):
 if __name__ == "__main__":
     token = Path(os.environ["LOOM_WORKER_TOKEN_FILE"])
     client = Client(os.environ["LOOM_URL"], lambda: token.read_text().split()[0])
-    handlers = {("agent.research", "1"): research, ("agent.report", "1"): report}
+    # agent.extra is the same work under a name that only a deployed workflow uses.
+    handlers = {("agent.research", "1"): research, ("agent.extra", "1"): research, ("agent.report", "1"): report}
     threads = [threading.Thread(target=Worker(client, handlers, name=f"check-{os.getpid()}-{n}", heartbeat_s=1).run,
                                 args=(threading.Event(),)) for n in range(4)]
     for thread in threads:

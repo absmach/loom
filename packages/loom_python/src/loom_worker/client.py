@@ -519,6 +519,30 @@ class Client:
         body: Dict[str, Any] = {} if expected_revision is None else {"expected_revision": expected_revision}
         return self.post(f"/v1/memory/{urllib.parse.quote(store, safe='')}/{urllib.parse.quote(key, safe='')}/delete", body)
 
+    def deploy(self, workflows: list, operations: Optional[dict] = None, dry_run: bool = False) -> dict:
+        """Deploy workflow definitions to the running server, with an operator token.
+
+        ``operations`` sets how new operations run, by ``name@version``. Repeating a
+        deployment changes nothing. A refusal is a ``LoomError`` with code
+        ``deployment_refused`` whose ``body["error"]["problems"]`` lists every problem."""
+        return self.post("/v1/deployments", {"workflows": workflows, "operations": operations or {},
+                                             "dry_run": dry_run})
+
+    def retire(self, workflows: list, operations: Optional[list] = None, dry_run: bool = False) -> dict:
+        """Stop new runs of versions deployed with ``deploy``, given as ``(name, version)``."""
+        return self.post("/v1/deployments/retire", {"workflows": [list(w) for w in workflows],
+                                                    "operations": [list(o) for o in operations or []],
+                                                    "dry_run": dry_run})
+
+    def deployments(self) -> dict:
+        """The deployed ``workflows``, the last ``retired``, the ``operations``, and what
+        became of the server's ``folder``."""
+        return self.get("/v1/deployments")
+
+    def deployment(self, name: str, version: str) -> dict:
+        """One deployed version with its ``definition``, also when it was retired."""
+        return self.get(f"/v1/deployments/{self._id(name)}/{self._id(version)}")
+
     def rate_limits(self) -> dict:
         """The instance's shared rate limiters and their busiest buckets: ``{"limiters":
         [{"name", "limit", "period_ms", "partition", "max_keys", "active_keys",

@@ -207,6 +207,31 @@ export class Client {
   }
 
   /**
+   * Deploy workflow definitions to the running server, with an operator token.
+   * `operations` sets how new operations run, by "name@version". Repeating a deployment
+   * changes nothing. A refusal is a LoomError with code "deployment_refused" whose
+   * body.error.problems lists every problem.
+   */
+  deploy(workflows, { operations = {}, dryRun = false } = {}) {
+    return this.post("/v1/deployments", { workflows, operations, dry_run: dryRun });
+  }
+
+  /** Stop new runs of versions deployed with `deploy`, given as [name, version] pairs. */
+  retire(workflows, { operations = [], dryRun = false } = {}) {
+    return this.post("/v1/deployments/retire", { workflows, operations, dry_run: dryRun });
+  }
+
+  /** The deployed workflows, the last retired, the operations, and what became of the server's folder. */
+  deployments() {
+    return this.get("/v1/deployments");
+  }
+
+  /** One deployed version with its definition, also when it was retired. */
+  deployment(name, version) {
+    return this.get(`/v1/deployments/${encodeURIComponent(name)}/${encodeURIComponent(version)}`);
+  }
+
+  /**
    * The instance's shared rate limiters and their busiest buckets: { limiters:
    * [{ name, limit, period_ms, partition, max_keys, active_keys, buckets: [{ key,
    * available, full_in_ms }] }] }.

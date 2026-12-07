@@ -109,6 +109,7 @@ defmodule Loom.Server.Folder do
   written and as `Loom` options.
   """
   def server!(directory) do
+    directory!(directory)
     {_, settings} = settings!(directory)
     {settings, instance(settings)}
   end
@@ -117,7 +118,7 @@ defmodule Loom.Server.Folder do
   def default, do: remote("default", %{})
 
   defp workflows!(directory, empty) do
-    unless File.dir?(directory), do: raise(ArgumentError, "no workflows folder at #{directory}")
+    directory!(directory)
 
     files =
       Enum.sort(Path.wildcard(Path.join(directory, "*.json"))) --
@@ -149,6 +150,10 @@ defmodule Loom.Server.Folder do
 
       Map.put(acc, key, definition)
     end)
+  end
+
+  defp directory!(directory) do
+    unless File.dir?(directory), do: raise(ArgumentError, "no workflows folder at #{directory}")
   end
 
   defp settings!(directory) do

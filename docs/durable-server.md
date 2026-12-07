@@ -58,8 +58,12 @@ the loss of its worker.
 | `max_outstanding` | Steps offered to or held by workers at once, 1 to 1,024, default 64 |
 | `restart_recovery` | After the server restarts: `automatic` (default) resumes every run that can resume safely; `explicit` suspends all active runs for a person |
 
-The server reads the folder when it starts. A mistake stops it with a message that
-names the file and the setting.
+The server follows the folder: see [deploy a change](#deploy-a-change). The settings for
+the whole server are read at start only.
+
+An `http` destination's secrets belong in the environment: write
+`"headers": {"authorization": {"env": "NAME", "prefix": "Bearer "}}`. A header written
+out in the file is stored in the database with the destination.
 
 ## Start it
 
@@ -130,7 +134,7 @@ in `packages/loom_server`.
 | --- | --- |
 | `LOOM_WORKFLOWS` | The folder; `/workflows` in the image |
 | `LOOM_APP_TOKEN_FILE`, `LOOM_WORKER_TOKEN_FILE` | The two token files |
-| `LOOM_OPERATOR_TOKEN_FILE` | Optional third token: an application token that may also change limits, pause workflows, recover bad worker builds and correct accounting |
+| `LOOM_OPERATOR_TOKEN_FILE` | Optional third token: an application token that may also [deploy workflows](#from-an-agent-or-a-script), change limits, pause workflows, recover bad worker builds and correct accounting |
 | `LOOM_PG_HOST`, `LOOM_PG_DATABASE`, `LOOM_PG_USERNAME` | The database and the runtime role |
 | `LOOM_PG_PASSWORD_FILE` or `LOOM_PG_PASSWORD` | The runtime role's password |
 | `LOOM_PG_PORT`, `LOOM_PG_POOL_SIZE` | Default 5432 and 8 |
@@ -161,10 +165,53 @@ the database; for automatic failover see [high availability](high-availability.m
   move the clients over, then remove the old line. No restart is needed. Docker keeps
   serving the old content of a single mounted file that was *replaced*, so mount the
   directory, as above.
-- **Workflows:** add a file with a new `definition_version` and restart the server.
-  Runs finish on the version they started with, so keep the old file until they have.
+- **Workflows:** [deploy a change](#deploy-a-change), without a restart.
+- **Settings for the whole server** in `operations.json`: restart the server. Limits and
+  circuit breakers can also be changed [over the API](../packages/loom_server/API.md#instance-administration).
 - **Loom itself:** stop the server, back up the database, run `bin/migrate` from the
   new image, then start the new server. Upgrade workers after the server.
+
+## Deploy a change
+
+Add a file with a new `definition_version`. A second or two later the server offers that
+version; nothing restarts.
+
+- **A version never changes.** Runs, retries and people rely on what `research` version 1
+  is, so changed content under the same name and version is refused. The development
+  server does let you edit a version in place.
+- **Runs finish on the version they started with**, also after you remove its file. Removing
+  it stops new runs of that version. Its failed runs can still be retried. Schedules and event
+  triggers keep the version they were created with, until you change them.
+- **All or nothing.** If any file has a mistake, nothing changes. The log and
+  `GET /v1/deployments` say what is wrong. A server that starts with such a folder
+  serves what was deployed before; a new one, with nothing deployed, does not start.
+- **An operation's `effect`, `recovery`, `automatic_retry` and `journaled` never change**
+  either, because running steps depend on them: use a new operation version. Its
+  `lease_ms` and an `http` destination may change.
+
+### From an agent or a script
+
+With the operator token, workflows can be deployed over the API, without access to the
+folder:
+
+```python
+operator = Client("http://127.0.0.1:4117", open("secrets/operator.token").read().strip())
+operator.deploy([definition], {"agent.write@1": {"effect": "billable"}}, dry_run=True)
+operator.deploy([definition], {"agent.write@1": {"effect": "billable"}})
+```
+
+A refusal lists every problem at once. The same deployment can be sent again safely.
+The JavaScript and Go clients have the same calls, and the
+[API](../packages/loom_server/API.md#deployments) describes the request.
+
+An agent connected to the server's [MCP endpoint](../packages/loom_server/README.md#workflows-as-mcp-tools)
+with the operator token has tools for the same: it reads how a workflow is written and
+which operations there are, checks its definition, deploys it and runs it.
+
+What was deployed this way stays until it is retired (`operator.retire`); the folder
+neither removes it nor is changed by it. New `http` destinations can only be set in
+`operations.json`: an operator token must not be able to send the server's secrets to an
+address of its choosing.
 
 ## With the dashboard
 
@@ -179,8 +226,8 @@ At **http://localhost:4116/loom** the workflow list shows your workflows in plac
 built-in samples, and **Runs** shows every run.
 Applications use the API at **http://localhost:4117** with the token in
 `.local/compose/app.token`, and workers use the one in `.local/compose/worker.token`.
-The folder is remembered. After changing it, run the command again, or restart with
-`docker compose --env-file .local/compose/compose.env restart loom`.
+The folder is remembered. This stack reads it at start only: after changing it, run the
+command again, or restart with `docker compose --env-file .local/compose/compose.env restart loom`.
 Secrets that `operations.json` reads with `{"env": "NAME"}` go into
 `.local/compose/operations.env` as `NAME=value` lines.
 
@@ -193,4 +240,5 @@ in an application with real sign-in.
 `python3 scripts/check_durable_server.py --output DIR` builds the release, starts its
 own PostgreSQL container, and kills the server, the workers and the database while
 runs are in the middle of a call. Every run has to complete, and no call may run again
-after its result was recorded.
+after its result was recorded. It also removes workflows in use and kills the server
+while it deploys: a deployment has to be there as a whole or not at all.

@@ -16,6 +16,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -334,8 +335,13 @@ class Check:
         assert self.ready(), "the first server was disturbed"
 
     def mistakes_named(self):
+        broken = self.output / "broken"
+        broken.mkdir()
+        (broken / "wrong.json").write_text("{")
         for change, expected in [({"LOOM_APP_TOKEN_FILE": ""}, "LOOM_APP_TOKEN_FILE is not set"),
                                  ({"LOOM_WORKFLOWS": "/none"}, "no workflows folder at /none"),
+                                 ({"LOOM_WORKFLOWS": str(broken), "LOOM_INSTANCE_ID": "first"},
+                                  "the workflows folder cannot be deployed: wrong.json"),
                                  ({"LOOM_PG_PORT": "1"}, "cannot open the database loom at 127.0.0.1:1"),
                                  ({"LOOM_PG_DATABASE": "postgres"}, "the database postgres at"),
                                  ({"LOOM_INSTANCE_ID": "other"}, f"port {self.port} is in use")]:
@@ -346,26 +352,140 @@ class Check:
             text = result.stdout + result.stderr
             assert result.returncode == 1 and f"Loom cannot start: {expected}" in text, text
 
+    # Deployments
+
+    def definition(self, name, version="1", operation="agent.research"):
+        definition = json.loads((FIXTURE / "workflows/research.json").read_text())
+        definition.update(name=name, definition_version=version)
+        definition["steps"][0]["operation"] = operation
+        return definition
+
+    def folder(self, status):
+        """Wait until the server has dealt with the folder as it is now."""
+        def settled():
+            folder = self.client.deployments()["folder"]
+            return folder if folder["status"] == status else None
+        return until(settled, what=f"the folder to be {status}")
+
+    def active(self):
+        return {(w["name"], w["version"]) for w in self.client.deployments()["workflows"]}
+
+    def refused(self, name, version="1"):
+        try:
+            self.client.submit(secrets.token_hex(8), name, version, {"name": name})
+        except LoomError as error:
+            return error.code == "unknown_workflow"
+        return False
+
     def workflow_version_added(self):
-        """A run that began before an upgrade of the folder finishes on its own version."""
-        run = self.submit("upgrade", gate="upgrade")
+        """A new version is served without a restart; a run goes on with the one it began with."""
+        run, starts = self.submit("upgrade", gate="upgrade"), self.starts
         self.calling(run, "hold")
-        definition = json.loads((self.workflows / "research.json").read_text())
-        definition["definition_version"] = "2"
+        definition = self.definition("research", "2")
         definition["steps"] = definition["steps"][1:]
         definition["steps"][0]["dependencies"] = []
         (self.workflows / "research-2.json").write_text(json.dumps(definition))
-        self.kill_server()
-        self.start_server()
+        until(lambda: ("research", "2") in self.active(), what="version 2")
         second = self.client.submit("upgrade-2", "research", "2", {"name": "upgrade-2"})
-        until(lambda: self.client.get_run(second)["status"] == "completed", what="version 2")
+        until(lambda: self.client.get_run(second)["status"] == "completed", what="the run of version 2")
+        assert self.starts == starts
         self.open("upgrade")
         self.completed(run)
+
+    def version_removed_while_in_use(self):
+        """Its file and its operation's settings go, the server is killed, and its run still finishes."""
+        settings = (self.workflows / "operations.json").read_text()
+        (self.workflows / "operations.json").write_text(json.dumps(
+            {**json.loads(settings), "agent.extra@1": {"effect": "billable", "lease_ms": 8000}}))
+        (self.workflows / "extra.json").write_text(json.dumps(self.definition("extra", operation="agent.extra")))
+        until(lambda: ("extra", "1") in self.active(), what="the workflow")
+        run = self.client.submit("removed", "extra", "1", {"name": "removed", "gate": "removed"})
+        self.calling(run, "hold")
+        (self.workflows / "extra.json").unlink()
+        (self.workflows / "operations.json").write_text(settings)
+        until(lambda: self.refused("extra"), what="the version to be retired")
+        self.kill_server()
+        self.kill_workers()
+        self.start_server()
+        self.start_worker()
+        assert self.refused("extra"), "a restart brought a removed version back"
+        self.open("removed")
+        self.completed(run)
+
+    def mistake_in_the_folder(self):
+        """It changes nothing, also when the server starts with it."""
+        broken = self.workflows / "broken.json"
+        before = self.active()
+        broken.write_text("{")
+        (self.workflows / "next.json").write_text(json.dumps(self.definition("next")))
+        assert "broken.json" in self.folder("refused")["problems"][0]
+        assert self.active() == before
+        self.kill_server()
+        self.start_server()
+        assert self.active() == before and "broken.json" in self.folder("refused")["problems"][0]
+        self.completed(self.submit("despite-a-mistake"))
+        broken.unlink()
+        self.folder("deployed")
+        assert self.active() == before | {("next", "1")}
+
+    def deployed_over_the_api(self):
+        operator = Client(self.client.url, self.tokens["operator"].read_text().strip(), timeout=10)
+        written = [self.definition("written", operation="agent.extra")]
+        for token in ("app", "worker"):
+            try:
+                Client(self.client.url, self.tokens[token].read_text().split()[0]).deploy(written)
+                raise AssertionError(f"the {token} token deployed a workflow")
+            except LoomError as error:
+                assert error.status == 403, error
+        assert operator.deploy(written)["deployed"][0]["name"] == "written"
+        self.kill_server()  # What was answered is kept.
+        self.start_server()
+        run = self.client.submit("written", "written", "1", {"name": "written"})
+        self.completed(run)
+        assert operator.deploy(written)["deployed"] == []
+
+    def server_killed_while_deploying(self, kills=14):
+        """A deployment happened as a whole or not at all, and can be repeated."""
+        seed = secrets.randbits(32)
+        rng = random.Random(seed)
+        print(f"    seed {seed}", flush=True)
+        operator = Client(self.client.url, self.tokens["operator"].read_text().strip(), timeout=30, retries=0)
+        began = time.monotonic()
+        trial = [self.definition(f"trial-{k}") for k in range(40)]
+        operator.deploy(trial)
+        takes = time.monotonic() - began
+        operator.retire([(w["name"], "1") for w in trial])
+        outcomes = []
+        for n in range(kills):
+            workflows = [self.definition(f"batch-{n}-{k}") for k in range(40)]
+            names, answers = {(w["name"], "1") for w in workflows}, []
+
+            def deploy():
+                try:
+                    answers.append(operator.deploy(workflows))
+                except (LoomError, TransportError):
+                    pass
+            thread = threading.Thread(target=deploy)
+            thread.start()
+            time.sleep(rng.uniform(0.2, 5) * takes)
+            self.kill_server()
+            thread.join()
+            self.start_server()
+            there = names & self.active()
+            assert there in (set(), names), f"a part of a deployment: {len(there)} of {len(names)}"
+            assert there or not answers, "an answered deployment was lost"
+            outcomes.append("kept" if there else "absent")
+            operator.deploy(workflows)
+            assert names <= self.active()
+            assert len(operator.retire(sorted(names))["retired"]) == len(names)
+        print(f"    a deployment takes {takes * 1000:.0f} ms; after a kill "
+              + ", ".join(f"{outcomes.count(o)} {o}" for o in ("absent", "kept")), flush=True)
 
     SCENARIOS = [plain, tokens_rotated, mistakes_named, second_server_refused, server_killed_during_a_call,
                  call_finished_while_the_server_was_down, worker_killed_during_a_call, both_killed_during_a_call, server_killed_while_a_call_waits,
                  worker_killed_while_a_call_waits, stopped_and_started, database_restarted_during_a_call,
-                 workflow_version_added, storm]
+                 workflow_version_added, version_removed_while_in_use, mistake_in_the_folder, deployed_over_the_api,
+                 server_killed_while_deploying, storm]
 
     def cleanup(self):
         self.kill_workers()
