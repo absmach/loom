@@ -50,9 +50,9 @@ defmodule LoomService.Dashboard.Controller do
   end
 
   # The command ID comes from the form, so sending it twice starts one run.
-  def create_run(conn, %{"workflow" => key, "input" => input, "command_id" => id})
-      when is_binary(key) and is_binary(input) and is_binary(id) do
-    selected = key |> String.split("\n", parts: 2) |> List.to_tuple()
+  def create_run(conn, %{"input" => input, "command_id" => id} = params)
+      when is_binary(input) and is_binary(id) do
+    selected = {params["workflow"], params["version"]}
 
     with true <- id =~ ~r/\Adashboard-[A-Za-z0-9_-]{24}\z/ || {:error, %{code: :invalid_request}},
          {:ok, definition} <- fetch(selected),
@@ -76,7 +76,7 @@ defmodule LoomService.Dashboard.Controller do
   defp command_id,
     do: "dashboard-" <> Base.url_encode64(:crypto.strong_rand_bytes(18), padding: false)
 
-  defp fetch({_, _} = key) do
+  defp fetch({name, version} = key) when is_binary(name) and is_binary(version) do
     with :error <- Loom.Deployments.fetch(Dashboard.config().instance, key),
          do: {:error, %{code: :unknown_workflow}}
   end

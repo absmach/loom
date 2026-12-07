@@ -99,7 +99,8 @@ defmodule LoomService.Dashboard.Pages do
         class="loom-service-form"
       >
         <input type="hidden" name="command_id" value={@command_id} />
-        <input type="hidden" name="workflow" value={Enum.join(Tuple.to_list(@selected), "\n")} />
+        <input type="hidden" name="workflow" value={elem(@selected, 0)} />
+        <input type="hidden" name="version" value={elem(@selected, 1)} />
         <h2>{elem(@selected, 0)} <small>version {elem(@selected, 1)}</small></h2>
         <p :if={@definition[:description]}>{@definition.description}</p>
         <label for="input">Input, as a JSON object</label>

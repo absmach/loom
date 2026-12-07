@@ -275,7 +275,8 @@ defmodule LoomService.DashboardTest do
 
     start = fn who, input, id ->
       post(browser(who), "/start", %{
-        "workflow" => "review\n1",
+        "workflow" => "review",
+        "version" => "1",
         "input" => input,
         "command_id" => id
       })

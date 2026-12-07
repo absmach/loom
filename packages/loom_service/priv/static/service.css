@@ -26,3 +26,4 @@ body > [data-phx-main] .loom-dashboard { height: 100%; }
 .loom-service-form button { justify-self: start; }
 .loom-service-buttons { display: flex; gap: 10px; }
 .loom-service-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.loom-service-sheet > form + p { margin: 18px 0 0; }
