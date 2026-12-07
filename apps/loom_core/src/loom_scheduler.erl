@@ -233,53 +233,51 @@ priority(#task{priority = Priority}, Result) -> Result#{priority => Priority}.
 dispatch(Id, Entry, S) ->
     Next = S#state{pending = maps:remove(Id, S#state.pending)},
     Pid = maps:get(task_pid, Entry), T = loom_task:get_task(Pid),
-    case paused(S) of
+    %% Read once: between two reads a pause could end the attempt it must keep.
+    case {activity(S), T#task.status} of
         %% A paused run keeps its admitted attempt for when it is unpaused
         %% (admission/2 reuses it); only the worker slot is given back.
-        true -> capacity(S, release, [maps:get(ref, Entry)]), Next;
-        false -> dispatch_active(T, Entry, Next, S)
+        {paused, ready} -> capacity(S, release, [maps:get(ref, Entry)]), Next;
+        {active, ready} -> dispatch_active(T, Entry, Next, S);
+        _ -> capacity(S, release, [maps:get(ref, Entry)]), finish(Entry, cancelled, #{}, S), Next
     end.
 dispatch_active(T, Entry, Next, S) ->
     Pid = maps:get(task_pid, Entry),
-    case active(S) andalso T#task.status =:= ready of
-        false -> capacity(S, release, [maps:get(ref, Entry)]), finish(Entry, cancelled, #{}, S), Next;
-        true ->
-            case envelope(T, maps:get(execution_id, Entry), S) of
-                {error, _} ->
-                    settle(Entry, failed, #{}, operation_denied, S),
-                    capacity(S, release, [maps:get(ref, Entry)]), Next;
-                {ok, Envelope} ->
-                    %% Persist the exact effect intent BEFORE invoking external code.
-                    %% A restart suspends this attempt; it never blindly dispatches it again.
-                    {ok, Intent} = loom_store:get(store(S), executions, maps:get(execution_id, Entry)),
-                    #{module := Module} = Registration = maps:get({maps:get(operation, Envelope), maps:get(operation_version, Envelope)},
-                        loom_operations:all(S#state.options)),
-                    _ = code:ensure_loaded(Module),
-                    ok = loom_task:with_execution(Pid, start_running, Intent#execution{status = running,
-                        started_at = loom_clock:now_ms(), result = (loom_remote:initialize(Registration, Intent#execution.result))#{intent => Envelope,
-                            adapter => #{module => Module, protocol_version => 1, dispatch => maps:get(dispatch, Registration, execute),
-                                inspection_supported => maps:get(dispatch, Registration, execute) =:= remote orelse erlang:function_exported(Module, inspect, 2)
-                                    orelse maps:get(effect, Registration) =:= read_only,
-                                cancellation_supported => maps:get(dispatch, Registration, execute) =:= remote orelse erlang:function_exported(Module, cancel, 3)}}}),
-                    %% The attempt is queued for remote workers now: wake those waiting.
-                    case maps:get(dispatch, Registration, execute) of
-                        remote -> loom_remote_wake:notify(maps:get(instance_id, Envelope), maps:get(scope, Envelope));
+    case envelope(T, maps:get(execution_id, Entry), S) of
+        {error, _} ->
+            settle(Entry, failed, #{}, operation_denied, S),
+            capacity(S, release, [maps:get(ref, Entry)]), Next;
+        {ok, Envelope} ->
+            %% Persist the exact effect intent BEFORE invoking external code.
+            %% A restart suspends this attempt; it never blindly dispatches it again.
+            {ok, Intent} = loom_store:get(store(S), executions, maps:get(execution_id, Entry)),
+            #{module := Module} = Registration = maps:get({maps:get(operation, Envelope), maps:get(operation_version, Envelope)},
+                loom_operations:all(S#state.options)),
+            _ = code:ensure_loaded(Module),
+            ok = loom_task:with_execution(Pid, start_running, Intent#execution{status = running,
+                started_at = loom_clock:now_ms(), result = (loom_remote:initialize(Registration, Intent#execution.result))#{intent => Envelope,
+                    adapter => #{module => Module, protocol_version => 1, dispatch => maps:get(dispatch, Registration, execute),
+                        inspection_supported => maps:get(dispatch, Registration, execute) =:= remote orelse erlang:function_exported(Module, inspect, 2)
+                            orelse maps:get(effect, Registration) =:= read_only,
+                        cancellation_supported => maps:get(dispatch, Registration, execute) =:= remote orelse erlang:function_exported(Module, cancel, 3)}}}),
+            %% The attempt is queued for remote workers now: wake those waiting.
+            case maps:get(dispatch, Registration, execute) of
+                remote -> loom_remote_wake:notify(maps:get(instance_id, Envelope), maps:get(scope, Envelope));
+                _ -> ok
+            end,
+            Options = #{workflow_options => S#state.options, execution_id => maps:get(execution_id, Entry), completion_owner => self()},
+            case loom_worker_sup:start_worker(sibling(S, loom_worker_sup), loom_operation, Envelope, Options) of
+                {ok, Worker} ->
+                    Monitor = monitor(process, Worker),
+                    case {maps:is_key(timeout_ms, loom_workflow:step(S#state.project, T#task.id)),
+                            maps:get(dispatch, Registration, execute)} of
+                        {true, execute} -> loom_clock:send_at(maps:get(deadline_unix_ms, Envelope), self(), {step_timeout, Worker});
                         _ -> ok
                     end,
-                    Options = #{workflow_options => S#state.options, execution_id => maps:get(execution_id, Entry), completion_owner => self()},
-                    case loom_worker_sup:start_worker(sibling(S, loom_worker_sup), loom_operation, Envelope, Options) of
-                        {ok, Worker} ->
-                            Monitor = monitor(process, Worker),
-                            case {maps:is_key(timeout_ms, loom_workflow:step(S#state.project, T#task.id)),
-                                    maps:get(dispatch, Registration, execute)} of
-                                {true, execute} -> loom_clock:send_at(maps:get(deadline_unix_ms, Envelope), self(), {step_timeout, Worker});
-                                _ -> ok
-                            end,
-                            Next#state{workers = (Next#state.workers)#{Worker => Entry#{monitor => Monitor, effect => maps:get(effect, Envelope), dispatch => maps:get(dispatch, Registration, execute)}}};
-                        {error, Reason} ->
-                            settle(Entry, uncertain, #{}, {fail_running, Reason}, S),
-                            capacity(S, release, [maps:get(ref, Entry)]), Next
-                    end
+                    Next#state{workers = (Next#state.workers)#{Worker => Entry#{monitor => Monitor, effect => maps:get(effect, Envelope), dispatch => maps:get(dispatch, Registration, execute)}}};
+                {error, Reason} ->
+                    settle(Entry, uncertain, #{}, {fail_running, Reason}, S),
+                    capacity(S, release, [maps:get(ref, Entry)]), Next
             end
     end.
 completed(Pid, Result, S) ->
@@ -443,18 +441,18 @@ build_envelope(T, EId, S) ->
             end;
         _ -> {error, input_limit_exceeded}
     end.
-paused(S) ->
+active(S) -> activity(S) =:= active.
+%% A paused run (loom_workflow pause) starts no attempt until unpaused. Cancelling it
+%% leaves the pause in place, but ends its attempts.
+activity(S) ->
     case loom_store:get(store(S), projects, (S#state.project)#project.id) of
-        {ok, P = #project{status = active}} -> maps:is_key(pause, loom_workflow:metadata(P));
-        _ -> false
-    end.
-active(S) ->
-    case loom_store:get(store(S), projects, (S#state.project)#project.id) of
-        %% A paused run (loom_workflow pause) starts no attempt until unpaused.
         {ok, P = #project{status = active}} ->
-            W = loom_workflow:metadata(P),
-            not maps:is_key(stop_target, W) andalso not maps:is_key(pause, W);
-        _ -> false
+            case loom_workflow:metadata(P) of
+                #{stop_target := _} -> stopping;
+                #{pause := _} -> paused;
+                _ -> active
+            end;
+        _ -> ended
     end.
 store(S) -> loom_services:store(S#state.options).
 capacity(_, release, [remote]) -> ok;

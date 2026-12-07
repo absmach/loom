@@ -196,6 +196,35 @@ defmodule LoomPauseTest do
     {:ok, _} = Loom.Testing.await_status(c.i, @context, run, :cancelled, timeout: 10_000)
   end
 
+  # The queued attempt is the one that runs after the last unpause.
+  test "a run paused while its step is queued keeps its attempt", c do
+    :ok = stop_supervised(:loom)
+    i = start(c.spec ++ [capacity: %{max_workers: 1}])
+    work = &Loom.Workflow.operation(&1, "work", "work", "1", input: %{"name" => &2})
+    submit(i, new("busy") |> work.("busy"), "busy")
+    assert_receive {:work, "busy", worker}, 5_000
+
+    run = submit(i, new("queued") |> work.("queued"), "queued")
+    attempts = fn -> Enum.map(step(i, run, "work").attempts, &{&1.attempt_id, &1.status}) end
+    eventually(fn -> match?([{_, :queued}], attempts.()) end)
+    [{attempt, :queued}] = attempts.()
+
+    for n <- 1..4 do
+      {:ok, _} = pause(i, run, "pause-#{n}")
+      {:ok, _} = unpause(i, run, "unpause-#{n}")
+    end
+
+    {:ok, _} = pause(i, run, "pause-5")
+    send(worker, :go)
+    refute_receive {:work, "queued", _}, 300
+    assert [{^attempt, :queued}] = attempts.()
+    {:ok, _} = unpause(i, run, "unpause-5")
+    assert_receive {:work, "queued", worker}, 5_000
+    send(worker, :go)
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+    assert [{^attempt, :completed}] = attempts.()
+  end
+
   @tag :postgres
   test "a paused run stays paused across a restart and resumes when unpaused", c do
     run =

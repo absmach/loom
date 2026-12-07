@@ -29,9 +29,10 @@ defmodule LoomUnstartedRestartTest do
     actor: %{id: "worker", authority_ref: "grant"}
   }
 
+  # One of each: what never started uses up no limit.
   @limits %{
-    max_steps: 4,
-    max_attempts: 3,
+    max_steps: 1,
+    max_attempts: 1,
     max_duration_ms: 600_000,
     max_output_bytes: 4096,
     max_cost_microunits: 0

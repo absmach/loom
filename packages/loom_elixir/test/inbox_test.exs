@@ -167,7 +167,10 @@ defmodule LoomInboxTest do
       run = run!(i, "agent.chat", "moving-#{n}")
       await_step(i, run, :waiting_signal)
       while_moving(i, run, fn -> send!(i, run, "bye", "bye") end)
-      {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 5_000)
+      {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 5_000)
+      # Nor does a pause that meets an attempt on its way to a worker end it.
+      for %{status: status} <- hd(done.steps).attempts,
+          do: assert(status in [:yielded, :completed])
     end
   end
 

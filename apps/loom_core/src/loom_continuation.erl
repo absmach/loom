@@ -279,12 +279,16 @@ steps_used(Attempts) -> length([E || E <- Attempts, not loom_retry:retried(E)]).
 %% Attempts of one step that count toward its limits.
 attempts_used(P, T, Store) -> count(T, counted(attempts(P, Store))).
 
-%% The attempts the step and attempt limits count. Neither a yield (a journaled
-%% sleep or wait, bounded separately) nor an attempt the budget or a capacity limit
-%% denied (it never ran; resumes bound it) is a try of the step: a held run with
-%% max_attempts 1 can be resumed. Both still advance the attempt number.
-counted(Attempts) ->
-    [E || E <- Attempts, E#execution.status =/= yielded, E#execution.status =/= denied].
+%% The attempts the step and attempt limits count: those that tried the step. Not a
+%% yield (a journaled sleep or wait, bounded separately), and not one that never ran:
+%% denied by the budget or a capacity limit, or cancelled before it started, as a pause
+%% or a restart does. So a run with max_attempts 1 can be paused, held and resumed.
+%% All of them still advance the attempt number.
+counted(Attempts) -> [E || E <- Attempts, tried(E)].
+tried(#execution{status = Status}) when Status =:= yielded; Status =:= denied -> false;
+tried(E = #execution{status = cancelled, result = R}) ->
+    maps:is_key(intent, R) andalso loom_remote:unstarted_cancellation(E) =:= false;
+tried(_) -> true.
 err(Code) -> loom_workflow:error_result(Code).
 
 request_event(resume) -> workflow_resume_requested;
