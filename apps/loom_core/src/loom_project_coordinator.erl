@@ -63,7 +63,8 @@ init({Sup, P, Tasks, O}) ->
 %% tried again rather than refused. A refused save committed nothing.
 handle_call({workflow_command, Type, Context, Command}, From, State = #state{options = #{profile := embedded}})
         when (Type =:= pause orelse Type =:= unpause orelse Type =:= resolve_step orelse Type =:= reschedule_timer
-                 orelse Type =:= set_breakpoints orelse Type =:= answer),
+                 orelse Type =:= set_breakpoints orelse Type =:= answer
+                 orelse Type =:= signal orelse Type =:= cancel),
              not is_map_key(expected_revision, Command) ->
     unrevised({workflow_command_once, Type, Context, Command}, From, State, 5);
 handle_call({Tag, Type, Context, Command}, _, State = #state{options = #{profile := embedded}})
@@ -132,7 +133,7 @@ handle_call({Tag, Type, Context, Command}, _, State = #state{options = #{profile
                         _ -> {reply, loom_workflow:error_result(gate_not_waiting), State}
                     end;
                 cancel_admission ->
-                    Audit = (command_audit(Context, Command))#{<<"reason">> => maps:get(reason, Command)},
+                    Audit = (command_audit(Context, Command, Project))#{<<"reason">> => maps:get(reason, Command)},
                     case loom_admission_hold:cancel(Project, State#state.options, Audit) of
                         {ok, Saved} -> {reply, {ok, Reply}, State#state{project = Saved,
                             task_status = maps:get(statuses, loom_workflow:metadata(Saved))}};
@@ -154,7 +155,7 @@ handle_call({Tag, Type, Context, Command}, _, State = #state{options = #{profile
                     Audit = (command_audit(Context, Command))#{<<"reason">> => maps:get(reason, Command)},
                     paused_reply(Reply, State, fun() -> unpause(Project, Audit, State) end);
                 stop ->
-                    try stop_workflow(State#state{project = Project}, cancelled, maps:get(reason, Command), command_audit(Context, Command)) of
+                    try stop_workflow(State#state{project = Project}, cancelled, maps:get(reason, Command), command_audit(Context, Command, Project)) of
                         Next -> {reply, {ok, Reply}, Next}
                     catch
                         error:stale_revision -> {reply, loom_workflow:error_result(stale_revision), State};
@@ -340,6 +341,11 @@ command_audit(Context, Command) ->
     #{<<"actor_id">> => maps:get(id, maps:get(actor, Context)),
       <<"command_id">> => maps:get(command_id, Command),
       <<"expected_revision">> => maps:get(expected_revision, Command, null)}.
+
+%% For commits that compare the revision in the audit: a delivery without one
+%% acts on the revision it was prepared on.
+command_audit(Context, Command, Project) ->
+    command_audit(Context, maps:merge(#{expected_revision => maps:get(revision, loom_workflow:metadata(Project))}, Command)).
 
 flow_cancel_suspended(S = #state{project = P, options = Options}, Reason) ->
     Store = loom_services:store(Options),

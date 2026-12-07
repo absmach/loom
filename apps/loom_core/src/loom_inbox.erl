@@ -73,27 +73,25 @@ append(Instance, Options, W, MsgId, Value) ->
         {ok, Sequence} ->
             %% After the commit: a step that paused before it is woken here; one
             %% that pauses after it finds the message when it pauses.
-            wake(Instance, Store, W, Sequence, 3),
+            wake(Instance, Options, Store, W, Sequence),
             {ok, #{schema_version => 1, workflow_id => W, message_id => MsgId, sequence => Sequence}};
         Error -> Error
     end.
 
 %% Signal the owning step if it waits for a message. Any refusal (not waiting yet,
 %% already resumed, run finished) leaves the message queued for its next receive.
-wake(Instance, Store, W, Sequence, Tries) ->
+wake(_, Options, Store, W, Sequence) ->
     case {cursor(Store, W), loom_store:get(Store, projects, W)} of
         {#{task_id := T}, {ok, P}} when T =/= null ->
             case loom_store:get(Store, tasks, T) of
                 {ok, #task{status = waiting_signal, title = Step}} ->
                     Meta = loom_workflow:metadata(P),
                     Command = #{schema_version => 1, workflow_id => W, step_id => Step, signal_name => ?SIGNAL,
-                        value => null, expected_revision => maps:get(revision, Meta),
-                        command_id => <<"msg-", (binary:encode_hex(crypto:hash(sha256,
-                            term_to_binary({W, Sequence, Tries})), lowercase))/binary>>},
-                    case loom_control:signal(Instance, maps:get(context, Meta), Command) of
-                        {error, #{code := stale_revision}} when Tries > 1 -> wake(Instance, Store, W, Sequence, Tries - 1);
-                        _ -> ok
-                    end;
+                        value => null, command_id => <<"msg-", (binary:encode_hex(crypto:hash(sha256,
+                            term_to_binary({W, Sequence})), lowercase))/binary>>},
+                    {loom_service, Registry, _} = maps:get(job_sup, Options),
+                    _ = loom_control:deliver(signal, Registry, Options, maps:get(context, Meta), Command),
+                    ok;
                 _ -> ok
             end;
         _ -> ok

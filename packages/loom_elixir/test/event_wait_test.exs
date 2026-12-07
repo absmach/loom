@@ -47,6 +47,39 @@ defmodule LoomEventWaitTest do
     end
   end
 
+  # Its effect is unknown until inspected, and is then safe to repeat.
+  defmodule Unknown do
+    @behaviour Loom.Operation
+    def execute(envelope, _), do: Loom.Operation.result(envelope, :uncertain, %{})
+
+    def inspect(envelope, _),
+      do: Loom.Operation.result(envelope, :safely_retryable, %{}, receipt_ref: "seen")
+  end
+
+  # Waits for both parts of an order's payment, one after the other.
+  defmodule Parts do
+    @behaviour Loom.Operation
+    def execute(envelope, options) do
+      filter = [%{path: ["order"], equals: envelope.input["workflow"]["order"]}]
+
+      parts =
+        for n <- 1..2 do
+          {:ok, event} =
+            Loom.Journal.wait_for_event(
+              options,
+              "part-#{n}",
+              "payment.completed",
+              filter,
+              60_000
+            )
+
+          event["payload"]["part"]
+        end
+
+      Loom.Operation.result(envelope, :completed, %{"parts" => parts})
+    end
+  end
+
   # Waits for a large card or wire payment of this run's order.
   defmodule LargePayment do
     @behaviour Loom.Operation
@@ -97,6 +130,13 @@ defmodule LoomEventWaitTest do
         },
         {"shop.two", "1"} => %{
           module: TwoWaits,
+          options: %{},
+          effect: :read_only,
+          journaled: true
+        },
+        {"shop.unknown", "1"} => %{module: Unknown, options: %{}, effect: :idempotent_mutation},
+        {"shop.parts", "1"} => %{
+          module: Parts,
           options: %{},
           effect: :read_only,
           journaled: true
@@ -368,6 +408,134 @@ defmodule LoomEventWaitTest do
 
     {:ok, _} = Loom.Testing.await_status(i, @context, stop, :cancelled, timeout: 10_000)
     {:ok, %{status: :running}} = Loom.get(i, @context, keep)
+  end
+
+  defp cancellable(name) do
+    Loom.Workflow.new(name,
+      definition_version: "1",
+      policy_version: "1",
+      limits: @limits,
+      cancel_on: [
+        %{event_type: "user.deleted", match: [%{event: ["user_id"], input: ["user_id"]}]}
+      ]
+    )
+  end
+
+  # The cancel names the revision it read. A run making progress moves on in
+  # between, and the event must not be lost for that.
+  test "cancel_on cancels a run whose revision keeps moving", %{i: i} do
+    definition = Loom.Workflow.wait(cancellable("busy"), "hold", "go", 60_000)
+
+    runs =
+      for n <- 1..12 do
+        user = "busy-#{n}"
+        run = run!(i, definition, user, %{"user_id" => user})
+        await_step(i, run, :waiting_signal)
+
+        event = fn -> publish(i, "gone-#{n}", "user.deleted", %{"user_id" => user}) end
+        while_moving(i, run, event)
+        run
+      end
+
+    for run <- runs, do: {:ok, _} = Loom.Testing.await_status(i, @context, run, :cancelled)
+  end
+
+  # Changes the run's revision all the time `fun` runs, as a busy run does.
+  defp while_moving(i, run, fun) do
+    mover =
+      Task.async(fn ->
+        Enum.reduce_while(1..10_000, nil, fn k, _ ->
+          command = &%{schema_version: 1, command_id: &1, workflow_id: run, reason: "move"}
+          id = System.unique_integer([:positive])
+          Loom.pause(i, @context, command.("p-#{id}-#{k}"))
+          Loom.unpause(i, @context, command.("u-#{id}-#{k}"))
+          if stopped?(), do: {:halt, :ok}, else: {:cont, nil}
+        end)
+      end)
+
+    Process.sleep(20)
+    result = fun.()
+    Process.sleep(50)
+    send(mover.pid, :stop)
+    Task.await(mover, 30_000)
+    result
+  end
+
+  defp stopped? do
+    receive do
+      :stop -> true
+    after
+      0 -> false
+    end
+  end
+
+  test "an event reaches a step waiting in a run whose revision keeps moving", %{i: i} do
+    for n <- 1..12 do
+      run = run!(i, checkout(), "moving-#{n}", %{"order" => "M-#{n}"})
+      await_step(i, run, :waiting_signal)
+      event = fn -> publish(i, "m-#{n}", "payment.completed", %{"order" => "M-#{n}"}) end
+      while_moving(i, run, event)
+      {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 5_000)
+    end
+  end
+
+  # A webhook delivers an event again after the step went on to its next wait for
+  # the same kind of event: the step does not take it twice, and still waits.
+  test "an event delivered again leaves the step's next wait open", %{i: i} do
+    definition =
+      Loom.Workflow.new("again", definition_version: "1", policy_version: "1", limits: @limits)
+      |> Loom.Workflow.operation("pay", "shop.parts", "1")
+
+    run = run!(i, definition, "again", %{"order" => "R-1"})
+    await_wait(i, run, "part-1")
+    part = &%{"order" => "R-1", "part" => &1}
+    assert %{resumed: [^run]} = publish(i, "r1", "payment.completed", part.(1))
+    await_wait(i, run, "part-2")
+    assert %{resumed: []} = publish(i, "r1", "payment.completed", part.(1))
+    assert %{resumed: [^run]} = publish(i, "r2", "payment.completed", part.(2))
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)
+    assert hd(done.steps).output == %{"parts" => [1, 2]}
+  end
+
+  # Over the limit, recording a watch drops those no longer needed: not that of a
+  # wait whose run is suspended, which goes on when the run resumes.
+  test "a suspended run's wait keeps its watch when others are dropped", %{i: i} do
+    definition =
+      checkout() |> Loom.Workflow.operation("unknown", "shop.unknown", "1", input: %{})
+
+    run = run!(i, definition, "kept", %{"order" => "K-1"})
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :suspended, timeout: 10_000)
+    {:ok, {:capacity_control, id, %{watches: watches} = data}} = watches(i)
+    assert [{:wait, ^run, _, "paid"} = kept] = Map.keys(watches)
+    over = Map.new(1..1_000, &{{:wait, "gone-#{&1}", "t", "k"}, watches[kept]})
+
+    :ok =
+      :loom_store.put(
+        :loom_services.store(:loom_instance.options(i)),
+        :capacity_controls,
+        {:capacity_control, id, %{data | watches: Map.merge(over, watches)}}
+      )
+
+    next = run!(i, checkout(), "next", %{"order" => "K-2"})
+    await_step(i, next, :waiting_signal)
+    {:ok, {:capacity_control, _, %{watches: left}}} = watches(i)
+    assert map_size(left) == 2 and Map.has_key?(left, kept)
+  end
+
+  # A run suspended on an unknown effect cannot be cancelled yet (as Loom.cancel/3
+  # is refused). The event still counts: the run ends once the effect is settled.
+  test "cancel_on cancels a suspended run once its effect is known", %{i: i} do
+    definition = Loom.Workflow.operation(cancellable("unknown"), "pay", "shop.unknown", "1")
+    run = run!(i, definition, "s1", %{"user_id" => "u-s"})
+    {:ok, snap} = Loom.Testing.await_status(i, @context, run, :suspended)
+
+    assert %{cancelled: []} = publish(i, "gone-s", "user.deleted", %{"user_id" => "u-s"})
+    {:ok, %{status: :suspended}} = Loom.get(i, @context, run)
+
+    attempt = hd(hd(snap.steps).attempts).attempt_id
+    check = Loom.Workflow.reconciliation(snap, "pay", attempt, "inspect")
+    {:ok, _} = Loom.reconcile(i, @context, check)
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :cancelled, timeout: 10_000)
   end
 
   test "event waits and cancel_on are validated" do

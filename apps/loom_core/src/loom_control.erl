@@ -1,7 +1,7 @@
 %% Native Control API. Host-built context and commands are separate arguments.
 -module(loom_control).
 -export([pause/3, unpause/3, resolve_step/3, reschedule_timer/3, set_breakpoints/3, answer/3, signal/3, replay/3, rewind/3, rewind_with/4, recover_build/3, bulk_select/3]).
--export([cancel_child/4]).
+-export([cancel_child/4, deliver/5]).
 %% Exported for tests: a cancel of a held run read before a change.
 -export([cancel_held/3]).
 -include_lib("loom_store/include/loom_store.hrl").
@@ -228,54 +228,79 @@ command(Type, Instance, Context, Command) ->
     case loom_workflow:boundary(Type, Context, Command) of
         ok ->
             Options = loom_instance:options(Instance),
-            loom_telemetry:span(Options, Type, fun() ->
-                case loom_workflow:lookup(Options, Context, maps:get(workflow_id, Command)) of
-                    {ok, Project} ->
-                        Manager = loom_instance:service(Instance, loom_project_sup_sup),
-                        case loom_project_sup_sup:project_pid(Manager, Project#project.id) of
-                            {ok, Sup} ->
-                                {loom_project_coordinator, Coordinator, _, _} = lists:keyfind(loom_project_coordinator, 1,
-                                    supervisor:which_children(Sup)),
-                                gen_server:call(Coordinator, {workflow_command, Type, Context, Command}, 10000);
-                            _ ->
-                                %% Terminal workflows need no live coordinator, but
-                                %% an identical command receipt remains queryable.
-                                case loom_workflow:prepare_command(Type, Project, Context, Command, Options) of
-                                    {ok, Reply, _, replay} -> {ok, Reply};
-                                    {ok, Reply, Prepared, cancel_admission} ->
-                                        %% Suspended runs have no coordinator after
-                                        %% restart. Retirement needs only the durable
-                                        %% revision and settled-effect checks.
-                                        Audit = #{<<"actor_id">> => maps:get(id, maps:get(actor, Context)),
-                                            <<"command_id">> => maps:get(command_id, Command),
-                                            <<"expected_revision">> => maps:get(expected_revision, Command),
-                                            <<"reason">> => maps:get(reason, Command)},
-                                        case loom_admission_hold:cancel(Prepared, Options, Audit) of
-                                            {ok, _} -> {ok, Reply};
-                                            Error -> Error
-                                        end;
-                                    {ok, Reply, Prepared, cancel_held} ->
-                                        Audit = #{<<"actor_id">> => maps:get(id, maps:get(actor, Context)),
-                                            <<"command_id">> => maps:get(command_id, Command),
-                                            <<"reason">> => maps:get(reason, Command)},
-                                        case cancel_held(Prepared, Options, Audit) of
-                                            {ok, _} -> {ok, Reply};
-                                            Error -> Error
-                                        end;
-                                    {ok, Reply, Prepared, {resolve_uncertain, _, _, _, _} = Resolve} ->
-                                        case loom_reconciler:resolve(Prepared, Options, Context, Command, Resolve) of
-                                            {ok, _} -> {ok, Reply};
-                                            Error -> Error
-                                        end;
-                                    {error, _} = Error -> Error;
-                                    _ -> loom_workflow:error_result(unavailable)
-                                end
-                        end;
-                    Error -> Error
-                end
-            end);
+            apply_command(Type, fun() -> loom_instance:service(Instance, loom_project_sup_sup) end, Options, Context, Command);
         Error -> Error
     end.
+
+%% A signal or cancel Loom sends on its own (an event, a message, a waitpoint, a
+%% request), not one an operator decided on a revision they read: it carries no
+%% `expected_revision` and acts on the run as it is, so a run making progress
+%% never refuses it. A signal may name the wait it is for (`wait_key`), which the
+%% step must still be at.
+deliver(Type, Registry, Options, Context, Command) when Type =:= signal; Type =:= cancel ->
+    deliver(Type, Registry, Options, Context, Command, 20).
+
+%% The coordinator tries a few times itself; a run that still moved on every time
+%% is asked again. A refused command changed nothing.
+deliver(Type, Registry, Options, Context, Command, Tries) ->
+    Result = loom_api:command(fun() ->
+        apply_command(Type, fun() -> loom_services:resolve({loom_service, Registry, loom_project_sup_sup}) end,
+            Options, Context, Command)
+    end),
+    case Result of
+        {error, #{code := stale_revision}} when Tries > 1 ->
+            timer:sleep(10), deliver(Type, Registry, Options, Context, Command, Tries - 1);
+        _ -> Result
+    end.
+
+apply_command(Type, Service, Options, Context, Command) ->
+    loom_telemetry:span(Options, Type, fun() ->
+        case loom_workflow:lookup(Options, Context, maps:get(workflow_id, Command)) of
+            {ok, Project} ->
+                Manager = Service(),
+                case loom_project_sup_sup:project_pid(Manager, Project#project.id) of
+                    {ok, Sup} ->
+                        {loom_project_coordinator, Coordinator, _, _} = lists:keyfind(loom_project_coordinator, 1,
+                            supervisor:which_children(Sup)),
+                        gen_server:call(Coordinator, {workflow_command, Type, Context, Command}, 10000);
+                    _ ->
+                        %% Terminal workflows need no live coordinator, but
+                        %% an identical command receipt remains queryable.
+                        case loom_workflow:prepare_command(Type, Project, Context, Command, Options) of
+                            {ok, Reply, _, replay} -> {ok, Reply};
+                            {ok, Reply, Prepared, cancel_admission} ->
+                                %% Suspended runs have no coordinator after
+                                %% restart. Retirement needs only the durable
+                                %% revision and settled-effect checks.
+                                Audit = #{<<"actor_id">> => maps:get(id, maps:get(actor, Context)),
+                                    <<"command_id">> => maps:get(command_id, Command),
+                                    <<"expected_revision">> => maps:get(expected_revision, Command,
+                                        maps:get(revision, loom_workflow:metadata(Prepared))),
+                                    <<"reason">> => maps:get(reason, Command)},
+                                case loom_admission_hold:cancel(Prepared, Options, Audit) of
+                                    {ok, _} -> {ok, Reply};
+                                    Error -> Error
+                                end;
+                            {ok, Reply, Prepared, cancel_held} ->
+                                Audit = #{<<"actor_id">> => maps:get(id, maps:get(actor, Context)),
+                                    <<"command_id">> => maps:get(command_id, Command),
+                                    <<"reason">> => maps:get(reason, Command)},
+                                case cancel_held(Prepared, Options, Audit) of
+                                    {ok, _} -> {ok, Reply};
+                                    Error -> Error
+                                end;
+                            {ok, Reply, Prepared, {resolve_uncertain, _, _, _, _} = Resolve} ->
+                                case loom_reconciler:resolve(Prepared, Options, Context, Command, Resolve) of
+                                    {ok, _} -> {ok, Reply};
+                                    Error -> Error
+                                end;
+                            {error, _} = Error -> Error;
+                            _ -> loom_workflow:error_result(unavailable)
+                        end
+                end;
+            Error -> Error
+        end
+    end).
 
 %% Public lifecycle/durability boundary; internal callbacks retain exceptions.
 report_attempt(Instance, Context, Value) ->
