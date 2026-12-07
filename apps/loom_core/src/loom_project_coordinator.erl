@@ -357,7 +357,6 @@ flow_cancel_suspended(S = #state{project = P, options = Options}, Reason) ->
                 <<"reason">> => Reason},
             try loom_admission_hold:cancel(Current, Options, Audit) of
                 {ok, Saved} ->
-                    loom_children:cancel_runtime(Saved, Options),
                     S#state{project = Saved, task_status = maps:get(statuses, loom_workflow:metadata(Saved))};
                 _ -> S
             catch error:_ -> S end;

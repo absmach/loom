@@ -1,7 +1,7 @@
 %% Native Control API. Host-built context and commands are separate arguments.
 -module(loom_control).
 -export([pause/3, unpause/3, resolve_step/3, reschedule_timer/3, set_breakpoints/3, answer/3, signal/3, replay/3, rewind/3, rewind_with/4, recover_build/3, bulk_select/3]).
--export([cancel_child/4, deliver/5]).
+-export([deliver/5]).
 %% Exported for tests: a cancel of a held run read before a change.
 -export([cancel_held/3]).
 -include_lib("loom_store/include/loom_store.hrl").
@@ -10,38 +10,6 @@
 -export([set_budget/3, set_outstanding_capacity/3, set_capacity/3, bulk_retry/3, bulk_cancel/3, submit/3, decide_gate/3, cancel/3, reconcile/3, cancel_effect/3, resume/3, retry/3, schedule_retry/3, cancel_retry/3, correct_usage/3]).
 
 report_attempt_call(Instance, Context, Command) -> loom_attempt_reports:submit(Instance, Context, Command).
-
-cancel_child(Registry, O, C, Cmd) ->
-    loom_api:command(fun() ->
-        case loom_workflow:boundary(cancel, C, Cmd) of
-            ok ->
-                Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
-                case loom_workflow:lookup(O, C, maps:get(workflow_id, Cmd)) of
-                    {ok, P} -> case loom_project_sup_sup:project_pid(Manager, P#project.id) of
-                        {ok, Sup} ->
-                            {loom_project_coordinator, Pid, _, _} = lists:keyfind(loom_project_coordinator, 1,
-                                supervisor:which_children(Sup)),
-                            gen_server:call(Pid, {workflow_command, cancel, C, Cmd}, 10000);
-                        %% A child held by flow control has no coordinator yet.
-                        _ when P#project.status =:= held ->
-                            case loom_workflow:prepare_command(cancel, P, C, Cmd, O) of
-                                {ok, Reply, Prepared, cancel_held} ->
-                                    Audit = #{<<"actor_id">> => maps:get(id, maps:get(actor, C)),
-                                        <<"command_id">> => maps:get(command_id, Cmd), <<"reason">> => maps:get(reason, Cmd)},
-                                    case cancel_held(Prepared, O, Audit) of
-                                        {ok, _} -> {ok, Reply};
-                                        Error -> Error
-                                    end;
-                                {ok, Reply, _, replay} -> {ok, Reply};
-                                Other -> Other
-                            end;
-                        _ -> loom_workflow:error_result(unavailable)
-                    end;
-                    Error -> Error
-                end;
-            Error -> Error
-        end
-    end).
 
 create_schedule_call(Instance, Context, Command) -> loom_schedule:call(create_schedule, Instance, Context, Command).
 set_schedule_call(Instance, Context, Command) -> loom_schedule:call(set_schedule, Instance, Context, Command).
@@ -233,7 +201,7 @@ command(Type, Instance, Context, Command) ->
     end.
 
 %% A signal or cancel Loom sends on its own (an event, a message, a waitpoint, a
-%% request), not one an operator decided on a revision they read: it carries no
+%% request, a parent that stopped, a schedule), not one an operator decided on a revision they read: it carries no
 %% `expected_revision` and acts on the run as it is, so a run making progress
 %% never refuses it. A signal may name the wait it is for (`wait_key`), which the
 %% step must still be at.

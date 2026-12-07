@@ -229,6 +229,79 @@ defmodule LoomJournalSpawnTest do
     {:ok, _} = Loom.Testing.await_status(i, @context, child_id, :cancelled)
   end
 
+  # A child a capacity limit holds has nothing running, but could still be resumed.
+  test "cancelling a parent cancels a child suspended by a limit", %{i: i} do
+    held =
+      waiting_child()
+      |> Map.put(:admission_policy, :suspend)
+      |> Loom.Workflow.operation("after", "fixture.child", "1", dependencies: ["hold"])
+
+    {:ok, %{workflow_id: run}} =
+      submit(i, parent([%{name: "blocked", definition: held}]), "cancel-held", %{
+        "items" => [1],
+        "child" => "blocked"
+      })
+
+    {:ok, _} = await_step(i, run, :waiting_children)
+    {:ok, %{entries: entries}} = Loom.journal(i, @context, run, "fanout")
+    child_id = Enum.find(entries, &(&1.kind == :spawn)).result.workflow_id
+    {:ok, child} = Loom.Testing.await_status(i, @context, child_id, :running)
+    admit_nothing(i)
+    release(i, child, "hold")
+    {:ok, _} = Loom.Testing.await_status(i, @context, child_id, :suspended)
+    {:ok, waiting} = Loom.get(i, @context, run)
+    {:ok, _} = Loom.cancel(i, @context, Loom.Workflow.cancellation(waiting, "stop", "Not needed"))
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :cancelled)
+    {:ok, _} = Loom.Testing.await_status(i, @context, child_id, :cancelled)
+  end
+
+  # A suspended parent keeps its children, as it may resume: they go with it when
+  # it is cancelled instead.
+  test "cancelling a suspended parent cancels its children", %{i: i} do
+    :persistent_term.put(:loom_detach_owner, self())
+    on_exit(fn -> :persistent_term.erase(:loom_detach_owner) end)
+    d = Map.put(detacher(), :admission_policy, :suspend)
+    d = %{d | limits: %{d.limits | max_duration_ms: 60_000}}
+    {:ok, %{workflow_id: run}} = submit(i, d, "suspended-parent", %{"mode" => "wait"})
+    assert_receive {:spawned, %{workflow_id: bg}, %{workflow_id: fg}}, 5_000
+    {:ok, waiting} = await_step(i, run, :waiting_signal)
+    {:ok, _} = Loom.Testing.await_status(i, @context, fg, :running)
+    admit_nothing(i)
+    release(i, waiting, "fanout")
+    {:ok, held} = Loom.Testing.await_status(i, @context, run, :suspended)
+    assert {:ok, %{status: :running}} = Loom.get(i, @context, fg)
+    {:ok, _} = Loom.cancel(i, @context, Loom.Workflow.cancellation(held, "stop", "Not needed"))
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :cancelled)
+    {:ok, _} = Loom.Testing.await_status(i, @context, fg, :cancelled)
+    assert {:ok, %{status: :running}} = Loom.get(i, @context, bg)
+  end
+
+  defp admit_nothing(i) do
+    {:ok, limit} = Loom.outstanding_capacity(i, @context)
+
+    {:ok, _} =
+      Loom.set_outstanding_capacity(i, @context, %{
+        schema_version: 1,
+        command_id: "none",
+        expected_revision: limit.revision,
+        max_outstanding: 0,
+        reason: "hold"
+      })
+  end
+
+  defp release(i, run, step) do
+    {:ok, _} =
+      Loom.signal(i, @context, %{
+        schema_version: 1,
+        command_id: "release",
+        workflow_id: run.workflow_id,
+        expected_revision: run.revision,
+        step_id: step,
+        signal_name: "never",
+        value: %{}
+      })
+  end
+
   test "a join waits without a worker and resumes when its children finish", %{i: i} do
     {:ok, %{workflow_id: run}} =
       submit(i, parent([%{name: "blocked", definition: waiting_child()}]), "resume", %{

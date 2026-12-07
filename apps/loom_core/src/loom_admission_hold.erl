@@ -102,7 +102,15 @@ settled(#execution{status = uncertain, task_id = Task} = E, Statuses) ->
     maps:get(Task, Statuses, undefined) =:= failed orelse is_map(loom_continuation:certificate(E));
 settled(E, _) -> lists:member(E#execution.status, [completed, failed, cancelled, denied, superseded, yielded]).
 
+%% End a suspended run whose effects are all settled, and the runtime children it
+%% kept while it might still resume.
 cancel(Project, Options, Audit) ->
+    case cancel_run(Project, Options, Audit) of
+        {ok, Saved} -> loom_children:cancel_runtime(Saved, Options), {ok, Saved};
+        Error -> Error
+    end.
+
+cancel_run(Project, Options, Audit) ->
     Store = loom_services:store(Options),
     loom_store:transaction(Store, fun() ->
         {ok, Current} = loom_store:get(Store, projects, Project#project.id),

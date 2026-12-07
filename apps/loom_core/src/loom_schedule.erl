@@ -308,21 +308,22 @@ drop_buffered(Options, Context, #{enabled := false}, #{buffered := N} = S) when 
     S#{buffered => null, cancel_previous => null};
 drop_buffered(_, _, _, S) -> S.
 
-%% Ask once per pass, idempotently, for the previous run to stop.
+%% Ask once per pass, idempotently, for the previous run to stop. A suspended one
+%% would wait for an operator for good: it is cancelled too once its effects are known.
 cancel_previous(Registry, Options, Key) ->
     Store = store(Options),
     case loom_store:get(Store, workflow_schedules, Key) of
         {ok, #workflow_schedule{data = #{cancel_previous := Id, buffered := N} = S}} when is_binary(Id) ->
             case loom_store:get(Store, projects, Id) of
-                {ok, P = #project{status = active}} ->
-                    Context = maps:get(context, S),
+                {ok, P = #project{status = Status}} when Status =:= active; Status =:= held; Status =:= suspended ->
+                    Context = maps:get(context, S), Revision = maps:get(revision, loom_workflow:metadata(P)),
                     case authorize(Options, cancel, Context, #{workflow_id => Id}) of
                         ok ->
                             Cancel = #{schema_version => 1, workflow_id => Id,
-                                command_id => <<"schedule-cancel-", (integer_to_binary(N))/binary>>,
-                                expected_revision => maps:get(revision, loom_workflow:metadata(P)),
+                                command_id => <<"schedule-cancel-", (integer_to_binary(N))/binary, "-",
+                                    (integer_to_binary(Revision))/binary>>,
                                 reason => <<"schedule_overlap: a newer occurrence is due">>},
-                            _ = loom_control:cancel_child(Registry, Options, Context, Cancel),
+                            _ = loom_control:deliver(cancel, Registry, Options, Context, Cancel),
                             ok;
                         _ -> ok
                     end;

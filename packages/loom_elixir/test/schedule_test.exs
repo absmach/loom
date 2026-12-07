@@ -513,6 +513,57 @@ defmodule Loom.ScheduleTest do
     assert length(history.("buffer_one")) == 4
   end
 
+  # A suspended run ends only when someone ends it: without this the schedule would
+  # start nothing more.
+  test "cancel_other cancels a previous run a limit suspended" do
+    {instance, context, definition, _} = durable_fixture()
+    start = DateTime.to_unix(~U[2099-01-01 00:00:00Z], :millisecond)
+    definition = Map.put(definition, :admission_policy, :suspend)
+
+    limit = fn max ->
+      {:ok, current} = Loom.outstanding_capacity(instance, context)
+
+      {:ok, _} =
+        Loom.set_outstanding_capacity(instance, context, %{
+          schema_version: 1,
+          command_id: "limit-#{max}",
+          expected_revision: current.revision,
+          max_outstanding: max,
+          reason: "hold"
+        })
+    end
+
+    limit.(0)
+
+    {:ok, _} =
+      Loom.create_schedule(
+        instance,
+        context,
+        overlapping(definition, "held", :cancel_other, start)
+      )
+
+    pass(instance, start)
+
+    {:ok, %{occurrences: [%{workflow_id: first}]}} =
+      Loom.schedule_history(instance, context, "held")
+
+    {:ok, _} = Loom.Testing.await_status(instance, context, first, :suspended)
+    limit.(10)
+    pass(instance, start + 60_000)
+    {:ok, _} = Loom.Testing.await_status(instance, context, first, :cancelled)
+    pass(instance, start + 60_000)
+
+    assert {:ok,
+            %{
+              occurrences: [
+                _,
+                %{status: :accepted, workflow_id: second, cancelled_workflow_id: ^first}
+              ]
+            }} = Loom.schedule_history(instance, context, "held")
+
+    {:ok, _} = Loom.Testing.await_status(instance, context, second, :completed)
+  end
+
   defp await_new_owner(_, _, 0), do: flunk("recovery owner did not restart")
 
   defp await_new_owner(instance, old, tries) do
