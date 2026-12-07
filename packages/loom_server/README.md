@@ -219,6 +219,13 @@ fencing, named-pool fairness and the Airlock integration are implemented. Storag
 lifecycle and service recovery are also shipped; production use still needs
 deployment-specific operating and provider evidence. Deploy schema 20 explicitly before starting this version.
 
+## A folder of workflows, with no host to write
+
+`Loom.Server.Service` runs a folder of workflow JSON and an `operations.json` on
+PostgreSQL, configured by environment variables; the `loom_service` package is the same
+as a release and a Docker image. See [run Loom for your workflows](../../docs/durable-server.md).
+Write a host, as below, when you need your own scopes, policy or in-process operations.
+
 ## Packaged durable host
 
 Use `Loom.Server.Host` when the service should own its runtime pool and instance:

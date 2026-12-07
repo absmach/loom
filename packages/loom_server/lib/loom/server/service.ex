@@ -1,0 +1,338 @@
+defmodule Loom.Server.Service do
+  @moduledoc """
+  The durable server for a folder of workflows: PostgreSQL, the real clock and real
+  credentials, with no Elixir to write. It serves the same folder as the development
+  server (`Loom.Server.Folder`); runs survive crashes and restarts.
+
+  It is configured by environment variables:
+
+  | Variable | Meaning |
+  | --- | --- |
+  | `LOOM_WORKFLOWS` | The workflows folder |
+  | `LOOM_APP_TOKEN_FILE` | File with the token applications use |
+  | `LOOM_WORKER_TOKEN_FILE` | File with the token workers use |
+  | `LOOM_OPERATOR_TOKEN_FILE` | Optional: file with a token that may also change limits, pause workflows and correct accounting |
+  | `LOOM_PG_HOST`, `LOOM_PG_DATABASE`, `LOOM_PG_USERNAME` | The database and the runtime role |
+  | `LOOM_PG_PASSWORD_FILE` | File with the runtime role's password (or `LOOM_PG_PASSWORD`) |
+  | `LOOM_PG_PORT`, `LOOM_PG_POOL_SIZE` | Defaults 5432 and 8 |
+  | `LOOM_PG_TLS` | `verify` (default), or `local` for a database on loopback without TLS |
+  | `LOOM_PG_CA_FILE` | CA certificate of the database, if not a public one |
+  | `LOOM_HTTP_IP`, `LOOM_HTTP_PORT` | Listen address, default 127.0.0.1 and 4117 |
+  | `LOOM_INSTANCE_ID` | Names the runs' namespace in the database, default `loom`. Changing it starts an empty one |
+
+  `migrate!/1` prepares the database, with `LOOM_PG_ADMIN_USERNAME` and
+  `LOOM_PG_ADMIN_PASSWORD_FILE` (or `LOOM_PG_ADMIN_PASSWORD`). Run it before the first
+  start and for every upgrade; the server never migrates.
+
+  **Tokens.** A token is at least 32 characters. Token files are read on every
+  request, so replacing one takes effect at once. A file may hold up to eight tokens,
+  one per line: to rotate, add the new one, move the clients over, remove the old
+  one. A file that is missing or malformed admits nobody. `Policy` then limits what
+  each token may do: a worker token only does worker calls, and an application token
+  never does, nor does it change server-wide settings.
+
+  **Losing the database** stops the server, which then exits with an error status
+  and has to be started again by whatever runs it (Docker, systemd, Kubernetes). One
+  server at a time owns an instance ID.
+  """
+
+  @scope %{application: "loom", tenant: "default", resource: "default"}
+  @roles %{
+    "app" => [:application],
+    "worker" => [:worker],
+    "operator" => [:application, :operator, :accounting, :reporter]
+  }
+  @token_variables %{
+    "app" => "LOOM_APP_TOKEN_FILE",
+    "worker" => "LOOM_WORKER_TOKEN_FILE",
+    "operator" => "LOOM_OPERATOR_TOKEN_FILE"
+  }
+  @max_tokens 8
+
+  defmodule Policy do
+    @moduledoc """
+    What each kind of token may do, checked by the engine for every command, read
+    and execution, including schedules and other work that runs later.
+    """
+    @behaviour Loom.Authorization
+
+    # Everything the worker protocol asks for.
+    @worker [
+      :worker_discover,
+      :worker_pending,
+      :worker_presence,
+      :worker_claim,
+      :worker_start,
+      :worker_heartbeat,
+      :worker_complete,
+      :worker_status,
+      :worker_journal,
+      :worker_stream,
+      :runtime_prepare,
+      :runtime_bound,
+      :runtime_stopped,
+      :runtime_status,
+      :reserve_usage,
+      :capture_usage,
+      :usage_status
+    ]
+
+    # Changes that reach every run of the server, and accounting.
+    @operator [
+      :manage_capacity,
+      :manage_outstanding_capacity,
+      :manage_rate_limits,
+      :manage_circuit_breakers,
+      :manage_definition_pause,
+      :manage_worker_build,
+      :manage_pool,
+      :manage_budget,
+      :recover_build,
+      :correct_usage,
+      :report_attempt,
+      :observe_telemetry,
+      :lifecycle_admin,
+      :lifecycle_archive,
+      :lifecycle_recovery,
+      :lifecycle_accounting
+    ]
+
+    @doc "Whether a token of `kind` (`\"app\"`, `\"worker\"` or `\"operator\"`) may do `action`."
+    def allowed?("worker", action), do: action in @worker
+    def allowed?("app", action), do: action not in @worker and action not in @operator
+    def allowed?("operator", action), do: action not in @worker
+    def allowed?(_, _), do: false
+
+    @impl true
+    def authorize(action, %{scope: scope, actor: %{id: id, authority_ref: id}}, _, %{scope: scope}) do
+      if allowed?(id, action), do: :allow, else: :deny
+    end
+
+    def authorize(_, _, _, _), do: :deny
+  end
+
+  @doc """
+  Start the server as described by `environment`. It stops, with everything in it,
+  when the database is lost.
+  """
+  def start_link(environment \\ System.get_env()),
+    do: Loom.Server.Host.start_link(options!(environment))
+
+  @doc "Says in a sentence why `start_link/1` returned `{:error, reason}`."
+  def explain(reason, environment \\ System.get_env()) do
+    database =
+      "#{environment["LOOM_PG_DATABASE"]} at #{environment["LOOM_PG_HOST"]}:#{environment["LOOM_PG_PORT"] || 5432}"
+
+    cond do
+      mentions?(reason, [:postgres_unavailable, :pool_unavailable, :pool_timeout]) ->
+        "cannot open the database #{database} as #{environment["LOOM_PG_USERNAME"]}; check the address, the password and LOOM_PG_TLS"
+
+      mentions?(reason, [:schema_unavailable, :incompatible_schema]) ->
+        "the database #{database} is not prepared for this version of Loom; run the migration first"
+
+      mentions?(reason, [:instance_owned]) ->
+        "another server is running instance #{environment["LOOM_INSTANCE_ID"] || "loom"} on the database #{database}"
+
+      mentions?(reason, [:eaddrinuse]) ->
+        "port #{environment["LOOM_HTTP_PORT"] || 4117} is in use"
+
+      true ->
+        inspect(reason)
+    end
+  end
+
+  defp mentions?(term, atoms) when is_atom(term), do: term in atoms
+  defp mentions?(term, atoms) when is_tuple(term), do: mentions?(Tuple.to_list(term), atoms)
+  defp mentions?([head | tail], atoms), do: mentions?(head, atoms) or mentions?(tail, atoms)
+  defp mentions?(_, _), do: false
+
+  @doc "The `Loom.Server.Host` options `environment` describes; raises an `ArgumentError` naming what is wrong."
+  def options!(environment \\ System.get_env()) do
+    folder = Loom.Server.Folder.load!(fetch!(environment, "LOOM_WORKFLOWS"))
+    workflows = Map.keys(folder.workflows)
+    files = token_files!(environment)
+
+    [
+      pool_name: Loom.Server.Service.Pool,
+      postgres: runtime!(environment),
+      instance:
+        Keyword.merge(folder.instance,
+          id: Map.get(environment, "LOOM_INSTANCE_ID", "loom"),
+          name: Loom.Server.Service.Instance,
+          authorization: %{module: Policy, options: %{scope: @scope}}
+        ),
+      server: [
+        workflows: folder.workflows,
+        authenticate: &authenticate(&1, files, workflows),
+        http: [
+          ip: ip!(environment),
+          port: integer!(environment, "LOOM_HTTP_PORT", 4117, 0..65_535)
+        ]
+      ]
+    ]
+  end
+
+  @doc """
+  Create or upgrade the schema with the administrative role, and grant the runtime
+  role what it needs. Stop every server of the older version first.
+  """
+  def migrate!(environment \\ System.get_env()) do
+    {:ok, _} = Application.ensure_all_started(:loom_elixir)
+    runtime = runtime!(environment)
+
+    admin =
+      Map.merge(runtime, %{
+        username: fetch!(environment, "LOOM_PG_ADMIN_USERNAME"),
+        password: password!(environment, "LOOM_PG_ADMIN_PASSWORD")
+      })
+
+    with {:ok, %{schema_version: version}} <- Loom.Postgres.migrate(admin),
+         :ok <- Loom.Postgres.grant_runtime(admin, runtime.username) do
+      {:ok, version}
+    else
+      error -> raise "the database could not be prepared: #{inspect(error)}"
+    end
+  end
+
+  defp authenticate(token, files, workflows) do
+    Enum.find_value(files, :error, fn {kind, file} ->
+      with {:ok, tokens} <- tokens(file),
+           true <- Enum.reduce(tokens, false, &(Plug.Crypto.secure_compare(&1, token) or &2)) do
+        {:ok,
+         %{
+           context: %{schema_version: 1, scope: @scope, actor: %{id: kind, authority_ref: kind}},
+           roles: @roles[kind],
+           workflows: workflows
+         }}
+      else
+        _ -> nil
+      end
+    end)
+  end
+
+  defp token_files!(environment) do
+    files =
+      for {kind, variable} <- @token_variables,
+          kind != "operator" or Map.has_key?(environment, variable),
+          do: {kind, fetch!(environment, variable)}
+
+    tokens =
+      Enum.flat_map(files, fn {kind, file} ->
+        case tokens(file) do
+          {:ok, tokens} ->
+            tokens
+
+          {:error, problem} ->
+            raise ArgumentError, "#{@token_variables[kind]}: #{file} #{problem}"
+        end
+      end)
+
+    if Enum.uniq(tokens) != tokens,
+      do: raise(ArgumentError, "the token files share a token; give each its own")
+
+    files
+  end
+
+  # One token per line. The file is read again for every request.
+  defp tokens(file) do
+    with {:ok, content} <- File.read(file),
+         [_ | _] = tokens <- String.split(content, ~r/\s*\n\s*|\A\s+|\s+\z/, trim: true),
+         true <-
+           length(tokens) <= @max_tokens and Enum.all?(tokens, &(&1 =~ ~r/\A[!-~]{32,4096}\z/)) do
+      {:ok, tokens}
+    else
+      {:error, reason} ->
+        {:error, "cannot be read (#{:file.format_error(reason)})"}
+
+      _ ->
+        {:error, "must hold one to #{@max_tokens} tokens of at least 32 characters, one per line"}
+    end
+  end
+
+  defp runtime!(environment) do
+    config = %{
+      host: fetch!(environment, "LOOM_PG_HOST"),
+      port: integer!(environment, "LOOM_PG_PORT", 5432, 1..65_535),
+      database: fetch!(environment, "LOOM_PG_DATABASE"),
+      username: fetch!(environment, "LOOM_PG_USERNAME"),
+      password: password!(environment, "LOOM_PG_PASSWORD"),
+      pool_size: integer!(environment, "LOOM_PG_POOL_SIZE", 8, 1..64),
+      tls:
+        case Map.get(environment, "LOOM_PG_TLS", "verify") do
+          "verify" -> :verify
+          "local" -> :local
+          _ -> raise ArgumentError, "LOOM_PG_TLS must be verify or local"
+        end
+    }
+
+    config =
+      case environment do
+        %{"LOOM_PG_CA_FILE" => file} -> Map.put(config, :cacertfile, file)
+        _ -> config
+      end
+
+    case :loom_pg_config.validate(config) do
+      {:ok, _} ->
+        config
+
+      _ ->
+        raise ArgumentError,
+              "the LOOM_PG_ settings are not valid: LOOM_PG_TLS=local needs LOOM_PG_HOST " <>
+                "127.0.0.1 or ::1, and LOOM_PG_CA_FILE needs LOOM_PG_TLS=verify and an existing file"
+    end
+  end
+
+  # A function, so the password is read when a connection opens and never printed.
+  defp password!(environment, variable) do
+    read =
+      case environment do
+        %{^variable => value} -> fn -> value end
+        _ -> password_file(fetch!(environment, variable <> "_FILE"), variable <> "_FILE")
+      end
+
+    if read.() == "", do: raise(ArgumentError, "#{variable} is empty")
+    read
+  end
+
+  defp password_file(file, variable) do
+    fn ->
+      case File.read(file) do
+        {:ok, content} ->
+          String.trim_trailing(content, "\n")
+
+        {:error, reason} ->
+          raise ArgumentError,
+                "#{variable}: #{file} cannot be read (#{:file.format_error(reason)})"
+      end
+    end
+  end
+
+  defp ip!(environment) do
+    address = Map.get(environment, "LOOM_HTTP_IP", "127.0.0.1")
+
+    case :inet.parse_strict_address(String.to_charlist(address)) do
+      {:ok, ip} -> ip
+      _ -> raise ArgumentError, "LOOM_HTTP_IP must be an IP address"
+    end
+  end
+
+  defp integer!(environment, variable, default, range) do
+    case Integer.parse(Map.get(environment, variable, "#{default}")) do
+      {n, ""} when is_integer(n) ->
+        if n in range, do: n, else: integer!(variable, range)
+
+      _ ->
+        integer!(variable, range)
+    end
+  end
+
+  defp integer!(variable, first..last//_),
+    do: raise(ArgumentError, "#{variable} must be #{first} to #{last}")
+
+  defp fetch!(environment, variable) do
+    case Map.get(environment, variable) do
+      value when value in [nil, ""] -> raise ArgumentError, "#{variable} is not set"
+      value -> value
+    end
+  end
+end

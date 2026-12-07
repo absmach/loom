@@ -16,6 +16,7 @@ are learning to use Loom; use the references below for integration and operation
 | Task | Canonical guide |
 | --- | --- |
 | Run the complete local demo | [Getting started](getting-started.md) |
+| Run your own workflows on PostgreSQL, with no Elixir | [Run Loom for your workflows](durable-server.md) |
 | Understand the execution model | [Concepts](concepts.md) |
 | Author, validate, test and deploy workflows | [Authoring](authoring.md) |
 | Connect CLI or MCP clients | [CLI and MCP tools](tools.md) |
@@ -48,6 +49,7 @@ explain tasks and link to these references instead of duplicating complete APIs.
 
 - [SDK](../packages/loom_elixir/README.md)
 - [Server integration](../packages/loom_server/README.md) and [HTTP API](../packages/loom_server/API.md)
+- [Durable server for a folder of workflows](../packages/loom_service/README.md)
 - [Independent client and workers](../packages/loom_client/README.md)
 - [Python worker SDK](../packages/loom_python/README.md)
 - [JavaScript/TypeScript SDK](../packages/loom_js/README.md)

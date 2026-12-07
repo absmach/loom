@@ -1,0 +1,7 @@
+{
+  "agent.research@1": {"effect": "billable", "lease_ms": 8000},
+  "rate_limits": {"model": {"limit": 1000, "period_ms": 1000}},
+  "circuit_breakers": {"provider": {"failure_threshold": 1000}},
+  "lease_ms": 5000,
+  "restart_recovery": "automatic"
+}

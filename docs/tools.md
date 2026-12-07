@@ -12,6 +12,7 @@ platform catalogue; neither runs a second workflow scheduler.
 | Discover or call a platform API/tool | `python3 scripts/loom.py tools` and `python3 scripts/loom.py call TOOL arguments.json`; see [tool configuration](#host-configuration). |
 | Author, validate, test or deploy a workflow | [Authoring commands](authoring.md) through `scripts/loom_dev.py` or the CLI/MCP catalogue. |
 | Run a local server for workers, with virtual time | `mix loom.serve` in `packages/loom_server`; see [the local development server](getting-started.md#local-development-server). |
+| Run the same workflows durably, on PostgreSQL | The `loom_service` image, or `mix loom.serve --durable`; see [run Loom for your workflows](durable-server.md). |
 | Run the browser demo | [Preview setup/start/status/stop](getting-started.md). |
 | Submit, query or control workflows | `Loom.submit/3`, `Loom.get/3`, command builders and other [SDK APIs](../packages/loom_elixir/README.md) inside the host VM. |
 | Submit coding work | `Loom.Code.submit/6` from a configured [coding host](coding-workflows.md). |

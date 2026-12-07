@@ -141,6 +141,32 @@ jobs:
           name: postgres-engine-evidence
           path: ${{ runner.temp }}/engine-check
 
+  durable-server:
+    name: Durable server, killed in the middle of runs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP_VERSION }}
+          elixir-version: ${{ env.ELIXIR_VERSION }}
+          rebar3-version: ${{ env.REBAR3_VERSION }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: mix deps.get
+        working-directory: packages/loom_server
+      - run: python3 scripts/check_durable_server.py --output "$RUNNER_TEMP/durable-server"
+      # Not the token and password files next to them.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: durable-server-evidence
+          path: |
+            ${{ runner.temp }}/durable-server/*.log
+            ${{ runner.temp }}/durable-server/report.json
+
   postgres-server:
     name: PostgreSQL server runner
     runs-on: ubuntu-24.04

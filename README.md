@@ -30,6 +30,7 @@ credentials, upgrades and shutdown. This local profile uses demo authentication.
 
 | Task | Guide |
 | --- | --- |
+| Run your own workflows durably, with no Elixir | [Run Loom for your workflows](docs/durable-server.md) |
 | Learn Loom step by step | [Illustrated user handbook](docs/user/guide.md), also built into the dashboard |
 | Create, validate, test and deploy a workflow | [Authoring](docs/authoring.md) |
 | Connect an agent or command-line client | [CLI and MCP tools](docs/tools.md) |
@@ -55,6 +56,7 @@ features from follow-up work. Historical plans are kept in the [archive](docs/ar
 | `apps/loom_trace` | Optional OpenTelemetry propagation and spans |
 | [Elixir SDK](packages/loom_elixir/README.md) | Public facades, builders, behaviours and host helpers |
 | [Server](packages/loom_server/README.md) / [Client](packages/loom_client/README.md) | Authenticated HTTP APIs and engine-independent applications/workers |
+| [Service](packages/loom_service/README.md) | The durable server for a folder of workflows, as a release and Docker image |
 | [Python worker SDK](packages/loom_python/README.md) | Standard-library Python workers with journaled steps, sleeps, waits, child runs, output streams and an OpenAI Agents SDK adapter |
 | [JavaScript/TypeScript SDK](packages/loom_js/README.md) | Dependency-free run client, resumable stream reader (also in browsers), remote worker or push handler for HTTP functions with journaled steps, and a Vercel AI SDK adapter |
 | [Go SDK](packages/loom_go/README.md) | Standard-library Go workers with journaled steps, pauses, the run inbox, child runs, output streams and lifecycle hooks |

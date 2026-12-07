@@ -1,0 +1,4 @@
+#!/bin/sh
+# Create or upgrade the database schema, with LOOM_PG_ADMIN_USERNAME.
+set -eu
+exec "$(dirname "$0")/loom" eval '{:ok, version} = Loom.Server.Service.migrate!(); IO.puts("Loom schema #{version} is ready")'

@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "name": "research",
+  "definition_version": "1",
+  "policy_version": "1",
+  "limits": {
+    "max_steps": 40,
+    "max_attempts": 20,
+    "max_duration_ms": 600000,
+    "max_output_bytes": 4096,
+    "max_cost_microunits": 0
+  },
+  "steps": [
+    {
+      "id": "agent",
+      "kind": "operation",
+      "dependencies": [],
+      "operation": "agent.research",
+      "operation_version": "1",
+      "input": {}
+    },
+    {
+      "id": "report",
+      "kind": "operation",
+      "dependencies": ["agent"],
+      "operation": "agent.report",
+      "operation_version": "1",
+      "input": {}
+    }
+  ]
+}

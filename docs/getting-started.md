@@ -23,6 +23,10 @@ The sample is deterministic and makes no model calls. The dashboard uses the
 existing demo session: this profile is for local use and publishes ports only on
 loopback. It is not a public multi-user authentication setup.
 
+To serve your own workflows instead of the sample, start it with
+`python3 scripts/compose.py up --workflows DIR`; see
+[run Loom for your workflows](durable-server.md#with-the-dashboard).
+
 ## Services and state
 
 | Service | Responsibility | Retained state |
@@ -108,13 +112,11 @@ Migrations are separate from runtime startup. For an upgrade, stop the stack, ba
 up the database and retained local state, build the new images, run `migrate`, then
 start the stack. Do not use `down --volumes` unless deliberately deleting its data.
 If startup fails, inspect `logs`; restore missing credentials instead of replacing
-them. On coordinator/storage ownership loss the host exits; restart it deliberately
-after addressing the cause. No automatic failover is configured.
+them. On coordinator/storage ownership loss the host exits with an error and Docker
+starts it again until it has the database back. No automatic failover is configured.
 
-The local verification observed this fail-stop behavior after database statement
-timeouts during concurrent regression work. A deliberate restart retained the
-completed and approved samples. To restart existing images after resolving a
-database/host problem:
+A stack created before this version needs `python3 scripts/compose.py init` once, for
+the files it now mounts. To start existing images again without building:
 
 ```sh
 docker compose --env-file .local/compose/compose.env up -d --no-build --wait loom worker
@@ -161,7 +163,8 @@ mix loom.serve --workflows ../../my-app/workflows --skip-time
   `definition_version`. Every operation the definitions name is registered for
   remote workers as a journaled operation; an optional `operations.json` sets
   effects, e.g. `{"agent.research@1": {"effect": "billable"}}` (default
-  `idempotent_mutation`).
+  `idempotent_mutation`), rate limits, circuit breakers, leases and recovery; see
+  [the folder](durable-server.md#the-folder).
 - **Workers and apps:** point the JavaScript, Python or Go worker at the URL with
   token `dev-worker`, and the application client with token `dev`.
 - **Virtual time:** sleeps, wait timeouts, retry backoffs and deadlines follow a
@@ -175,7 +178,8 @@ mix loom.serve --workflows ../../my-app/workflows --skip-time
 - **Faults:** `POST /v1/dev/faults` makes the engine crash a worker at a journaled
   call, lose a result or lease, or cut workers off, to test failure handling; see
   [Testing failure handling](testing-failures.md).
-- State is in memory and lost when the server stops; it listens on loopback only.
+- State is in memory and lost when the server stops; it listens on loopback only. To
+  run the same folder for real, see [run Loom for your workflows](durable-server.md).
   Inside an Elixir test, `Loom.Clock` gives the same control.
 - **Test kits:** `loom_worker.testing` (Python), `loom-sdk/testing` (JavaScript) and
   `loom_go/testkit` (Go) run a workflow against the dev server with the handlers

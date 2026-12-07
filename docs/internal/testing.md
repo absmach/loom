@@ -59,6 +59,7 @@ with `gh workflow enable CI -R absmach/loom`. When enabled, it runs on every pus
 | `mix test` (one job per package) | `loom_elixir`, `loom_server`, `loom_dashboard`, `loom_authoring`, `loom_client` on ETS |
 | Python and JavaScript SDKs | unit tests on Python 3.9, then `check_python_worker.py` |
 | PostgreSQL engine runner | `check_postgres_engine.py` |
+| Durable server | `check_durable_server.py` |
 | PostgreSQL server runner | `check_postgres_server.py`, with Airlock cloned beside Loom |
 
 The server runner needs the `AIRLOCK_TOKEN` repository secret, a token with read
@@ -114,6 +115,8 @@ Python 3, rebar3 and Elixir/Mix. Fetch relevant dependencies first.
 | Changed boundary | Command |
 | --- | --- |
 | Application HTTP/client APIs, evidence and instance restart | `python3 scripts/check_postgres_server.py --output /tmp/loom-server-check` |
+| The folder server (`loom_service`), its tokens and crash recovery with Python workers | `python3 scripts/check_durable_server.py --output /tmp/loom-durable-check`; `--image NAME` tests a built Docker image |
+| The Compose stack, also with a mounted folder | `python3 scripts/compose.py up --workflows scripts/fixtures/durable_server/workflows`, then `python3 scripts/check_compose.py --restart` |
 | Config, TLS, codec, core migrations | `python3 scripts/check_postgres_foundation.py --output /tmp/loom-foundation-check` |
 | Store CRUD, transactions, indexes, ownership | `python3 scripts/check_postgres_store.py --output /tmp/loom-store-check` |
 | Native workflow semantics, recovery, SDK parity | `python3 scripts/check_postgres_engine.py --output /tmp/loom-engine-check` |
