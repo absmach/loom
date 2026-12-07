@@ -150,7 +150,7 @@ defmodule DashboardHost.ServiceTest do
     # In the dashboard, an operator may retry a mounted step; the samples keep their rules.
     demo = DashboardHost.Demo.context()
     assert allow.(:retry, demo, ask) == :allow
-    assert allow.(:settle_usage, app, %{operation: "fixture.effect", result: %{}}) == :deny
+    assert allow.(:settle_usage, app, %{operation: "fixture.effect", result: %{outcome: :completed, output: %{}}}) == :deny
 
     {:ok, %{workflows: [row]}} = DashboardHost.ServiceResources.snapshot(demo, %{})
     assert %{name: "research", operations: [%{name: "agent.ask", version: "1"}]} = row
