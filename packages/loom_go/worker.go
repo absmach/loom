@@ -244,6 +244,7 @@ func (w *Worker) Handle(ctx context.Context, a Attempt) (bool, error) {
 		Envelope rawJSON `json:"envelope"`
 		LeaseMs  int64   `json:"lease_ms"`
 	}
+	asked := time.Now()
 	if err := w.Client.Post(ctx, "/v1/worker/claim", claimBody, &claim); err != nil {
 		if ErrorCode(err) != "" {
 			w.Logger.Info("loom skipping attempt", "attempt_id", a.AttemptID, "code", ErrorCode(err))
@@ -268,15 +269,13 @@ func (w *Worker) Handle(ctx context.Context, a Attempt) (bool, error) {
 	if !ok {
 		return false, nil
 	}
+	c.leased(asked, claim.LeaseMs)
 	w.track(a.AttemptID, identity, c)
 	defer w.untrack(a.AttemptID)
 	stop := make(chan struct{})
-	done := make(chan struct{})
-	every := renewEvery(w.Heartbeat, claim.LeaseMs)
-	go func() { defer close(done); w.heartbeat(c, identity, stop, every) }()
+	go w.heartbeat(c, identity, stop, renewEvery(w.Heartbeat, claim.LeaseMs))
 	completion := RunHandler(handler, c, w.Hooks, w.Logger)
 	close(stop)
-	<-done
 	body := map[string]any{}
 	for k, v := range identity {
 		body[k] = v
@@ -289,7 +288,7 @@ func (w *Worker) Handle(ctx context.Context, a Attempt) (bool, error) {
 		w.Logger.Info("loom abandoning attempt: no longer this worker's", "attempt_id", a.AttemptID)
 		return true, nil
 	}
-	return true, w.Client.Post(ctx, "/v1/worker/complete", body, nil)
+	return true, c.postWith(ctx, "/v1/worker/complete", body, nil)
 }
 
 type running struct {
@@ -426,20 +425,32 @@ func renewEvery(heartbeat time.Duration, leaseMs int64) time.Duration {
 }
 
 func (w *Worker) heartbeat(c *Context, identity map[string]string, stop chan struct{}, every time.Duration) {
-	for sequence := 1; ; sequence++ {
+	sequence, wait := 1, every
+	for {
 		select {
 		case <-stop:
 			return
-		case <-time.After(every):
+		case <-time.After(wait):
 		}
+		asked := time.Now()
 		body := map[string]any{"sequence": sequence}
 		for k, v := range identity {
 			body[k] = v
 		}
 		var r struct {
-			CancelRequested bool `json:"cancel_requested"`
+			CancelRequested bool  `json:"cancel_requested"`
+			LeaseMs         int64 `json:"lease_ms"`
 		}
 		if err := w.Client.Post(c.ctx, "/v1/worker/heartbeat", body, &r); err != nil {
+			select {
+			case <-stop: // The attempt is being reported, or was.
+				return
+			default:
+			}
+			if unreachable(err) && c.holdsLease() {
+				wait = 200 * time.Millisecond // The same renewal again, while the lease holds.
+				continue
+			}
 			w.Logger.Warn("loom heartbeat failed", "attempt_id", identity["attempt_id"], "error", err)
 			if lostCode(ErrorCode(err)) {
 				c.lost.Store(true)
@@ -447,8 +458,11 @@ func (w *Worker) heartbeat(c *Context, identity map[string]string, stop chan str
 			c.cancel(errors.New("lease_lost"))
 			return
 		}
+		sequence, wait = sequence+1, every
 		if r.CancelRequested {
 			c.cancel(errors.New("cancel_requested"))
+		} else {
+			c.leased(asked, r.LeaseMs)
 		}
 	}
 }

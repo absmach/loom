@@ -2,7 +2,7 @@
 
 import { LoomError, TransportError } from "./errors.js";
 import { sleep } from "./client.js";
-import { ContinueAsNew, Context, LOST, EffectUncertain, Failed, UnresolvedEffect, Yield } from "./context.js";
+import { ContinueAsNew, Context, LOST, EffectUncertain, Failed, UnresolvedEffect, Yield, unreachable } from "./context.js";
 import { plainCodec } from "./codec.js";
 
 /** Return from a handler to attach a receipt to a completed result. */
@@ -141,6 +141,7 @@ export class Worker {
   async handle(item) {
     const identity = { workflow_id: item.workflow_id, attempt_id: item.attempt_id, claim_id: `${this.name}-${item.attempt_id}` };
     let claim;
+    const asked = performance.now();
     try {
       claim = await this.client.post("/v1/worker/claim", { ...identity, ...this.placement });
       await this.client.post("/v1/worker/start", identity);
@@ -154,25 +155,25 @@ export class Worker {
     const handler = this.handlers.get(key(envelope.operation, envelope.operation_version));
     if (!handler) return false;
     const ctx = await contextFor(this.client, identity, envelope, this.codec);
+    ctx.leaseUntil = asked + (claim.lease_ms ?? 30000);
     this.#active.set(identity.attempt_id, { identity, ctx });
     // Poll for queries only once the step registers a handler (ctx.onQuery).
     ctx.onQueryHandler = () => this.#pollQueries();
     const stop = new AbortController();
-    const beat = this.#heartbeat(identity, ctx, stop.signal, renewEvery(this.heartbeatMs, claim.lease_ms));
+    this.#heartbeat(identity, ctx, stop.signal, renewEvery(this.heartbeatMs, claim.lease_ms));
     let completion;
     try {
       completion = await runHandler(handler, ctx, this.logger, this.hooks);
     } finally {
       stop.abort();
       this.#active.delete(identity.attempt_id);
-      await beat;
     }
     if (ctx.lost) {
       // Another attempt carries the step on; this one's report would be stale.
       this.logger.info?.(`abandoning ${identity.attempt_id}: Loom says it is no longer this worker's`);
       return true;
     }
-    await this.client.post("/v1/worker/complete", { ...identity, ...completion });
+    await ctx.post("/v1/worker/complete", { ...identity, ...completion });
     return true;
   }
 
@@ -225,15 +226,24 @@ export class Worker {
   }
 
   async #heartbeat(identity, ctx, stop, every) {
-    let sequence = 0;
+    let sequence = 1;
+    let wait = every;
     for (;;) {
-      await sleep(every, stop);
+      await sleep(wait, stop);
       if (stop.aborted) return;
-      sequence += 1;
+      const asked = performance.now();
       try {
         const reply = await this.client.post("/v1/worker/heartbeat", { ...identity, sequence });
+        sequence += 1;
+        wait = every;
         if (reply?.cancel_requested) ctx.controller.abort("cancel_requested");
+        else ctx.leaseUntil = asked + (reply?.lease_ms ?? 30000);
       } catch (error) {
+        if (stop.aborted) return; // The attempt is being reported, or was.
+        if (unreachable(error) && performance.now() < ctx.leaseUntil) {
+          wait = 200; // The same renewal again, while the lease holds.
+          continue;
+        }
         this.logger.warn?.(`heartbeat failed for ${identity.attempt_id}: ${error.message}`);
         if (LOST.includes(error?.code)) ctx.lost = true;
         ctx.controller.abort("lease_lost");

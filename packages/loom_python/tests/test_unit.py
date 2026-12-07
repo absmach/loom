@@ -26,6 +26,65 @@ class FakeClient:
 IDENTITY = {"workflow_id": "w", "attempt_id": "a", "claim_id": "c"}
 
 
+class RestartTest(unittest.TestCase):
+    """Loom goes away while a call runs. Every request answers as if it were down."""
+
+    def attempt(self, down_s, lease_ms):
+        from loom_worker import LoomError, TransportError
+        test, self.calls, self.beats, self.completed, self.cancelled = self, 0, [], [], None
+
+        class Restarting:
+            back = None
+            failed = 0
+
+            def post(self, path, body, timeout=None):
+                if self.back and time.monotonic() < self.back:
+                    self.failed += 1
+                    raise LoomError(503, "unavailable") if self.failed % 2 else TransportError("down")
+                if path.endswith("claim"):
+                    return {"envelope": {"operation": "op", "operation_version": "1"}, "lease_ms": lease_ms}
+                if path.endswith("heartbeat"):
+                    test.beats.append(body["sequence"])
+                    return {"lease_ms": lease_ms}
+                if path.endswith("journal_begin"):
+                    return {"state": "new", "idempotency_key": "k"}
+                if path.endswith("complete"):
+                    test.completed.append(body)
+                return {"state": "completed"}
+
+        client = Restarting()
+
+        def handler(ctx):
+            def pay():
+                self.calls += 1
+                client.back = time.monotonic() + down_s
+                return {"paid": True}
+            try:
+                return ctx.step("pay", "billable", pay)
+            finally:
+                self.cancelled = ctx.cancelled.is_set()
+
+        Worker(client, {("op", "1"): handler}, heartbeat_s=0.3).handle({"workflow_id": "w", "attempt_id": "a"})
+
+    def test_a_call_is_recorded_when_loom_comes_back_within_the_lease(self):
+        self.attempt(down_s=1.0, lease_ms=3000)
+        self.assertEqual((self.calls, self.cancelled), (1, False))
+        self.assertEqual([c["output"] for c in self.completed], [{"paid": True}])
+        self.assertEqual(self.beats, sorted(set(self.beats)))
+
+    def test_a_worker_gives_up_once_its_lease_has_passed(self):
+        from loom_worker import LoomError, TransportError
+        began = time.monotonic()
+        logging.disable(logging.CRITICAL)
+        try:
+            with self.assertRaises((LoomError, TransportError)):
+                self.attempt(down_s=30, lease_ms=800)
+        finally:
+            logging.disable(logging.NOTSET)
+        self.assertLess(time.monotonic() - began, 3)
+        self.assertEqual(self.completed, [])
+
+
 class ContextTest(unittest.TestCase):
     def test_recorded_step_is_reused_without_running(self):
         ctx = Context(FakeClient([{"state": "completed", "result": {"x": 1}}]), IDENTITY, {})

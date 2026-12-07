@@ -70,7 +70,8 @@ class Client:
                 raise LoomError(err.code, code, payload) from None
             except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as err:
                 last = err
-                time.sleep(min(0.2 * (2 ** attempt), 2.0))
+                if attempt < self.retries:
+                    time.sleep(min(0.2 * (2 ** attempt), 2.0))
         raise TransportError(str(last))
 
     def follow(self, run_id: str, after: int = 0, wait_ms: int = 20000, limit: int = 100):

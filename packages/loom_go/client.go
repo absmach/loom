@@ -73,6 +73,8 @@ func (c *Client) Get(ctx context.Context, path string, out any) error {
 	return c.Do(ctx, http.MethodGet, path, nil, out)
 }
 
+var errNoReply = errors.New("loom: no reply")
+
 // Do performs one request, retrying transport failures with backoff.
 func (c *Client) Do(ctx context.Context, method, path string, body, out any) error {
 	var data []byte
@@ -132,5 +134,5 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		}
 		return nil
 	}
-	return fmt.Errorf("loom: no reply after %d attempts: %w", c.Retries+1, last)
+	return fmt.Errorf("%w after %d attempts: %w", errNoReply, c.Retries+1, last)
 }

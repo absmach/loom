@@ -109,6 +109,10 @@ type Context struct {
 	// lost: Loom said this attempt is no longer this worker's (its lease expired,
 	// or it was replaced), so the worker abandons it without reporting.
 	lost atomic.Bool
+	// leaseUntil (Unix nanoseconds) is until when this attempt is surely still this
+	// worker's. The Worker sets it; requests keep trying to reach a restarting Loom
+	// until then.
+	leaseUntil atomic.Int64
 	// intercept, when set (InterceptCalls), runs every Step call of the attempt.
 	intercept func(key string, call func() (any, error)) (any, error)
 }
@@ -141,12 +145,42 @@ func (c *Context) Lost() bool { return c.lost.Load() }
 // post sends a worker request for this attempt and notes when Loom answers that
 // the attempt is lost (lease_expired, attempt_not_running).
 func (c *Context) post(path string, body, out any) error {
-	err := c.client.Post(c.ctx, path, body, out)
+	return c.postWith(c.ctx, path, body, out)
+}
+
+func (c *Context) postWith(ctx context.Context, path string, body, out any) error {
+	err := c.client.Post(ctx, path, body, out)
+	for unreachable(err) && ctx.Err() == nil && c.holdsLease() {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+		err = c.client.Post(ctx, path, body, out)
+	}
 	if lostCode(ErrorCode(err)) {
 		c.lost.Store(true)
 		c.cancel(errors.New("lease_lost"))
 	}
 	return err
+}
+
+func (c *Context) holdsLease() bool { return time.Now().UnixNano() < c.leaseUntil.Load() }
+
+func (c *Context) leased(asked time.Time, leaseMs int64) {
+	if leaseMs <= 0 {
+		leaseMs = 30_000
+	}
+	c.leaseUntil.Store(asked.Add(time.Duration(leaseMs) * time.Millisecond).UnixNano())
+}
+
+// unreachable: Loom did not answer, or something before it did; it may be restarting.
+func unreachable(err error) bool {
+	var answered *Error
+	if errors.As(err, &answered) {
+		return answered.Status == 502 || answered.Status == 503 || answered.Status == 504
+	}
+	return errors.Is(err, errNoReply)
 }
 
 func lostCode(code string) bool { return code == "lease_expired" || code == "attempt_not_running" }

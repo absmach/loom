@@ -131,7 +131,8 @@ suspend the run for a person (payments) or `%{on_unresolved: :fail}` to fail the
 The worker renews each claimed attempt's lease every 10 seconds and sets
 `ctx.cancelled` when Loom requests cancellation or renewal fails; long handlers should
 check it between steps. A request whose reply is lost is retried with the same body,
-because every worker route replays exactly.
+because every worker route replays exactly. While the lease holds, the worker keeps
+trying to reach a server that is restarting, so a call that finished meanwhile is recorded.
 
 ### Controlling runs
 

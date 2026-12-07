@@ -199,7 +199,7 @@ test("cancellation and a lost lease abort ctx.signal", async () => {
   const make = async (heartbeat) => {
     const done = [];
     const client = new FakeClient([], {
-      "/v1/worker/claim": () => ({ envelope: { operation: "op", operation_version: "1" } }),
+      "/v1/worker/claim": () => ({ envelope: { operation: "op", operation_version: "1" }, lease_ms: 300 }),
       "/v1/worker/heartbeat": heartbeat,
       "/v1/worker/complete": (body) => { done.push(body); return {}; },
     });
@@ -212,6 +212,49 @@ test("cancellation and a lost lease abort ctx.signal", async () => {
   };
   assert.equal(await make(() => ({ cancel_requested: true })), "cancel_requested");
   assert.equal(await make(() => { throw new TransportError("down"); }), "lease_lost");
+});
+
+test("a call is recorded when Loom comes back within the lease, and given up after it", async () => {
+  const run = async (downMs, lease_ms) => {
+    let back = 0;
+    let calls = 0;
+    let failed = 0;
+    let aborted;
+    const beats = [];
+    const completed = [];
+    const up = (reply) => (body) => {
+      if (performance.now() < back) throw failed++ % 2 ? new TransportError("down") : new LoomError(503, "unavailable");
+      return reply(body);
+    };
+    const client = new FakeClient([], {
+      "/v1/worker/claim": up(() => ({ envelope: { operation: "op", operation_version: "1" }, lease_ms })),
+      "/v1/worker/heartbeat": up((body) => { beats.push(body.sequence); return { lease_ms }; }),
+      "/v1/worker/journal_begin": up(() => ({ state: "new", idempotency_key: "k" })),
+      "/v1/worker/journal_commit": up(() => ({ state: "completed" })),
+      "/v1/worker/complete": up((body) => { completed.push(body.output); return {}; }),
+    });
+    const handler = async (ctx) => {
+      try {
+        return await ctx.step("pay", "billable", () => {
+          calls += 1;
+          back = performance.now() + downMs;
+          return { paid: true };
+        });
+      } finally {
+        aborted = ctx.signal.aborted;
+      }
+    };
+    const worker = new Worker(client, { op: { 1: handler } }, { heartbeatMs: 300, logger: quiet });
+    const error = await worker.handle({ workflow_id: "w", attempt_id: "a" }).then(() => null, (e) => e);
+    return { calls, aborted, beats, completed, error };
+  };
+  const recorded = await run(1000, 3000);
+  assert.deepEqual([recorded.calls, recorded.aborted, recorded.completed, recorded.error], [1, false, [{ paid: true }], null]);
+  assert.deepEqual(recorded.beats, [...new Set(recorded.beats)]);
+  const began = performance.now();
+  const late = await run(30000, 800);
+  assert.ok(late.error && late.completed.length === 0);
+  assert.ok(performance.now() - began < 3000);
 });
 
 test("handlers must be registered", () => {

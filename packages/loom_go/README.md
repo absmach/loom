@@ -92,7 +92,8 @@ complete, or a `*loom.Failed{Output, Retryable, RetryAfter}` for a definite
 failure. Any other error, or a panic, is reported as uncertain with reason
 `executor_failed`: for a journaled operation whose open entries are all safe to
 repeat, Loom then starts a new attempt at once. `c.Context()` is cancelled when Loom
-requests cancellation or the lease is lost.
+requests cancellation or the lease is lost. While the lease holds, the worker keeps
+trying to reach a server that is restarting, so a call that finished meanwhile is recorded.
 
 `Worker.Codec` (`loom.NewAESGCM(keys, current)`) encrypts what goes to Loom and
 decrypts what the handler reads; see [payload encryption](../../docs/payload-encryption.md).

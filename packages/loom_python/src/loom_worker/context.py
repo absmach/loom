@@ -10,7 +10,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
-from .client import Client, LoomError
+from .client import Client, LoomError, TransportError
 from .codec import PlainCodec
 
 EFFECTS = ("read_only", "billable", "idempotent_mutation", "uncertain_mutation")
@@ -18,6 +18,12 @@ EFFECTS = ("read_only", "billable", "idempotent_mutation", "uncertain_mutation")
 
 # Codes that mean an attempt is no longer this worker's to finish.
 LOST = ("lease_expired", "attempt_not_running")
+
+
+def unreachable(err: Exception) -> bool:
+    """Loom did not answer, or something before it did: it may be restarting."""
+    return isinstance(err, TransportError) or (isinstance(err, LoomError) and err.status in (502, 503, 504))
+
 
 
 class Yield(BaseException):
@@ -109,6 +115,9 @@ class Context:
         self.codec = codec or PlainCodec()
         self.envelope = {**envelope, "input": self.codec.decode(envelope.get("input", {}))}
         self.cancelled = threading.Event()
+        # Until when (time.monotonic) this attempt is surely still this worker's. The
+        # worker sets it; requests keep trying to reach a restarting Loom until then.
+        self.lease_until = 0.0
         # Loom said this attempt is no longer this worker's (its lease expired, or it
         # was replaced): the worker abandons it without reporting, as if it had died.
         self.lost = False
@@ -161,13 +170,17 @@ class Context:
         return self.envelope.get("generation", 1)
 
     def _post(self, path: str, body: Dict[str, Any]) -> Any:
-        try:
-            return self._client.post(path, body)
-        except LoomError as err:
-            if err.code in LOST:
-                self.lost = True
-                self.cancelled.set()
-            raise
+        while True:
+            try:
+                return self._client.post(path, body)
+            except (LoomError, TransportError) as err:
+                if unreachable(err) and time.monotonic() < self.lease_until:
+                    time.sleep(0.2)
+                    continue
+                if isinstance(err, LoomError) and err.code in LOST:
+                    self.lost = True
+                    self.cancelled.set()
+                raise
 
     def _begin(self, fields: Dict[str, Any]) -> Dict[str, Any]:
         if "input" in fields:

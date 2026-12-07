@@ -1,8 +1,12 @@
 // The journal API a handler uses inside one claimed attempt.
 import { plainCodec } from "./codec.js";
+import { LoomError, TransportError } from "./errors.js";
 
 /** Codes that mean an attempt is no longer this worker's to finish. */
 export const LOST = Object.freeze(["lease_expired", "attempt_not_running"]);
+
+/** Loom did not answer, or something before it did: it may be restarting. */
+export const unreachable = (error) => error instanceof TransportError || (error instanceof LoomError && [502, 503, 504].includes(error.status));
 
 const RETRY = Symbol("retry");
 
@@ -158,17 +162,27 @@ export class Context {
     // Loom said this attempt is no longer this worker's (its lease expired, or it
     // was replaced): the worker abandons it without reporting, as if it had died.
     this.lost = false;
+    // Until when (performance.now) this attempt is surely still this worker's. The
+    // worker sets it; requests keep trying to reach a restarting Loom until then.
+    this.leaseUntil = 0;
   }
 
-  async #post(path, body) {
-    try {
-      return await this.client.post(path, body);
-    } catch (error) {
-      if (LOST.includes(error?.code)) {
-        this.lost = true;
-        this.controller.abort("lease_lost");
+  /** @internal Send a worker request for this attempt. */
+  async post(path, body) {
+    for (;;) {
+      try {
+        return await this.client.post(path, body);
+      } catch (error) {
+        if (unreachable(error) && performance.now() < this.leaseUntil) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          continue;
+        }
+        if (LOST.includes(error?.code)) {
+          this.lost = true;
+          this.controller.abort("lease_lost");
+        }
+        throw error;
       }
-      throw error;
     }
   }
 
@@ -225,12 +239,12 @@ export class Context {
   async #begin(fields) {
     if (this.yielded !== null) throw new Yield(this.yielded);
     const body = "input" in fields ? { ...fields, input: await this.codec.encode(fields.input) } : fields;
-    const reply = await this.#post("/v1/worker/journal_begin", { ...this.identity, ...body });
+    const reply = await this.post("/v1/worker/journal_begin", { ...this.identity, ...body });
     return reply && "result" in reply ? { ...reply, result: await this.codec.decode(reply.result) } : reply;
   }
 
   async #commit(key, outcome, result) {
-    const reply = await this.#post("/v1/worker/journal_commit",
+    const reply = await this.post("/v1/worker/journal_commit",
       { ...this.identity, key, outcome, result: await this.codec.encode(result ?? null) });
     // A completed result the call's outputSchema refused is recorded as its failure.
     if (outcome === "completed" && reply?.state === "failed") throw new StepError(key, reply.result ?? null);
@@ -370,7 +384,7 @@ export class Context {
   async #retry(key, error) {
     const described = { type: error?.name ?? typeof error, message: String(error?.message ?? error).slice(0, 2000) };
     const asked = retryAfterMs(error);
-    const reply = await this.#post("/v1/worker/journal_commit",
+    const reply = await this.post("/v1/worker/journal_commit",
       { ...this.identity, key, outcome: "retry", result: await this.codec.encode(described),
         ...(asked === null ? {} : { retry_after_ms: asked }) });
     if (reply.state === "retry") {
@@ -409,7 +423,7 @@ export class Context {
    * Batch tokens (for example every 100 ms) rather than emitting each one.
    */
   async emit(channel, data) {
-    const reply = await this.#post("/v1/worker/stream_emit",
+    const reply = await this.post("/v1/worker/stream_emit",
       { ...this.identity, channel, data: await this.codec.encode(data ?? null) });
     return reply.sequence;
   }
@@ -430,7 +444,7 @@ export class Context {
    * [{ op: "set", key, value } | { op: "delete", key }], applied in order, atomically.
    */
   async updateMetadata(updates) {
-    const reply = await this.#post("/v1/worker/metadata", { ...this.identity, updates });
+    const reply = await this.post("/v1/worker/metadata", { ...this.identity, updates });
     return reply?.metadata ?? null;
   }
 

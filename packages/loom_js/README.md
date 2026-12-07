@@ -147,7 +147,7 @@ the attempt still ends as yielded, and further journal calls in that attempt thr
 | `instance` | Names this process for `sticky` definitions (default: `name`): later steps of a run stay on the instance that ran the last. |
 | `buildId` | This deployment's build. Runs pinned to a build are claimed only by its workers, so a deployment never moves a running run onto new code; see [worker versioning](../../docs/worker-versioning.md). |
 | `concurrency` | Attempts run at once (default 1). |
-| `name`, `heartbeatMs`, `logger` | Claim ID prefix (default `"js"`), lease renewal interval (default 10 s), `{ info, warn, error }` (default `console`). |
+| `name`, `heartbeatMs`, `logger` | Claim ID prefix (default `"js"`), lease renewal interval (default 10 s; while the lease holds, the worker keeps trying to reach a server that is restarting), `{ info, warn, error }` (default `console`). |
 
 ### How the worker reports outcomes
 

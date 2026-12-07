@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from typing import Any, Callable, Dict, Iterable, Optional, Tuple
 
 from .client import Client, LoomError, TransportError
-from .context import LOST, ContinueAsNew, Context, EffectUncertain, Failed, UnresolvedEffect, Yield
+from .context import LOST, ContinueAsNew, Context, EffectUncertain, Failed, UnresolvedEffect, Yield, unreachable
 
 log = logging.getLogger("loom_worker")
 
@@ -123,6 +124,7 @@ class Worker:
         identity = {"workflow_id": item["workflow_id"], "attempt_id": item["attempt_id"],
                     "claim_id": f"{self.name}-{item['attempt_id']}"}
         try:
+            asked = time.monotonic()
             claim = self.client.post("/v1/worker/claim", {**identity, **self.placement})
             self.client.post("/v1/worker/start", identity)
         except LoomError as err:
@@ -134,6 +136,7 @@ class Worker:
         if handler is None:
             return False
         ctx = Context(self.client, identity, envelope, self.codec)
+        ctx.lease_until = asked + (claim.get("lease_ms") or 30_000) / 1000
         with self._active_lock:
             self._active[identity["attempt_id"]] = (identity, ctx)
         # Poll for queries only once the step registers a handler (ctx.on_query).
@@ -148,12 +151,11 @@ class Worker:
             stop.set()
             with self._active_lock:
                 self._active.pop(identity["attempt_id"], None)
-            beat.join(timeout=every + 1)
         if ctx.lost:
             # Another attempt carries the step on; this one's report would be stale.
             log.info("abandoning %s: Loom says it is no longer this worker's", identity["attempt_id"])
             return True
-        self.client.post("/v1/worker/complete", {**identity, **completion})
+        ctx._post("/v1/worker/complete", {**identity, **completion})
         return True
 
     def _run(self, handler: Handler, ctx: Context) -> Dict[str, Any]:
@@ -211,14 +213,22 @@ class Worker:
             log.warning("query answer failed for %s: %s", identity["attempt_id"], err)
 
     def _heartbeat(self, identity: Dict[str, str], ctx: Context, stop: threading.Event, every: float) -> None:
-        sequence = 0
-        while not stop.wait(every):
-            sequence += 1
+        sequence, wait = 1, every
+        while not stop.wait(wait):
+            asked = time.monotonic()
             try:
                 reply = self.client.post("/v1/worker/heartbeat", {**identity, "sequence": sequence})
+                sequence, wait = sequence + 1, every
                 if reply.get("cancel_requested"):
                     ctx.cancelled.set()
+                else:
+                    ctx.lease_until = asked + (reply.get("lease_ms") or 30_000) / 1000
             except (LoomError, TransportError) as err:
+                if stop.is_set():
+                    return  # The attempt is being reported, or was.
+                if unreachable(err) and time.monotonic() < ctx.lease_until:
+                    wait = 0.2  # The same renewal again, while the lease holds.
+                    continue
                 log.warning("heartbeat failed for %s: %s", identity["attempt_id"], err)
                 if isinstance(err, LoomError) and err.code in LOST:
                     ctx.lost = True
