@@ -10,7 +10,7 @@ defmodule LoomServer.MixProject do
   defp deps do
     [
       {:loom_elixir, path: Path.expand("../loom_elixir", __DIR__)},
-      {:bandit, "~> 1.12"},
+      {:bandit, "~> 1.15"},
       {:jason, "~> 1.4"},
       {:opentelemetry, "~> 1.7.0", only: :test, runtime: false},
       # loom_trace needs the API in every environment; the SDK stays test-only.

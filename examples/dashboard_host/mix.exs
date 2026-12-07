@@ -10,7 +10,7 @@ defmodule DashboardHost.MixProject do
         {:authoring_worker, path: "../authoring_worker"},
         {:loom_dashboard, path: Path.expand("../../packages/loom_dashboard", __DIR__)},
         {:loom_server, path: Path.expand("../../packages/loom_server", __DIR__)},
-        {:bandit, "~> 1.12"},
+        {:bandit, "~> 1.15"},
         {:lazy_html, "~> 0.1", only: :test}
       ],
       start_permanent: Mix.env() == :prod,
