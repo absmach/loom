@@ -1,6 +1,6 @@
 defmodule LoomService.Application do
   @moduledoc """
-  Runs `Loom.Server.Service` as the whole release. When the server stops, because the
+  Runs `Loom.Server.Service` with the dashboard as the whole release. When the server stops, because the
   database was lost for example, the release exits with an error status, so what
   supervises the process starts it again.
   """
@@ -8,7 +8,7 @@ defmodule LoomService.Application do
 
   @impl true
   def start(_, _) do
-    case Loom.Server.Service.start_link() do
+    case Loom.Server.Service.start_link(System.get_env(), &LoomService.Dashboard.start/1) do
       {:ok, server} ->
         watch(server)
         {:ok, server}

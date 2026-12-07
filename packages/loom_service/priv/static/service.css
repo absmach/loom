@@ -1,0 +1,28 @@
+body { margin: 0; background: #f7f8fc; }
+body:has(.loom-dashboard[data-theme="dark"]) { background: #0b0e15; }
+/* The dashboard owns its viewport; menu and page content scroll independently. */
+body:has(.loom-sidebar) { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+body > [data-phx-main]:has(.loom-dashboard) { flex: 1; min-height: 0; }
+body > [data-phx-main] .loom-dashboard { height: 100%; }
+
+/* Who is signed in, in the dashboard's top bar. */
+.loom-service-account { display: flex; align-items: center; gap: 10px; margin: 0; flex-shrink: 0; }
+.loom-service-account span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--loom-muted); }
+@media (max-width: 720px) { .loom-service-account span { display: none; } }
+
+/* The server's own pages: signing in and starting a run. */
+.loom-dashboard.loom-service-page { display: grid; place-items: start center; height: auto; min-height: 100dvh; padding: 12vh 16px 48px; box-sizing: border-box; overflow: auto; }
+.loom-service-sheet { width: 100%; max-width: 560px; padding: 28px; box-sizing: border-box; }
+.loom-service-sheet h1 { margin: 0 0 16px; font-size: 22px; }
+.loom-service-sheet h2 { margin: 0; font-size: 17px; }
+.loom-service-sheet small { color: var(--loom-muted); font-weight: 400; }
+.loom-service-sheet a:not(.loom-button) { color: var(--loom-accent); }
+.loom-service-form { display: grid; gap: 12px; }
+.loom-service-form p { margin: 0; }
+.loom-service-form label { font-weight: 600; }
+.loom-service-form input, .loom-service-form textarea { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--loom-button-border); border-radius: 7px; background: var(--loom-bg); color: var(--loom-text); font: inherit; }
+.loom-service-form textarea, .loom-service-form pre { font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.loom-service-form pre { overflow: auto; max-height: 260px; margin: 8px 0 0; padding: 12px; border: 1px solid var(--loom-border); border-radius: 7px; }
+.loom-service-form button { justify-self: start; }
+.loom-service-buttons { display: flex; gap: 10px; }
+.loom-service-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }

@@ -153,6 +153,8 @@ defmodule Loom.Dashboard.Resources do
   attr(:outstanding, :map, required: true)
   attr(:params, :map, required: true)
   attr(:base, :string, required: true)
+  attr(:access, :map, default: nil)
+  attr(:workflow_actions, :any, default: nil)
 
   def page(assigns) do
     execution = (assigns.aggregate && Map.get(assigns.aggregate, :execution)) || %{}
@@ -225,6 +227,8 @@ defmodule Loom.Dashboard.Resources do
           <.workflow_card
             :for={workflow <- @resources.workflows}
             workflow={workflow}
+            access={@access}
+            actions={@workflow_actions}
             resources={@resources}
             base={@base}
             params={@params}
@@ -471,6 +475,8 @@ defmodule Loom.Dashboard.Resources do
   attr(:resources, :map, required: true)
   attr(:base, :string, required: true)
   attr(:params, :map, required: true)
+  attr(:access, :map, default: nil)
+  attr(:actions, :any, default: nil)
 
   def workflow_card(assigns) do
     assigns =
@@ -536,6 +542,7 @@ defmodule Loom.Dashboard.Resources do
             Live.run_path(@base, hd(@workflow.runs).workflow_id, Map.take(@params, ["workspace"]))
           }
         >Inspect run →</.link>
+        <Live.host_component :if={@actions} renderer={@actions} access={@access} workflow={@workflow} />
       </footer>
       <details
         class="loom-resource-schema"

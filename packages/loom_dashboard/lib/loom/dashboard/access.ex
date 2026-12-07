@@ -5,16 +5,20 @@ defmodule Loom.Dashboard.Access do
     on_mount({resolver, prefix, nil}, %{}, session, socket)
   end
 
-  def on_mount({resolver, prefix, runs_actions}, params, session, socket),
-    do: on_mount({resolver, prefix, runs_actions, nil}, params, session, socket)
+  def on_mount({resolver, prefix, components}, params, session, socket),
+    do: on_mount({resolver, prefix, components, nil}, params, session, socket)
 
-  def on_mount({resolver, prefix, runs_actions, codec}, _params, session, socket) do
+  def on_mount({resolver, prefix, components, codec}, _params, session, socket) do
+    components = components || %{}
+
     {:cont,
      assign(socket,
        resolver: resolver,
        host_session: session,
        base_path: prefix,
-       runs_actions: runs_actions,
+       runs_actions: components[:runs_actions],
+       workflow_actions: components[:workflow_actions],
+       account: components[:account],
        codec: codec
      )}
   end
@@ -73,6 +77,15 @@ defmodule Loom.Dashboard.Access do
     end
   end
 
+  # A session that has ended, when the host names its sign-in page.
+  defp ended({:sign_in, "/" <> rest = path}) do
+    if String.starts_with?(rest, ["/", "\\"]),
+      do: denied(),
+      else: {:error, %{code: :forbidden, sign_in: path}}
+  end
+
+  defp ended(_), do: denied()
+
   defp catalog(resolver, session) do
     Code.ensure_loaded!(resolver)
 
@@ -116,6 +129,9 @@ defmodule Loom.Dashboard.Access do
       {:ok, %{instance: _, context: context, title: title} = access}
       when is_map(context) and is_binary(title) ->
         {:ok, access}
+
+      {:error, reason} ->
+        ended(reason)
 
       _ ->
         denied()

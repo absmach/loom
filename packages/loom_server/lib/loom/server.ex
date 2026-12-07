@@ -18,6 +18,9 @@ defmodule Loom.Server do
   `deployments: true` lets operators deploy workflows over the API; see
   `Loom.Server.Deployments`.
 
+  `:browser` is a function of a `Plug.Conn` that answers every request outside `/v1`
+  and `/health`, so one listener can serve the API and a web interface.
+
   `:push` endpoints let Loom invoke HTTPS functions for remote operations; see
   `Loom.Server.Push`. `:webhooks` sources accept signed third-party webhooks as
   events; see `Loom.Server.Webhooks`.

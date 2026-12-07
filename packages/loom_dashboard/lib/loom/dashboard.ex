@@ -5,6 +5,9 @@ defmodule Loom.Dashboard do
   Implement `resolve/1` in your host integration module. Resolve the current actor,
   scope and instance from the signed host session. This is called again on reads;
   never trust URL parameters as actor/tenant/instance configuration.
+
+  Any error denies. `{:error, {:sign_in, path}}` says the session has ended: an open
+  page then goes to that root-relative path of the host instead of showing a refusal.
   """
   @callback resolve(session :: map()) ::
               {:ok, %{instance: GenServer.server(), context: map(), title: String.t()}}

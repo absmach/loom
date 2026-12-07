@@ -7,7 +7,13 @@ defmodule LoomService.MixProject do
       version: "0.3.1",
       elixir: "~> 1.17",
       start_permanent: Mix.env() == :prod,
-      deps: [{:loom_server, path: Path.expand("../loom_server", __DIR__)}],
+      deps: [
+        {:loom_server, path: Path.expand("../loom_server", __DIR__)},
+        {:loom_dashboard, path: Path.expand("../loom_dashboard", __DIR__)},
+        {:lazy_html, "~> 0.1", only: :test}
+      ],
+      # Starting this application starts the server, from the environment.
+      aliases: [test: "test --no-start"],
       releases: [loom: [include_executables_for: [:unix]]]
     ]
   end

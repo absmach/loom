@@ -1,5 +1,6 @@
 defmodule Loom.Dashboard.Live do
-  use Phoenix.LiveView, layout: false
+  # Mounts are not logged: the host's session may carry a credential.
+  use Phoenix.LiveView, layout: false, log: false
   import Loom.Dashboard.Components
 
   alias Loom.Dashboard.{
@@ -975,7 +976,12 @@ defmodule Loom.Dashboard.Live do
           if socket.assigns.subscription, do: socket, else: subscribe(socket)
       end
     else
-      {:error, error} -> clear(socket, error)
+      {:error, %{sign_in: path} = error} ->
+        socket = clear(socket, error)
+        if socket.redirected, do: socket, else: redirect(socket, to: path)
+
+      {:error, error} ->
+        clear(socket, error)
     end
   end
 
@@ -1908,6 +1914,7 @@ defmodule Loom.Dashboard.Live do
             title="Help for this page (opens in a new tab)"
           ><.icon name="guide" /><span>Help for this page</span></a>
           <span class="loom-connection"><span class="loom-live-dot"></span><span class="loom-online-label">Live updates</span><span class="loom-offline-label">Reconnecting…</span></span>
+          <.host_component :if={@account && @access} renderer={@account} access={@access} />
           <button
             type="button"
             class="loom-theme-toggle"
@@ -2043,6 +2050,8 @@ defmodule Loom.Dashboard.Live do
             outstanding={@outstanding}
             params={@params}
             base={@base_path}
+            access={@access}
+            workflow_actions={@workflow_actions}
           />
           <Sessions.page
             :if={is_nil(@error) && @live_action == :sessions && @sessions}
@@ -2088,7 +2097,7 @@ defmodule Loom.Dashboard.Live do
             has_more={@has_more}
           >
             <:actions>
-              <.host_runs_actions :if={@runs_actions} renderer={@runs_actions} access={@access} />
+              <.host_component :if={@runs_actions} renderer={@runs_actions} access={@access} />
             </:actions>
           </.runs>
           <p
@@ -2135,6 +2144,7 @@ defmodule Loom.Dashboard.Live do
     """
   end
 
-  defp host_runs_actions(%{renderer: {module, function}} = assigns),
+  @doc false
+  def host_component(%{renderer: {module, function}} = assigns),
     do: apply(module, function, [assigns])
 end

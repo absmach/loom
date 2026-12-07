@@ -119,6 +119,31 @@ defmodule Loom.Server.ServiceTest do
     assert %{"result" => "answer"} = Enum.find(entries, &(&1["key"] == "model"))
   end
 
+  test "the server reports its deployed workflows with their runs", c do
+    as =
+      serve(
+        Map.merge(c.environment, %{
+          "LOOM_APPLICATION_NAME" => "Shop",
+          "LOOM_ENVIRONMENT" => "test"
+        })
+      )
+
+    {:ok, %{"workflow_id" => run}} = submit(as.("app"), "r1")
+    assert {:ok, report} = Loom.Client.resources(as.("app"))
+    assert %{"status" => "available"} = report
+    assert [%{"application_name" => "Shop", "environment" => "test"}] = report["services"]
+
+    assert [
+             %{
+               "name" => "research",
+               "definition_version" => "1",
+               "step_count" => 1,
+               "operations" => [%{"name" => "agent.ask", "version" => "1"}],
+               "runs" => [%{"workflow_id" => ^run}]
+             }
+           ] = report["workflows"]
+  end
+
   test "each token keeps to its role", c do
     as = serve(c.environment)
     {:ok, %{"workflow_id" => run}} = submit(as.("app"), "r1")
@@ -159,13 +184,15 @@ defmodule Loom.Server.ServiceTest do
           worker_claim: ["worker"],
           worker_journal: ["worker"],
           submit: ["app", "operator"],
+          read: ["viewer", "app", "operator"],
+          gate_decision: ["app", "operator"],
           execute: ["app", "operator"],
           manage_schedules: ["app", "operator"],
           manage_rate_limits: ["operator"],
           manage_deployments: ["operator", "folder"],
           lifecycle_admin: ["operator"]
         ],
-        kind <- ["app", "worker", "operator", "folder", "other"] do
+        kind <- ["viewer", "app", "worker", "operator", "folder", "other"] do
       assert {action, kind, ask.(kind, action, scope)} ==
                {action, kind, if(kind in allowed, do: :allow, else: :deny)}
 
@@ -192,6 +219,130 @@ defmodule Loom.Server.ServiceTest do
     File.rm!(file)
     refute ok?.("next")
     assert ok?.("operator")
+  end
+
+  describe "users" do
+    setup c do
+      file = Path.join(c.tmp_dir, "users")
+
+      write = fn lines -> File.write!(file, Enum.join(lines, "\n")) end
+
+      write.([
+        "# name role token",
+        "",
+        "vera viewer #{token("vera")}",
+        "milo\tmember   #{token("milo")}\r",
+        "ana@example.com operator #{token("ana")}"
+      ])
+
+      %{write: write, users: file, environment: Map.put(c.environment, "LOOM_USERS_FILE", file)}
+    end
+
+    test "act under their own name, within their role", c do
+      as = serve(c.environment)
+      assert {:ok, %{"workflow_id" => run}} = submit(as.("milo"), "r1")
+      assert {:error, %{status: 403}} = submit(as.("vera"), "r2")
+
+      assert {:ok, %{"workflow_id" => ^run, "revision" => revision}} =
+               Loom.Client.get(as.("vera"), run)
+
+      assert {:ok, _} = Loom.Client.list(as.("vera"), %{})
+
+      cancel = %{
+        "command_id" => "stop",
+        "expected_revision" => revision,
+        "reason" => "not needed"
+      }
+
+      assert {:error, %{status: 403}} = Loom.Client.cancel(as.("vera"), run, cancel)
+
+      # The run moves on while its step is offered to workers.
+      assert Enum.find_value(1..20, fn _ ->
+               {:ok, %{"revision" => now}} = Loom.Client.get(as.("ana"), run)
+               cancel = %{cancel | "expected_revision" => now}
+               match?({:ok, _}, Loom.Client.cancel(as.("ana"), run, cancel))
+             end)
+
+      {:ok, %{"events" => events}} = Loom.Client.events(as.("vera"), run, %{})
+      assert Enum.any?(events, &(&1["data"]["actor_id"] == "ana@example.com"))
+
+      for name <- ~w(vera milo) do
+        assert {:error, %{status: 403}} =
+                 Loom.Client.Deployments.retire(as.(name), %{"workflows" => []})
+      end
+
+      # A user is never a worker.
+      assert {:error, %{status: 403}} = W.discover(as.("ana"), @ask)
+    end
+
+    test "lose access with their line, and a wrong line only admits nobody", c do
+      as = serve(c.environment)
+      ok? = fn name -> match?({:ok, _}, Loom.Client.list(as.(name), %{})) end
+      assert ok?.("vera") and ok?.("milo")
+
+      c.write.(["vera viewer #{token("vera")}", "milo member", "ana admin #{token("ana")}"])
+      assert ok?.("vera") and not ok?.("milo") and not ok?.("ana")
+      File.rm!(c.users)
+      refute ok?.("vera")
+      assert ok?.("app")
+    end
+
+    test "stay signed in until the token is gone", c do
+      alias Loom.Server.Users
+      assert :error = Users.sign_in(c.users, token("nobody"))
+
+      assert {:ok, %{name: "vera", role: "viewer"}, session} =
+               Users.sign_in(c.users, token("vera"))
+
+      refute session =~ token("vera")
+      assert {:ok, %{name: "vera"}, id} = Users.session(c.users, session)
+      assert {:ok, _, ^id} = Users.session(c.users, session)
+
+      # Another token of the same user, and then the first one removed.
+      c.write.(["vera viewer #{token("vera2")}", "vera viewer #{token("vera")}"])
+      assert {:ok, _, ^id} = Users.session(c.users, session)
+      c.write.(["vera viewer #{token("vera2")}", "milo member #{token("vera")}"])
+      assert :error = Users.session(c.users, session)
+
+      # A session cannot be made into someone else's.
+      c.write.(["vera viewer #{token("vera")}", "ana operator #{token("ana")}"])
+      [_, signed] = String.split(session, ".", parts: 2)
+      forged = Base.url_encode64("ana", padding: false) <> "." <> signed
+
+      for bad <- [forged, signed, "", ".", session <> "x", nil],
+          do: assert(:error = Users.session(c.users, bad))
+    end
+
+    test "a mistake in the file is named at the start, without the token", c do
+      refused = fn lines ->
+        c.write.(lines)
+
+        Exception.message(assert_raise(ArgumentError, fn -> Service.options!(c.environment) end))
+      end
+
+      good = "vera viewer #{token("vera")}"
+
+      for {line, problem} <- [
+            {"milo member", "line 2 must be a name, a role and a token"},
+            {"milo admin #{token("m")}", "line 2 needs the role"},
+            {"milo member short", "at least 32 characters"},
+            {"app member #{token("m")}", "a name the server needs"},
+            {"mi/lo member #{token("m")}", "needs a name of"},
+            {"vera operator #{token("m")}", "a second role"},
+            {"milo member #{token("vera")}", "repeats a token"},
+            {"milo member #{token("app")}", "share a token"}
+          ] do
+        message = refused.([good, line])
+        assert message =~ problem
+        refute message =~ token("m")
+      end
+
+      File.rm!(c.users)
+
+      assert_raise ArgumentError, ~r/LOOM_USERS_FILE: .* cannot be read/, fn ->
+        Service.options!(c.environment)
+      end
+    end
   end
 
   test "a mistake in the environment is named", c do
@@ -227,13 +378,23 @@ defmodule Loom.Server.ServiceTest do
     allowed = &Service.Policy.allowed?/2
 
     for action <- Loom.Authorization.actions() do
-      kinds = for kind <- ~w(app worker operator), allowed.(kind, action), do: kind
+      kinds = for kind <- ~w(viewer app worker operator), allowed.(kind, action), do: kind
 
-      assert kinds in [["app", "operator"], ["worker"], ["operator"]],
+      assert kinds in [
+               ["viewer", "app", "operator"],
+               ["app", "operator"],
+               ["worker"],
+               ["operator"]
+             ],
              "#{action}: #{inspect(kinds)}"
     end
 
-    for kind <- ~w(app worker operator other),
+    # A viewer changes nothing.
+    for action <- Loom.Authorization.actions(), allowed.("viewer", action) do
+      assert to_string(action) =~ ~r/\A(observe_|read|list|lease_read)/
+    end
+
+    for kind <- ~w(viewer app worker operator other),
         do: refute(allowed.(kind, :an_action_of_a_later_version))
   end
 end

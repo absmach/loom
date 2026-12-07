@@ -102,6 +102,11 @@ defmodule Loom.Server.Router do
   end
 
   @impl true
+  # Everything but the API belongs to the host's web interface, if there is one.
+  def call(%{path_info: path} = conn, %{browser: browser})
+      when path == [] or hd(path) not in ["v1", "health"],
+      do: browser.(conn)
+
   def call(%{method: "GET", path_info: ["health", "live"]} = conn, _config) do
     conn
     |> put_resp_header("cache-control", "no-store")

@@ -7,6 +7,8 @@ defmodule Loom.Server.Host do
   (Loom.Server options without instance). Migrate separately before startup.
   `folder` (`Loom.Server.LiveFolder` options without instance) deploys a folder of
   workflows before the listener opens, and again whenever it changes.
+  `children` are further processes to run beside the instance, started before the
+  listener opens.
   The host stops when storage or instance ownership is lost. Its temporary child
   spec requires deliberate host restart. The listener cannot survive that loss.
   """
@@ -48,7 +50,11 @@ defmodule Loom.Server.Host do
           []
       end
 
-    children = children ++ folder ++ [Supervisor.child_spec({Loom.Server, server}, id: :http)]
+    children =
+      children ++
+        folder ++
+        Keyword.get(options, :children, []) ++
+        [Supervisor.child_spec({Loom.Server, server}, id: :http)]
 
     Supervisor.init(children, strategy: :one_for_one, auto_shutdown: :any_significant)
   end
