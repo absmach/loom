@@ -77,6 +77,83 @@ defmodule Loom.Server.Service do
       :usage_status
     ]
 
+    # Runs, schedules, triggers and memory, what the engine does for a run in its
+    # owner's name (execute, complete, child_start), and reading the server's state.
+    @app [
+      :activity_append,
+      :answer,
+      :bulk_cancel,
+      :bulk_retry,
+      :bulk_select,
+      :call_service,
+      :cancel,
+      :cancel_effect,
+      :cancel_effect_complete,
+      :cancel_retry,
+      :child_start,
+      :complete,
+      :correlate_session,
+      :execute,
+      :gate_decision,
+      :lease_activate,
+      :lease_prepare,
+      :lease_read,
+      :lease_release,
+      :list,
+      :list_event_triggers,
+      :list_schedules,
+      :manage_event_triggers,
+      :manage_schedules,
+      :manage_step_cache,
+      :observe_authoring,
+      :observe_budget,
+      :observe_capacity,
+      :observe_circuit_breakers,
+      :observe_definition_pause,
+      :observe_executor,
+      :observe_executors,
+      :observe_operation,
+      :observe_pool,
+      :observe_rate_limits,
+      :observe_resources,
+      :observe_sandbox,
+      :observe_scores,
+      :observe_service,
+      :observe_worker,
+      :observe_worker_build,
+      :observe_workers,
+      :observe_workflow_definition,
+      :pause,
+      :publish_event,
+      :read,
+      :read_bulk,
+      :read_event_trigger,
+      :read_memory,
+      :read_schedule,
+      :reattach,
+      :reconcile,
+      :reconcile_complete,
+      :repair,
+      :report_measurements,
+      :request,
+      :reschedule_timer,
+      :resolve_step,
+      :resume,
+      :retry,
+      :run_schedule,
+      :schedule_retry,
+      :score_run,
+      :set_breakpoints,
+      :settle_usage,
+      :signal,
+      :submit,
+      :submit_complete,
+      :submit_operation,
+      :trigger_schedule,
+      :unpause,
+      :write_memory
+    ]
+
     # Changes that reach every run of the server, and accounting.
     @operator [
       :manage_capacity,
@@ -99,8 +176,8 @@ defmodule Loom.Server.Service do
 
     @doc "Whether a token of `kind` (`\"app\"`, `\"worker\"` or `\"operator\"`) may do `action`."
     def allowed?("worker", action), do: action in @worker
-    def allowed?("app", action), do: action not in @worker and action not in @operator
-    def allowed?("operator", action), do: action not in @worker
+    def allowed?("app", action), do: action in @app
+    def allowed?("operator", action), do: action in @app or action in @operator
     def allowed?(_, _), do: false
 
     @impl true

@@ -75,4 +75,10 @@ defmodule Loom.Authorization do
   """
   @callback authorize(action :: atom(), context :: map(), resource :: map(), options :: map()) ::
               :allow | :deny
+
+  @doc """
+  Every action the engine asks a policy about. Test a policy that grants by name
+  against it, to see what a new version of Loom asks that the policy has not decided.
+  """
+  def actions, do: :loom_authorization.actions()
 end

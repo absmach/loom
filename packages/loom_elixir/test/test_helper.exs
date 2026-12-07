@@ -1,3 +1,6 @@
+# An action the engine does not list (loom_authorization:actions/0) fails the suite.
+Application.put_env(:loom_core, :strict_actions, true)
+
 # The PostgreSQL runner sets up only its own disposable database. Default SDK
 # tests remain independent of any external service.
 defmodule Loom.PostgresTestStorage do

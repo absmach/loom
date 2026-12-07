@@ -1,3 +1,6 @@
+# An action the engine does not list (loom_authorization:actions/0) fails the suite.
+Application.put_env(:loom_core, :strict_actions, true)
+
 defmodule Loom.ServerTestStorage do
   def storage, do: :persistent_term.get({__MODULE__, :storage}, :ets)
 end

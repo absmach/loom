@@ -220,4 +220,18 @@ defmodule Loom.Server.ServiceTest do
     File.write!(c.environment["LOOM_APP_TOKEN_FILE"], token("worker"))
     assert refused.(%{}) =~ "share a token"
   end
+
+  test "every action the engine knows is granted to one kind of token, by name" do
+    allowed = &Service.Policy.allowed?/2
+
+    for action <- Loom.Authorization.actions() do
+      kinds = for kind <- ~w(app worker operator), allowed.(kind, action), do: kind
+
+      assert kinds in [["app", "operator"], ["worker"], ["operator"]],
+             "#{action}: #{inspect(kinds)}"
+    end
+
+    for kind <- ~w(app worker operator other),
+        do: refute(allowed.(kind, :an_action_of_a_later_version))
+  end
 end
