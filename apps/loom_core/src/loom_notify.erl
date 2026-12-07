@@ -27,7 +27,17 @@ derive(Prior, Updated, Statuses, Type, Revision, Options) ->
             end;
         _ -> []
     end,
-    Handler ++ host(Prior, Updated, Statuses, Type, Revision, Options).
+    Handler ++ children(Prior, Updated, Revision, Options)
+        ++ host(Prior, Updated, Statuses, Type, Revision, Options).
+
+%% A run that ends without completing stops the runs it started (loom_children).
+children(Prior, Updated, Revision, Options) ->
+    Ended = fun(#project{status = S}) -> lists:member(S, [failed, cancelled, rejected]); (_) -> false end,
+    case Ended(Updated) andalso not Ended(Prior)
+            andalso loom_children:left(loom_services:store(Options), Updated) =/= [] of
+        true -> [record(Updated, run_children_stop, undefined, Revision, Options)];
+        false -> []
+    end.
 
 host(_, _, _, _, _, #{notification_types := []}) -> [];
 host(Prior, Updated, Statuses, Type, Revision, #{notification_types := Wanted} = Options) ->

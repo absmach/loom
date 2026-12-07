@@ -9,6 +9,15 @@ defmodule LoomRunProcessTest do
     def authorize(_, _, _, _), do: :allow
   end
 
+  defmodule Spawner do
+    @behaviour Loom.Operation
+    def execute(envelope, options) do
+      {:ok, _} = Loom.Journal.spawn(options, "child", "c", %{})
+      {:ok, _} = Loom.Journal.join(options, "done", ["child"])
+      Loom.Operation.result(envelope, :completed, %{})
+    end
+  end
+
   @context %{
     schema_version: 1,
     scope: %{application: "sdk", tenant: "t", resource: "process"},
@@ -22,7 +31,14 @@ defmodule LoomRunProcessTest do
          id: Loom.PostgresTestStorage.id(),
          storage: Loom.PostgresTestStorage.storage(),
          authorization: %{module: Policy, options: %{}},
-         operations: %{}}
+         operations: %{
+           {"spawner", "1"} => %{
+             module: Spawner,
+             options: %{},
+             effect: :read_only,
+             journaled: true
+           }
+         }}
       )
 
     %{i: i, manager: :loom_instance.service(i, :loom_project_sup_sup)}
@@ -121,5 +137,95 @@ defmodule LoomRunProcessTest do
     assert until(fn -> match?({:ok, _}, go(i, broken)) end)
     assert {:ok, _} = Loom.Testing.await_status(i, @context, broken, :completed)
     assert {:ok, _} = go(i, other)
+  end
+
+  defp limits,
+    do: %{
+      max_steps: 4,
+      max_attempts: 4,
+      max_duration_ms: 600_000,
+      max_output_bytes: 4096,
+      max_cost_microunits: 0
+    }
+
+  test "a run superseded while it had no process is cancelled, and the newer one starts",
+       %{i: i, manager: manager} do
+    submit = fn id ->
+      d =
+        Loom.Workflow.new("latest",
+          definition_version: "1",
+          policy_version: "1",
+          limits: limits(),
+          flow: Loom.Workflow.flow(["k"], max_running: 1, strategy: :cancel_in_progress)
+        )
+        |> Loom.Workflow.wait("w", "go", 300_000)
+
+      {:ok, %{workflow_id: run}} =
+        Loom.submit(i, @context, Loom.Workflow.submission(d, id, id, %{"k" => "a"}))
+
+      run
+    end
+
+    old = submit.("old")
+    assert until(fn -> status(i, old) == :waiting_signal end)
+
+    capture_log(fn ->
+      :ok = :supervisor.terminate_child(manager, {:loom_project, old})
+      new = submit.("new")
+      assert {:ok, _} = Loom.Testing.await_status(i, @context, old, :cancelled, timeout: 15_000)
+      assert until(fn -> status(i, new) == :waiting_signal end)
+    end)
+  end
+
+  test "a child that had no process when its parent was cancelled is cancelled too",
+       %{i: i, manager: manager} do
+    child =
+      Loom.Workflow.new("child",
+        definition_version: "1",
+        policy_version: "1",
+        limits: limits()
+      )
+      |> Loom.Workflow.wait("w", "go", 300_000)
+
+    d =
+      Loom.Workflow.new("parent",
+        definition_version: "1",
+        policy_version: "1",
+        limits: limits()
+      )
+      |> Loom.Workflow.operation("p", "spawner", "1",
+        spawn: %{max_children: 1, definitions: [%{name: "c", definition: child}]}
+      )
+
+    {:ok, %{workflow_id: parent}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, "parent", "parent", %{}))
+
+    find = fn ->
+      {:ok, page} = Loom.list(i, @context, name: "child")
+      page.workflows != [] && hd(page.workflows).workflow_id
+    end
+
+    assert until(find)
+    run = find.()
+    assert until(fn -> status(i, run) == :waiting_signal end)
+
+    capture_log(fn ->
+      # Gone for longer than the parent asks for.
+      down =
+        Task.async(fn ->
+          for _ <- 1..300,
+              do: :supervisor.terminate_child(manager, {:loom_project, run}) && Process.sleep(10)
+        end)
+
+      Process.sleep(50)
+      {:ok, s} = Loom.get(i, @context, parent)
+      {:ok, _} = Loom.cancel(i, @context, Loom.Workflow.cancellation(s, "stop", "done"))
+
+      assert {:ok, _} =
+               Loom.Testing.await_status(i, @context, parent, :cancelled, timeout: 15_000)
+
+      Task.await(down, 20_000)
+      assert {:ok, _} = Loom.Testing.await_status(i, @context, run, :cancelled, timeout: 15_000)
+    end)
   end
 end

@@ -5,10 +5,11 @@
 %% notification id. Failures back off exponentially; after max_attempts the
 %% record is kept as `failed`. A notification never changes workflow state.
 %%
-%% Loom's own records start a failure handler or a compensation run. They share
+%% Loom's own records start a failure handler or a compensation run, or stop the
+%% children of a run that ended. They share
 %% the queue but not its fate: they go first, again after each call to the
 %% adapter (so one waits for at most one slow call), and are retried until they
-%% start, whatever max_attempts says. Given up on, work would stay undone.
+%% succeed, whatever max_attempts says. Given up on, work would stay undone.
 -module(loom_notification_service).
 -behaviour(gen_server).
 -include_lib("loom_store/include/loom_store.hrl").
@@ -107,7 +108,8 @@ start(#notification{id = Id, type = Type, project_id = Run} = N, Options) ->
     Result = try
         case Type of
             run_failure_handler -> failure_handler(N, Options);
-            run_compensation -> loom_saga:start(N, Options)
+            run_compensation -> loom_saga:start(N, Options);
+            run_children_stop -> loom_children:stop_left(N, Options)
         end
     catch
         error:{postgres, _} = Reason:Stack -> erlang:raise(error, Reason, Stack);
@@ -116,7 +118,7 @@ start(#notification{id = Id, type = Type, project_id = Run} = N, Options) ->
             {error, start_crashed}
     end,
     case Result of
-        {error, Code} -> logger:warning("loom: ~ts of run ~ts did not start (~tp); it will be retried", [Type, Run, Code]);
+        {error, Code} -> logger:warning("loom: ~ts of run ~ts failed (~tp); it will be retried", [Type, Run, Code]);
         _ -> ok
     end,
     Result.

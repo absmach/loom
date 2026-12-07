@@ -169,13 +169,15 @@ handle_call({Tag, Type, Context, Command}, _, State = #state{options = #{profile
 handle_call({flow_cancel, Reason}, _, S = #state{project = P}) ->
     case P#project.status of
         active ->
+            %% Not stopped (the store failed): loom_flow asks again.
             try stop_workflow(S, cancelled, Reason) of Next -> {reply, ok, Next}
-            catch error:_ -> {reply, ok, S} end;
-        %% Nothing of a suspended run is running, so stopping it would wait for
-        %% good. Its effects settled, it ends now, as an operator's cancel would;
-        %% with an effect still unknown it stays suspended for an operator to
-        %% inspect, and the newer run starts once it ends.
-        suspended -> {reply, ok, flow_cancel_suspended(S, Reason)};
+            catch error:_ -> {reply, {error, not_stopped}, S} end;
+        suspended ->
+            case loom_flow:cancel_suspended(S#state.options, P#project.id, Reason) of
+                {ok, Saved} -> {reply, ok, S#state{project = Saved,
+                    task_status = maps:get(statuses, loom_workflow:metadata(Saved))}};
+                unchanged -> {reply, ok, S}
+            end;
         _ -> {reply, ok, S}
     end;
 handle_call(get_status, _, S) ->
@@ -346,22 +348,6 @@ command_audit(Context, Command) ->
 %% acts on the revision it was prepared on.
 command_audit(Context, Command, Project) ->
     command_audit(Context, maps:merge(#{expected_revision => maps:get(revision, loom_workflow:metadata(Project))}, Command)).
-
-flow_cancel_suspended(S = #state{project = P, options = Options}, Reason) ->
-    Store = loom_services:store(Options),
-    {ok, Current} = loom_store:get(Store, projects, P#project.id),
-    Attempts = loom_store:workflow_records(Store, executions, P#project.id),
-    case Current#project.status =:= suspended andalso loom_admission_hold:cancellable(Current, Attempts, Options) of
-        true ->
-            Audit = #{<<"expected_revision">> => maps:get(revision, loom_workflow:metadata(Current)),
-                <<"reason">> => Reason},
-            try loom_admission_hold:cancel(Current, Options, Audit) of
-                {ok, Saved} ->
-                    S#state{project = Saved, task_status = maps:get(statuses, loom_workflow:metadata(Saved))};
-                _ -> S
-            catch error:_ -> S end;
-        false -> S
-    end.
 
 stop_workflow(State, Target, Reason) -> stop_workflow(State, Target, Reason, #{}).
 stop_workflow(State, Target, Reason, Audit) ->

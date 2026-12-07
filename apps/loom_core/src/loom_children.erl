@@ -3,7 +3,7 @@
 -module(loom_children).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([tick/2, authority/2, open_ancestor/1, operations/1, size/1, check_submission/2,
-    submit_runtime/5, cancel_runtime/2, waiting_runtime/2, any_child_waiting/2]).
+    submit_runtime/5, cancel_runtime/2, left/2, stop_left/2, waiting_runtime/2, any_child_waiting/2]).
 
 %% A descendant may act while every ancestor is running or suspended for the host's inspection. A
 %% suspended child suspends its parent's join, so recovering that child (inspect, then retry or
@@ -304,10 +304,35 @@ any_child_waiting(P, O) ->
     end, [T || T = #task{worker_type = operation, status = waiting_signal} <-
         loom_store:workflow_records(Store, tasks, P#project.id)]).
 
-%% A stopping parent cancels every runtime child it started that has not ended.
+%% A stopping parent cancels every runtime child it started that has not ended. This
+%% is the prompt way; stop_left/2 is the one that does not fail to.
 cancel_runtime(P, O) ->
-    Store = loom_services:store(O), W = loom_workflow:metadata(P), C = maps:get(context, W),
-    Children = [Id || TaskId <- maps:values(maps:get(task_ids, W)),
+    Store = loom_services:store(O), C = maps:get(context, loom_workflow:metadata(P)),
+    lists:foreach(fun(Id) -> cancel_child(Store, O, C, Id, 10) end, runtime(Store, P)).
+
+%% The runtime children of a run that have not ended. The commit that ends the run
+%% (not completed) records a `run_children_stop` when there are any (loom_notify).
+left(Store, P) ->
+    [Id || Id <- runtime(Store, P), {ok, #project{status = S}} <- [loom_store:get(Store, projects, Id)],
+        lists:member(S, [active, cancelling, held, suspended])].
+
+%% Its delivery, repeated until every child stops: the parent's process may have died
+%% before it asked, or the child could not be reached.
+stop_left(#notification{project_id = Id}, O) ->
+    Store = loom_services:store(O),
+    case loom_store:get(Store, projects, Id) of
+        {ok, P} ->
+            C = maps:get(context, loom_workflow:metadata(P)),
+            case [Child || Child <- left(Store, P), cancel_child(Store, O, C, Child, 1) =:= unreached] of
+                [] -> {ok, #{}};
+                _ -> {error, children_not_stopped}
+            end;
+        _ -> {error, run_not_found}
+    end.
+
+runtime(Store, P) ->
+    W = loom_workflow:metadata(P),
+    [Id || TaskId <- maps:values(maps:get(task_ids, W)),
         #journal_entry{data = D = #{kind := spawn, child_workflow_id := Id}} <-
             loom_store:journal_entries(Store, P#project.id, TaskId),
         %% A detached run outlives this one.
@@ -317,8 +342,7 @@ cancel_runtime(P, O) ->
         ++ [Id || TaskId <- maps:values(maps:get(task_ids, W)),
             maps:get(TaskId, maps:get(statuses, W), undefined) =/= completed,
             #journal_entry{data = #{kind := continue, child_workflow_id := Id}} <-
-                loom_store:journal_entries(Store, P#project.id, TaskId)],
-    lists:foreach(fun(Id) -> cancel_child(Store, O, C, Id, 50) end, Children).
+                loom_store:journal_entries(Store, P#project.id, TaskId)].
 
 %% A child or successor still starting has no coordinator yet (unavailable): ask
 %% again, or it would run on. One held by flow control or suspended is cancelled
@@ -330,6 +354,8 @@ cancel_child(Store, O, C, Id, Tries) ->
             case deliver_cancel(O, C, Child) of
                 {error, #{code := unavailable}} when Tries > 1 ->
                     timer:sleep(20), cancel_child(Store, O, C, Id, Tries - 1);
+                {error, #{code := unavailable}} -> unreached;
+                {error, #{code := stale_revision}} -> unreached;
                 _ -> ok
             end;
         _ -> ok

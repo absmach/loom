@@ -17,4 +17,4 @@ delivery_at(#notification{status = pending, delivery = D, at = At}) ->
     max(maps:get(next_attempt_unix_ms, D, 0), case At of _ when is_integer(At) -> At; _ -> 0 end);
 delivery_at(_) -> null.
 %% Loom's own work, started by the delivery: it never reaches the host's adapter.
-internal(#notification{type = T}) -> T =:= run_failure_handler orelse T =:= run_compensation.
+internal(#notification{type = T}) -> lists:member(T, [run_failure_handler, run_compensation, run_children_stop]).

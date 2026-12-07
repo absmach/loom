@@ -26,7 +26,7 @@
 %% read, and a terminal transition wakes the release loop at once.
 -module(loom_flow).
 -include_lib("loom_store/include/loom_store.hrl").
--export([wrap/4, adopt/2, release_due/2, kick/1, cancel_held/3, expire_held/3]).
+-export([wrap/4, adopt/2, release_due/2, kick/1, cancel_held/3, expire_held/3, cancel_suspended/3]).
 
 -define(INDEX, flow_index).
 -define(MAX_KEYS, 1024).
@@ -256,21 +256,41 @@ start_project(Options, Project) ->
             _ = loom_project_sup_sup:start_project(Manager, Project, [], Options), ok
     end.
 
+%% A failure is not an answer here: release_due/2 asks again.
 stop(Options, Id) ->
-    case registry(Options) of
-        undefined -> ok;
-        Registry ->
+    Store = loom_services:store(Options),
+    case {registry(Options), loom_store:get(Store, projects, Id)} of
+        {Registry, {ok, #project{status = Status}}} when Registry =/= undefined,
+                (Status =:= active orelse Status =:= suspended) ->
             Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
-            case loom_project_sup_sup:project_pid(Manager, Id) of
+            try loom_project_sup_sup:project_pid(Manager, Id) of
                 {ok, Sup} ->
-                    case lists:keyfind(loom_project_coordinator, 1, supervisor:which_children(Sup)) of
-                        {loom_project_coordinator, Pid, _, _} when is_pid(Pid) ->
-                            try gen_server:call(Pid, {flow_cancel, <<"superseded">>}, 10000) of _ -> ok
-                            catch exit:_ -> ok end;
-                        _ -> ok
-                    end;
+                    {_, Pid, _, _} = lists:keyfind(loom_project_coordinator, 1, supervisor:which_children(Sup)),
+                    _ = gen_server:call(Pid, {flow_cancel, <<"superseded">>}, 10000), ok;
+                %% A suspended run has no process after a restart.
+                _ when Status =:= suspended -> _ = cancel_suspended(Options, Id, <<"superseded">>), ok;
                 _ -> ok
-            end
+            catch exit:_ -> ok end;
+        _ -> ok
+    end.
+
+%% Nothing of a suspended run is running, so stopping it would wait for good. Its
+%% effects settled, it ends now, as an operator's cancel would; with an effect still
+%% unknown it stays suspended for an operator to inspect, and the newer run starts
+%% once it ends. {ok, Cancelled} or unchanged.
+cancel_suspended(Options, Id, Reason) ->
+    Store = loom_services:store(Options),
+    {ok, Current} = loom_store:get(Store, projects, Id),
+    Attempts = loom_store:workflow_records(Store, executions, Id),
+    case Current#project.status =:= suspended andalso loom_admission_hold:cancellable(Current, Attempts, Options) of
+        true ->
+            Audit = #{<<"expected_revision">> => maps:get(revision, loom_workflow:metadata(Current)),
+                <<"reason">> => Reason},
+            try loom_admission_hold:cancel(Current, Options, Audit) of
+                {ok, Saved} -> {ok, Saved};
+                _ -> unchanged
+            catch error:stale_revision -> unchanged; error:{transaction_aborted, _} -> unchanged end;
+        false -> unchanged
     end.
 
 %% Called once a second, when a flow-controlled run finishes and when a
@@ -281,7 +301,7 @@ release_due(Registry, Options) ->
     Store = loom_services:store(Options),
     Manager = loom_services:resolve({loom_service, Registry, loom_project_sup_sup}),
     lists:foldl(fun(Id, Wake) ->
-        {Started, Next} = loom_store:transaction(Store, fun() ->
+        {Started, Next, Superseded} = loom_store:transaction(Store, fun() ->
             Now = loom_clock:now_ms(),
             Stored = record(Store, Id),
             {R1, S} = release(Store, Options, expire(Store, Options, prune(Store, Stored, Now), Now), Now, {none, none}),
@@ -289,9 +309,12 @@ release_due(Registry, Options) ->
                 true -> ok;
                 false -> put_record(Store, Id, R1)
             end,
-            {S, wake(R1, Now)}
+            {S, wake(R1, Now), maps:get(cancelling, R1, [])}
         end),
         [loom_project_sup_sup:start_project(Manager, P, [], Options) || P <- Started],
+        %% Asked to stop when it was superseded, by a process that may have died or
+        %% not reached it: ask until it does, or the newer run would wait for good.
+        [stop(Options, V) || V <- Superseded],
         earliest(Wake, Next)
     end, none, index(Store)).
 
