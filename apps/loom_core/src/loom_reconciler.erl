@@ -152,7 +152,7 @@ adapter(Action, E = #execution{result = #{intent := Envelope, adapter := #{modul
     Valid = maps:with(maps:keys(Expected), Envelope) =:= Expected andalso
         element(1, loom_protocol:validate(operation, Envelope)) =:= ok,
     Key = {maps:get(operation, Envelope, undefined), maps:get(operation_version, Envelope, undefined)},
-    case maps:get(Key, maps:get(operations, Options), undefined) of
+    case loom_operations:find(Key, Options, undefined) of
         #{module := Module, effect := Effect} = Entry when Valid ->
             case Effect =:= maps:get(effect, Envelope) andalso
                  maps:get(dispatch, Entry, execute) =:= maps:get(dispatch, Adapter, execute) of

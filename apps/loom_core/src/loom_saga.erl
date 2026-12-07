@@ -44,7 +44,7 @@ request(C, Options) when is_map(C) ->
     Op = Get(operation), Version = Get(operation_version),
     Input = case Get(input) of undefined -> null; I -> I end,
     case Known andalso id(Op) andalso id(Version) andalso
-            maps:is_key({Op, Version}, maps:get(operations, Options, #{})) of
+            loom_operations:find({Op, Version}, Options) =/= error of
         true ->
             case loom_protocol:digest(payload, #{schema_version => 1, value => Input}) of
                 {ok, _} -> {ok, #{operation => Op, operation_version => Version, input => Input}};
@@ -60,7 +60,7 @@ id(V) -> is_binary(V) andalso byte_size(V) > 0 andalso byte_size(V) =< 128.
 %% undo retry is permitted for it. Walks child, map, spawn and failure-handler
 %% definitions too.
 check_definition(Definition, Options) ->
-    case problems(Definition, maps:get(operations, Options, #{})) of
+    case problems(Definition, loom_operations:all(Options)) of
         [] -> ok;
         [{Path, Reason} | _] -> {error, #{schema_version => 1, code => invalid_input, path => Path, reason => Reason}}
     end.
@@ -124,7 +124,7 @@ units(Store, P, Writes, Options) ->
         lists:max([0 | [F || #execution{task_id = T, finished_at = F} <- Executions, T =:= TaskId, is_integer(F)]])
     end,
     Run = maps:get(input, maps:get(submission, W)),
-    Registry = maps:get(operations, Options, #{}),
+    Registry = loom_operations:all(Options),
     %% Finish times share milliseconds; a step after its dependencies is newer.
     Depth = depths(Steps),
     Unit = fun(StepId, Key, Status, Input, Output, Spec, At, Order) ->
@@ -200,7 +200,7 @@ start(#notification{project_id = Id}, Options) ->
     end.
 
 definition(Source, Units, Options) ->
-    Registry = maps:get(operations, Options, #{}),
+    Registry = loom_operations:all(Options),
     {Steps, _} = lists:foldl(fun({Spec, Input}, {Acc, N}) ->
         #{operation := Op, operation_version := V} = Spec,
         Step0 = #{id => step_id(N, maps:get(<<"step_id">>, Input)), kind => operation,

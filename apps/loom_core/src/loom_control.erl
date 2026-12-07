@@ -524,7 +524,7 @@ validate_submission(Command, Options) ->
 
 %% The trusted registry, then the instance's rate limiters for declared steps.
 validate_definition(Definition, Options) ->
-    case loom_protocol:validate_definition(Definition, maps:get(operations, Options, #{})) of
+    case loom_protocol:validate_definition(Definition, loom_operations:all(Options)) of
         {ok, _} = Ok ->
             case [E || {error, _} = E <- [loom_rate_limit:check_definition(Definition, Options),
                     loom_step_cache:check_definition(Definition, Options),

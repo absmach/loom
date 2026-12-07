@@ -50,6 +50,7 @@ init_store(Options) ->
             ProjectOptions = maps:merge(GuardOptions, maps:merge(maps:remove(continuation_command, maps:get(project_options, Options, #{})), Deps#{
                 profile => Profile, instance_id => maps:get(id, Options),
                 operations => maps:get(operations, Options, #{}),
+                deployed_operations => loom_operations:new(),
                 remote => maps:get(remote, Options, #{}),
                 budget_microunits => maps:get(budget_microunits, Options, undefined),
                 event_history_limit => maps:get(event_history_limit, Options, undefined),

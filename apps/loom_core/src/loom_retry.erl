@@ -71,7 +71,7 @@ decide(P, T, E, Result, Options) ->
     W = loom_workflow:metadata(P),
     Now = loom_clock:now_ms(),
     Entry = maps:get({maps:get(operation, Step), maps:get(operation_version, Step)},
-        maps:get(operations, Options, #{}), #{}),
+        loom_operations:all(Options), #{}),
     case {maps:find(retry, Step), maps:get(intent, E#execution.result, undefined)} of
         {{ok, Policy}, #{effect := Effect}} ->
             Attempt = loom_continuation:attempts_used(P, T, loom_services:store(Options)),

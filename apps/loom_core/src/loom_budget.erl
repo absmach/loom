@@ -14,7 +14,7 @@ admit_enabled(Store, P, T, Options, Limit) ->
     W = loom_workflow:metadata(P),
     WorkflowLimit = maps:get(max_cost_microunits, maps:get(limits, maps:get(definition, W))),
     Step = loom_workflow:step(P, T#task.id),
-    Entry = maps:get({maps:get(operation, Step), maps:get(operation_version, Step)}, maps:get(operations, Options)),
+    {ok, Entry} = loom_operations:find({maps:get(operation, Step), maps:get(operation_version, Step)}, Options),
     Reserve = maps:get(reserve_microunits, Entry, undefined),
     #{unknown := Unknown, global := Global, workflow := Local} = loom_store:budget_totals(Store, P#project.id),
     Ancestors = tl(loom_call_usage:ancestors(Store, P)),

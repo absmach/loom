@@ -105,7 +105,7 @@ store(Store, Scope, Namespace, Digest, Value, TtlMs, Source) ->
 
 %% Submission-time check: a cached step's operation must be read_only or billable.
 check_definition(Definition, Options) ->
-    Registry = maps:get(operations, Options, #{}),
+    Registry = loom_operations:all(Options),
     case problems(Definition, Registry) of
         [] -> ok;
         [{Path, Reason} | _] -> {error, #{schema_version => 1, code => invalid_input, path => Path, reason => Reason}}

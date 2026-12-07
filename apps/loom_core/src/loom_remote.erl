@@ -255,7 +255,7 @@ expiry(O, E) -> min(now_ms() + lease_ms(O, E), maps:get(deadline_unix_ms, maps:g
 %% long is lost, and its step recovers. Workers renew at a third of it at most.
 lease_ms(O, #execution{result = #{intent := #{operation := Name, operation_version := Version}}}) ->
     Default = maps:get(lease_ms, maps:get(remote, O, #{}), 30000),
-    maps:get(lease_ms, maps:get({Name, Version}, maps:get(operations, O, #{}), #{}), Default).
+    maps:get(lease_ms, loom_operations:find({Name, Version}, O, #{}), Default).
 now_ms() -> loom_clock:now_ms().
 await(O, I) ->
     loom_remote_wake:watch(maps:get(attempt_id, I), fun() -> await(O, I, 100) end).

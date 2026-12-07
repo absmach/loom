@@ -253,7 +253,7 @@ dispatch_active(T, Entry, Next, S) ->
                     %% A restart suspends this attempt; it never blindly dispatches it again.
                     {ok, Intent} = loom_store:get(store(S), executions, maps:get(execution_id, Entry)),
                     #{module := Module} = Registration = maps:get({maps:get(operation, Envelope), maps:get(operation_version, Envelope)},
-                        maps:get(operations, S#state.options)),
+                        loom_operations:all(S#state.options)),
                     _ = code:ensure_loaded(Module),
                     ok = loom_task:with_execution(Pid, start_running, Intent#execution{status = running,
                         started_at = loom_clock:now_ms(), result = (loom_remote:initialize(Registration, Intent#execution.result))#{intent => Envelope,
@@ -426,7 +426,7 @@ build_envelope(T, EId, S) ->
     Input = step_input(P, Step, S),
     case loom_protocol:digest(payload, #{schema_version => 1, value => Input}) of
         {ok, Digest} ->
-            Entry = maps:get({maps:get(operation, Step), maps:get(operation_version, Step)}, maps:get(operations, S#state.options)),
+            {ok, Entry} = loom_operations:find({maps:get(operation, Step), maps:get(operation_version, Step)}, S#state.options),
             {ok, E} = loom_store:get(store(S), executions, EId),
             Budget = maps:merge(loom_budget:envelope(E), loom_loop:envelope(P, T)),
             Envelope0 = loom_workflow:envelope(P, T, EId),
@@ -463,7 +463,7 @@ sibling(S, Name) -> {Name, Pid, _, _} = lists:keyfind(Name, 1, supervisor:which_
 
 registration(T,S)->
     Step=loom_workflow:step(S#state.project,T#task.id),
-    maps:get({maps:get(operation,Step),maps:get(operation_version,Step)},maps:get(operations,S#state.options)).
+    {ok,Entry}=loom_operations:find({maps:get(operation,Step),maps:get(operation_version,Step)},S#state.options), Entry.
 claim_slot(T,S)->case maps:get(dispatch,registration(T,S),execute) of
     remote->{granted,remote};
     _->capacity(S,request,[T#task.project_id,T#task.id,T#task.requested_by,T#task.priority,self()])

@@ -21,7 +21,7 @@ create(Instance, Context, Command) ->
         Store = loom_services:store(Options), Scope = maps:get(scope, Context), Id = maps:get(trigger_id, Command),
         case authorize(Options, manage_event_triggers, Context, (resource(Options, Context, Id))#{command => Command}) of
             ok ->
-                case loom_protocol:validate_definition(maps:get(definition, Command), maps:get(operations, Options)) of
+                case loom_protocol:validate_definition(maps:get(definition, Command), loom_operations:all(Options)) of
                     {ok, _} ->
                         receipt(Store, Context, Command, create_event_trigger, fun() ->
                             case {loom_store:get(Store, capacity_controls, key(Scope, Id)), index(Store, Scope)} of

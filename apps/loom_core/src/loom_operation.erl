@@ -27,9 +27,8 @@ execute(Envelope, #{workflow_options := Options, execution_id := ExecutionId}) -
     Store = loom_services:store(Options),
     {ok, Project} = loom_store:get(Store, projects, maps:get(workflow_id, Envelope)),
     W = loom_workflow:metadata(Project), Context = maps:get(context, W),
-    Registry = maps:get(operations, Options),
-    #{module := Module, options := BaseOptions} = Registration = maps:get(
-        {maps:get(operation, Envelope), maps:get(operation_version, Envelope)}, Registry),
+    {ok, #{module := Module, options := BaseOptions} = Registration} = loom_operations:find(
+        {maps:get(operation, Envelope), maps:get(operation_version, Envelope)}, Options),
     %% Journaled operations receive a closure bound to this exact attempt.
     %% Every embedded operation may append to its run's output stream.
     Streaming = BaseOptions#{loom_stream => loom_stream:callback(Options, Envelope),

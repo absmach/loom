@@ -6,7 +6,7 @@
 -export([resume/4, bootstrap/2, contract/2, projection/2, projection/4, admission/3, retry/4, retry_admission/2, retry_envelope/4, attempt_retry/1, retry_authority/3, retry_permissions/3, check_retry/3, authorize_retry/4, fire_schedule/4]).
 
 contract(Definition, Options) ->
-    Registry = maps:get(operations, Options, #{}),
+    Registry = loom_operations:all(Options),
     Bindings = maps:from_list([{maps:get(id, S), binding(maps:get({maps:get(operation, S),
         maps:get(operation_version, S)}, Registry, missing))}
         || S = #{kind := operation} <- maps:get(steps, Definition)]),

@@ -17,6 +17,7 @@ dated records. Use [Architecture](../architecture.md) and the
 | [ADR 0011 — PostgreSQL as Loom's single durable store](0011-postgresql-single-durable-store.md) | Accepted; implemented, durable runtime transition complete |
 | [ADR 0012 — Atomic consumes Loom and Airlock as a shared execution platform](0012-atomic-as-loom-service-client.md) | Accepted direction; production migration deferred |
 | [ADR 0013: PostgreSQL-arbitrated coordinator failover](0013-coordinator-failover.md) | Accepted; implemented with bounded qualification |
+| [0014](0014-one-server-live-deployments.md) | One server, with deployments it remembers | Accepted; in progress |
 
 ## Retired decisions
 

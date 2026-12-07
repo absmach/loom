@@ -42,10 +42,10 @@ probe(P, TaskId, Options) ->
     Store = loom_services:store(Options),
     S = loom_workflow:step(P, TaskId),
     Key = {maps:get(operation, S), maps:get(operation_version, S)},
-    case maps:is_key(Key, maps:get(operations, Options)) of
+    case loom_operations:find(Key, Options) =/= error of
         false -> incompatible_resume_contract;
         true ->
-            case loom_remote:admit(Options,maps:get(Key,maps:get(operations,Options)),
+            case loom_remote:admit(Options,element(2,loom_operations:find(Key,Options)),
                 loom_operation_capacity:admit(Store, loom_outstanding_control:limit(Options))) of
                 #{reserved := false} = Admission -> maps:get(reason, Admission, outstanding_limit_reached);
                 _ ->

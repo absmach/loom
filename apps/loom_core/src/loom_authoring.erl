@@ -23,7 +23,7 @@ catalogue(Instance, Context) -> loom_api:call(fun() ->
             case loom_authorization:check(O, observe_authoring, Context, R) of
                 ok ->
                     Entries = [public(Name, Version, E) || {{Name, Version}, E} <-
-                        lists:sort(maps:to_list(maps:get(operations, O, #{}))),
+                        lists:sort(maps:to_list(loom_operations:all(O))),
                         ok =:= loom_authorization:check(O, observe_operation, Context,
                             R#{operation => Name, operation_version => Version})],
                     case loom_authorization:check(O, observe_authoring, Context, R) of

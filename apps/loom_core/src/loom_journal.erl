@@ -585,7 +585,7 @@ idempotency(Reply, _, _, _) -> Reply.
 %% is surfaced to the code as `uncertain` (R3) instead of waiting for a person.
 -define(RECOVERY_DEFAULTS, #{billable => retry, uncertain => reconcile, on_unresolved => surface}).
 recovery(Options, #{operation := Name, operation_version := Version}) ->
-    Declared = maps:get(recovery, maps:get({Name, Version}, maps:get(operations, Options, #{}), #{}), #{}),
+    Declared = maps:get(recovery, loom_operations:find({Name, Version}, Options, #{}), #{}),
     maps:merge(?RECOVERY_DEFAULTS, Declared);
 recovery(_, _) -> ?RECOVERY_DEFAULTS.
 
@@ -1493,7 +1493,7 @@ current(Store, Options, #{workflow_id := W, task_id := T, attempt_id := A, gener
 current(_, _, _) -> err(invalid_request).
 
 journaled(Options, #{operation := Name, operation_version := Version}) ->
-    maps:get(journaled, maps:get({Name, Version}, maps:get(operations, Options, #{}), #{}), false) =:= true;
+    maps:get(journaled, loom_operations:find({Name, Version}, Options, #{}), false) =:= true;
 journaled(_, _) -> false.
 
 safe(read_only) -> true;

@@ -75,7 +75,7 @@ eligible(Mode,P,Tasks,Es,O,Budget)->
         (#{kind:=wait})->true;
         (#{kind:=child})->true;
         (#{kind:=sleep})->true;
-        (#{operation:=Name,operation_version:=V})->maps:get(dispatch,maps:get({Name,V},maps:get(operations,O),#{}),execute)=:=remote
+        (#{operation:=Name,operation_version:=V})->maps:get(dispatch,loom_operations:find({Name,V}, O, #{}),execute)=:=remote
     end,maps:get(steps,D))) andalso
     length(Tasks)=:=map_size(maps:get(task_ids,W)) andalso
     lists:all(fun(T)->T#task.status=/=uncertain end,Tasks) andalso
