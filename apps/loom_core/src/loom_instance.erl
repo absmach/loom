@@ -2,7 +2,7 @@
 %% record-based project helpers remain internal lifecycle scaffolding.
 -module(loom_instance).
 -behaviour(supervisor).
--export([start_link/1, start_link/2, child_spec/1, dependencies/1, service/2, start_project/3, projects/1, options/1]).
+-export([start_link/1, start_link/2, child_spec/1, dependencies/1, service/2, start_project/3, projects/1, options/1, valid_operation/1]).
 -export([init/1]).
 
 child_spec(Options) ->
@@ -68,6 +68,7 @@ init_store(Options) ->
                 services => maps:get(services, Options, #{}),
                 archive => maps:get(archive, Options, undefined),
                 authorization => maps:get(authorization, Options, undefined)})),
+            ok = loom_deployment:load(ProjectOptions),
             Children = [
                 child(Registry, loom_worker_presence, [], worker),
                 child(Registry, loom_notification_service, [unregistered,
@@ -189,8 +190,9 @@ valid_notification(_) -> false.
 bounded(V, Min, Max) -> is_integer(V) andalso V >= Min andalso V =< Max.
 
 valid_operations(Registry) when is_map(Registry), map_size(Registry) =< 256 ->
-    lists:all(fun
-        ({{Name, Version}, #{module := Module, options := Options, effect := Effect} = Entry}) ->
+    lists:all(fun valid_operation/1, maps:to_list(Registry));
+valid_operations(_) -> false.
+valid_operation({{Name, Version}, #{module := Module, options := Options, effect := Effect} = Entry}) ->
             is_binary(Name) andalso byte_size(Name) > 0 andalso byte_size(Name) =< 256 andalso
             is_binary(Version) andalso byte_size(Version) > 0 andalso byte_size(Version) =< 256 andalso
             unicode:characters_to_binary(Name, utf8, utf8) =:= Name andalso
@@ -212,9 +214,7 @@ valid_operations(Registry) when is_map(Registry), map_size(Registry) =< 256 ->
             lists:all(fun(K) -> lists:member(K, [module, options, effect, dispatch, reserve_microunits, pool, automatic_retry, journaled, recovery, lease_ms]) end, maps:keys(Entry)) andalso
             lists:member(maps:get(dispatch, Entry, execute), [execute, submit, remote]) andalso
             lists:member(Effect, [read_only, billable, idempotent_mutation, uncertain_mutation]);
-        (_) -> false
-    end, maps:to_list(Registry));
-valid_operations(_) -> false.
+valid_operation(_) -> false.
 valid_recovery(R) when is_map(R) ->
     lists:all(fun({billable, V}) -> lists:member(V, [retry, suspend]);
                  ({uncertain, V}) -> lists:member(V, [suspend, reconcile]);

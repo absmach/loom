@@ -2,7 +2,7 @@
 %% Retry additionally requires a verified, host-authorized retry-safe certificate.
 -module(loom_continuation).
 -include_lib("loom_store/include/loom_store.hrl").
--export([attempts_used/3, certificate/1]).
+-export([binding/1, attempts_used/3, certificate/1]).
 -export([resume/4, bootstrap/2, contract/2, projection/2, projection/4, admission/3, retry/4, retry_admission/2, retry_envelope/4, attempt_retry/1, retry_authority/3, retry_permissions/3, check_retry/3, authorize_retry/4, fire_schedule/4]).
 
 contract(Definition, Options) ->

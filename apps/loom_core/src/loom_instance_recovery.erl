@@ -36,6 +36,8 @@ handle_call({retry, Context, Command}, _, {Registry, Options} = State) ->
     {reply, loom_continuation:retry(Registry, Options, Context, Command), State};
 handle_call({resume, Context, Command}, _, {Registry, Options} = State) ->
     {reply, loom_continuation:resume(Registry, Options, Context, Command), State};
+handle_call({deployment, Type, Context, Command}, _, {_, Options} = State) ->
+    {reply, loom_deployment:command(Type, Options, Context, Command), State};
 handle_call(ready, _, State) -> {reply, ok, State};
 handle_call(_, _, State) -> {reply, {error, unknown_call}, State}.
 %% A flow-controlled run finished: release its key's queue now. Coalesce a burst.
@@ -56,6 +58,7 @@ flush(Message) ->
     receive {'$gen_cast', Message} -> flush(Message) after 0 -> ok end.
 
 handle_info(retry_schedules, {Registry, Options} = State) ->
+    ok = loom_deployment:refresh(Options),
     case loom_recovery:check(Options,execute) of
         ok ->
             %% Each is guarded on its own: one the store sheds waits for the

@@ -33,7 +33,9 @@ put(#{deployed_operations := Table}, Entries) ->
 remove(#{deployed_operations := Table}, Keys) ->
     lists:foreach(fun(Key) -> ets:delete(Table, Key) end, Keys).
 
-deployed(#{deployed_operations := Table}) -> maps:from_list(ets:tab2list(Table));
+%% The table also holds the deployed versions (loom_deployment), under other keys.
+deployed(#{deployed_operations := Table}) ->
+    maps:from_list(ets:select(Table, [{{{'$1', '$2'}, '$3'}, [], [{{{{'$1', '$2'}}, '$3'}}]}]));
 deployed(_) -> #{}.
 
 host(Options) -> maps:get(operations, Options, #{}).
