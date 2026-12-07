@@ -276,6 +276,15 @@ automatic_retry(uncertain, not_applicable, _, Recorded, D = #{execution := #exec
         {retry, Next} -> {retry_waiting, Recorded#{worker_lost => true, automatic_retry => recovery(Next)}, Next};
         final -> escalate(uncertain, Recorded, D)
     end;
+%% Its report arrived after its lease lapsed, and before that was noticed here: the
+%% worker was lost all the same. Where no new attempt may take over, the step stays
+%% uncertain and the report is there to reconcile it with.
+automatic_retry(uncertain, not_applicable, _, Recorded, D = #{execution := #execution{result =
+        #{remote_worker := #{completion_reply := #{requires_reconciliation := true}}}}}) ->
+    case worker_lost(D) of
+        {retry, Next} -> {retry_waiting, Recorded#{worker_lost => true, automatic_retry => recovery(Next)}, Next};
+        final -> {uncertain, Recorded, D}
+    end;
 automatic_retry(failed, Loop, R, Recorded, D = #{task := T, options := O, execution := E})
         when Loop =:= not_applicable; Loop =:= plain ->
     case loom_store:get(loom_services:store(O), projects, T#task.project_id) of

@@ -646,6 +646,40 @@ defmodule Loom.Server.RemoteJournalTest do
     assert Enum.all?(Loom.Testing.faults(i), &(&1.fired == 1 or &1.kind == :partition))
   end
 
+  test "a report that arrives just after its lease lapsed leaves the step to a new attempt", c do
+    {:ok, _} =
+      Loom.Testing.inject_fault(__MODULE__.Instance, %{
+        kind: :lose_lease,
+        step: "draft",
+        attempt: 1
+      })
+
+    first = claim(c, 1)
+    # Hold the engine's watcher back, so the report is there when it sees the lapse.
+    watcher = hold_watcher(first["attempt_id"])
+    assert {:ok, _} = W.start(c.worker, first)
+    Process.sleep(5)
+
+    done = %{"outcome" => "completed", "output" => %{"by" => 1}, "receipt_ref" => "late"}
+    late = Map.merge(first, done)
+    assert {:ok, %{"requires_reconciliation" => true}} = W.complete(c.worker, late)
+    :erlang.resume_process(watcher)
+
+    second = claim(c, 2)
+    assert {:ok, _} = W.start(c.worker, second)
+
+    assert {:ok, %{"requires_reconciliation" => false}} =
+             W.complete(c.worker, Map.merge(second, %{done | "output" => %{"by" => 2}}))
+
+    run =
+      eventually(fn ->
+        {:ok, run} = Loom.Client.get(c.app, c.id)
+        run["status"] == "completed" && run
+      end)
+
+    assert [%{"output" => %{"by" => 2}}] = run["steps"]
+  end
+
   test "a remote worker spawns a child and joins it after yielding", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)
@@ -1500,6 +1534,26 @@ defmodule Loom.Server.RemoteJournalTest do
 
     assert {:error, %{status: 409, response: %{"error" => %{"code" => "request_not_accepted"}}}} =
              Loom.Client.send_request(c.app, c.id, later)
+  end
+
+  # Suspend the process waiting on an attempt, between two of its looks at the store.
+  defp hold_watcher(attempt_id) do
+    idle = {:current_function, {:loom_remote_wake, :pause, 1}}
+
+    eventually(fn ->
+      with [pid] <- :pg.get_members(:loom_remote_wake, {:attempt, attempt_id}),
+           ^idle <- Process.info(pid, :current_function),
+           true <- :erlang.suspend_process(pid) do
+        if Process.info(pid, :current_function) == idle do
+          pid
+        else
+          :erlang.resume_process(pid)
+          false
+        end
+      else
+        _ -> false
+      end
+    end)
   end
 
   defp leaf do

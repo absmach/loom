@@ -740,9 +740,14 @@ projection reports `"status": "automatic_retry"` with `next_attempt`, `max_attem
 `operation_retry_scheduled`. Uncertain, expired or cancelled work never retries
 automatically.
 
-There is no automatic reassignment. Expiry suspends the attempt. Restart defaults
-to explicit recovery. Late completion remains available to `reconcile`, then
-`resume` when eligible. `cancel_effect` records cancellation intent; only a verified
+When a lease expires, a journaled step gets a new attempt, as long as every call it left
+open is safe to repeat. A completion that arrives after the expiry does not change that:
+the new attempt reuses the recorded calls. Any other step is not reassigned: expiry
+suspends the run, and a late completion remains available to `reconcile`, then `resume`
+when eligible.
+
+While its lease holds, a worker should keep repeating a request that got no answer, or
+502, 503 or 504: Loom may be restarting. The SDKs do. `cancel_effect` records cancellation intent; only a verified
 worker result establishes cleanup. Live completion advances dependencies.
 
 ### Discoverable workers and reattachment
