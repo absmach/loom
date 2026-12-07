@@ -46,12 +46,27 @@ dec([<<"b">>,B],_,N) when is_binary(B) -> {base64:decode(B),N-1};
 dec([<<"a">>,B],_,N) when is_binary(B) -> {binary_to_existing_atom(B,utf8),N-1};
 dec([<<"i">>,V],_,N) when is_integer(V), V >= -9007199254740991, V =< 9007199254740991 -> {V,N-1};
 dec([<<"f">>,B],_,N) when is_binary(B) -> {binary_to_float(B),N-1};
+%% Runs and attempts record the host's modules, the only atoms that are not Loom's
+%% own. A later release of the host may no longer have them: their runs are still
+%% read (and are incompatible), or one renamed module would stop the instance.
+dec([<<"t">>,[[<<"a">>,Key],[<<"a">>,Name]]],_,N) when N > 2, is_binary(Name),
+        (Key =:= <<"module">> orelse Key =:= <<"policy_module">>) ->
+    {{binary_to_existing_atom(Key,utf8),host_module(Name)},N-3};
 dec([Tag,L],D,N) when is_list(L) ->
     {Items,R}=dec_list(L,D+1,N-1),
     V=case Tag of <<"t">> -> list_to_tuple(Items); <<"l">> -> Items; <<"m">> -> maps:from_list(Items) end,
     {V,R}.
 dec_list([],_,N) -> {[],N};
 dec_list([H|T],D,N) -> {A,N1}=dec(H,D,N), {B,N2}=dec_list(T,D,N1), {[A|B],N2}.
+
+%% A name, never code to load. Stored names cannot fill the atom table: past half
+%% of it an unknown one is refused, as any other unknown atom always is.
+host_module(Name) ->
+    try binary_to_existing_atom(Name,utf8)
+    catch error:badarg ->
+        true = erlang:system_info(atom_count) * 2 < erlang:system_info(atom_limit),
+        binary_to_atom(Name,utf8)
+    end.
 
 %% JSON nesting depth must stay within 150, outside strings, and the input must
 %% end balanced and outside a string. Only brackets, braces, quotes and

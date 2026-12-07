@@ -178,7 +178,7 @@ defmodule Loom.BudgetTest do
     refute_receive {:executing, _, _}, 50
   end
 
-  test "accounting mode is explicit, persisted in continuation contracts, and never backfills usage" do
+  test "a budget set after work of unknown cost blocks resuming it and never backfills usage" do
     {instance, context, _, definition} = setup_instance(nil)
     assert {:ok, %{enabled: false, budget_microunits: :null}} = Loom.budget(instance, context)
 
@@ -193,10 +193,10 @@ defmodule Loom.BudgetTest do
     refute Map.has_key?(envelope, :budget)
     send(worker, {:finish, :uncertain})
     assert {:ok, before} = Loom.Testing.await_status(instance, context, id, :suspended)
-    refute before.continuation.reason == :incompatible_resume_contract
+    refute before.continuation.reason == :budget_history_unknown
     change(instance, context, "enable", 100)
     assert {:ok, enabled} = Loom.get(instance, context, id)
-    assert enabled.continuation.reason == :incompatible_resume_contract
+    assert enabled.continuation.reason == :budget_history_unknown
     assert enabled.steps == before.steps
     one_step = %{definition | steps: [hd(definition.steps)]}
 

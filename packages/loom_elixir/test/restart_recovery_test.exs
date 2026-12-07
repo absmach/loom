@@ -119,6 +119,45 @@ defmodule LoomRestartRecoveryTest do
     Enum.map(events, & &1.type)
   end
 
+  # A release of the host that renamed or removed its modules: the stored runs name
+  # modules this VM never had. The instance starts, its history can be read, new work
+  # runs, and the run that was active waits for a person.
+  test "a host that no longer has the modules of its stored runs still starts", c do
+    i = start(c.spec)
+    done = submit(i, "hold", "done")
+    assert_receive {:holding, _}, 5_000
+    :ok = stop_supervised(:loom)
+
+    {:postgres, pool} = c.spec[:storage]
+    gone = "Elixir.Gone#{System.unique_integer([:positive])}"
+
+    {:ok, _} =
+      :loom_pg_pool.with_connection(pool, fn connection ->
+        for table <- ["workflows", "attempts"] do
+          {:ok, changed} =
+            :epgsql.equery(
+              connection,
+              "UPDATE loom.#{table} SET payload = convert_to(replace(convert_from(payload, 'UTF8'), " <>
+                "'Elixir.LoomRestartRecoveryTest', $2), 'UTF8') WHERE instance_id = $1",
+              [c.spec[:id], gone]
+            )
+
+          assert changed == 1
+        end
+
+        {:ok, :renamed}
+      end)
+
+    assert_raise ArgumentError, fn -> String.to_existing_atom(gone <> ".Policy") end
+    i = start(c.spec)
+    {:ok, run} = Loom.Testing.await_status(i, @context, done, :suspended, timeout: 10_000)
+    assert run.continuation.reason == :incompatible_resume_contract
+    assert {:ok, %{workflows: [%{workflow_id: ^done}]}} = Loom.list(i, @context)
+
+    new = submit(i, "hold", "new")
+    {:ok, _} = Loom.Testing.await_status(i, @context, new, :completed, timeout: 10_000)
+  end
+
   test "a journaled step whose open call is safe to repeat resumes with a new attempt", c do
     i = start(c.spec)
     run = submit(i, "pay", "pay")

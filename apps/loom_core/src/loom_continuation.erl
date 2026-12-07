@@ -2,7 +2,7 @@
 %% Retry additionally requires a verified, host-authorized retry-safe certificate.
 -module(loom_continuation).
 -include_lib("loom_store/include/loom_store.hrl").
--export([attempts_used/3, certificate/1]).
+-export([attempts_used/3, certificate/1, compatible/2]).
 -export([resume/4, bootstrap/2, contract/2, projection/2, projection/4, admission/3, retry/4, retry_admission/2, retry_envelope/4, attempt_retry/1, retry_authority/3, retry_permissions/3, check_retry/3, authorize_retry/4, fire_schedule/4]).
 
 contract(Definition, Options) ->
@@ -196,6 +196,7 @@ projection_for(P, Options, Target, Attempts, Tasks) ->
         {maps:is_key(resume_contract, W), resume_contract_unavailable},
         {compatible(W, Options), incompatible_resume_contract},
         {AdmissionCheck =:= ready, AdmissionCheck},
+        {budget_known(P, Operations, Options), budget_history_unknown},
         {loom_clock:now_ms() < maps:get(deadline, W), deadline_exceeded},
         {maps:get(count, C, 0) < 32, resume_limit_reached},
         {not lists:any(fun(E) -> maps:get(status, maps:get(reconciliation, E#execution.result, #{}), none) =:= checking end, Attempts), reconciliation_in_progress},
@@ -230,10 +231,31 @@ safe_task(#task{id = Id}, _, #execution{task_id = Id}) -> true;
 safe_task(T, Attempts, _) -> not lists:any(fun(E) -> E#execution.task_id =:= T#task.id andalso
     maps:is_key(intent, E#execution.result) andalso not loom_retry:retried(E)
     andalso E#execution.status =/= yielded andalso loom_remote:unstarted_cancellation(E) =:= false end, Attempts).
+
+%% The host still runs the operations and policy the run started with. Whether
+%% there was a budget then does not matter (the contract records it for older
+%% versions): an operator sets and lifts it while runs are active, and each
+%% attempt is admitted by the budget of its time.
 compatible(W, Options) ->
-    Current = Options#{budget_microunits => loom_budget_control:limit(Options)},
     maps:get(loop_version, W, 1) =:= 1 andalso
-    maps:get(resume_contract, W, missing) =:= contract(maps:get(definition, W), Current).
+    same_contract(maps:get(resume_contract, W, missing), contract(maps:get(definition, W), Options)).
+
+same_contract(#{} = A, #{} = B) -> unbudgeted(A) =:= unbudgeted(B);
+same_contract(_, _) -> false.
+
+unbudgeted(C) ->
+    case maps:remove(budget_enabled, C) of
+        #{children := Children} = Own -> Own#{children => maps:map(fun(_, Child) -> unbudgeted(Child) end, Children)};
+        Own -> Own
+    end.
+
+%% A budget set after work of unknown cost admits nothing: the resumed run would
+%% fail at once, so it stays suspended until the cost is known or the budget lifted.
+budget_known(#project{status = suspended} = P, [_ | _], Options) ->
+    loom_budget_control:limit(Options) =:= undefined orelse
+        not maps:get(unknown, loom_store:budget_totals(loom_services:store(Options), P#project.id));
+budget_known(_, _, _) -> true.
+
 tasks(P, Store) -> loom_store:workflow_records(Store, tasks, P#project.id).
 attempts(P, Store) -> loom_store:workflow_records(Store, executions, P#project.id).
 count(T, Attempts) -> length([E || E <- Attempts, E#execution.task_id =:= T#task.id]).

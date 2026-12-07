@@ -12,6 +12,19 @@ codec_roundtrip_test() ->
     Tricky = [list_to_atom(lists:duplicate(200,$[)), list_to_atom("a\\\"]}{[\\"), list_to_atom("\\"),
         #{list_to_atom(lists:duplicate(200,${)) => [list_to_atom("\"\"")]}],
     {ok,TB}=loom_pg_codec:encode(Tricky), ?assertEqual({ok,Tricky},loom_pg_codec:decode(TB)).
+%% A module of the host that this VM never had is a name like any other, and the
+%% only atom a stored value can add.
+codec_host_module_test() ->
+    Pair = fun(K,V) -> iolist_to_binary(["[\"loom-term-v1\",[\"m\",[[\"t\",[[\"a\",\"",K,"\"],[\"a\",\"",V,"\"]]]]]]"]) end,
+    lists:foreach(fun({Key,Name}) ->
+        ?assertError(badarg,binary_to_existing_atom(Name,utf8)),
+        Stored = Pair(atom_to_binary(Key),Name),
+        {ok,#{Key := Module} = Value} = loom_pg_codec:decode(Stored),
+        ?assertEqual(Name,atom_to_binary(Module)),
+        ?assertEqual({ok,Stored},loom_pg_codec:encode(Value))
+    end,[{module,<<"Elixir.Gone.Operation742">>},{policy_module,<<"gone_policy_742">>}]),
+    ?assertEqual({error,invalid_store_encoding},loom_pg_codec:decode(Pair("status","never_created_loom_pg1_atom_743"))),
+    ?assertEqual({error,invalid_store_encoding},loom_pg_codec:decode(Pair("never_created_loom_pg1_atom_743","module"))).
 codec_reject_test() ->
     lists:foreach(fun(V) -> ?assertEqual({error,invalid_store_value},loom_pg_codec:encode(V)) end,
         [lists:duplicate(10000,binary:copy(<<0>>,1024)),self(),make_ref(),fun()->ok end,[a|b],binary:copy(<<0>>,4194305),9007199254740992]),

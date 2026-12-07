@@ -185,6 +185,59 @@ defmodule Loom.AdmissionHoldTest do
     end
   end
 
+  test "lifting the budget altogether frees a run it held", t do
+    {i, _} = start(t, budget_microunits: 4)
+    {id, _} = submit(i, t)
+    {:ok, _} = await(i, t, id, :suspended)
+    {:ok, _} = limit(i, t, :budget, :null)
+    {:ok, run} = Loom.get(i, t.c, id)
+    assert run.continuation.eligible
+    {:ok, _} = Loom.resume(i, t.c, Loom.Workflow.resumption(run, "lifted"))
+    {:ok, _} = await(i, t, id, :completed)
+  end
+
+  @tag skip: System.get_env("LOOM_PG_ENGINE_TEST") != "1"
+  test "a restart after the first budget was set keeps active runs going", t do
+    {i, opts} = start(t, [])
+
+    d =
+      Loom.Workflow.new("waits",
+        definition_version: "1",
+        policy_version: "1",
+        limits: Loom.Testing.fixture().limits
+      )
+      |> Loom.Workflow.wait("hold", "go", 60_000)
+
+    {:ok, %{workflow_id: id}} =
+      Loom.submit(i, t.c, Loom.Workflow.submission(d, unique(), unique(), %{}))
+
+    {:ok, %{status: status}} = Loom.get(i, t.c, id)
+    {:ok, _} = limit(i, t, :budget, 100)
+    stop_supervised!({Loom.Instance, opts[:id]})
+    next = start_supervised!({Loom, opts})
+
+    assert Enum.any?(1..200, fn _ ->
+             {:ok, %{events: events}} = Loom.events(next, t.c, id, limit: 100)
+             Enum.any?(events, &(&1.type == "workflow_recovered")) or (Process.sleep(10) && false)
+           end)
+
+    {:ok, run} = Loom.get(next, t.c, id)
+    assert run.status == status
+
+    {:ok, _} =
+      Loom.signal(next, t.c, %{
+        schema_version: 1,
+        command_id: unique(),
+        workflow_id: id,
+        expected_revision: run.revision,
+        step_id: "hold",
+        signal_name: "go",
+        value: %{}
+      })
+
+    {:ok, _} = await(next, t, id, :completed)
+  end
+
   test "cancellation checks authority and revision and clears exact holds without dispatch", t do
     {i, _} = start(t, capacity: %{max_outstanding: 0})
     {id, _} = submit(i, t)

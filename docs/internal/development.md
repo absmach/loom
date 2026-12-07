@@ -95,10 +95,11 @@ fingerprints detect drift. Update the supported schema contract and relevant
 fixtures together. Reapply runtime grants when adding tables.
 
 Preserve compatibility with retained rows and operation/receipt identities. The
-codec rejects executable terms and unknown atoms; untrusted persisted data cannot
-select modules or intern arbitrary atoms. Changes to projections must retain parity
-with authoritative payloads, authorization and overflow behavior. A larger query
-limit is not proof of performance at that size.
+codec rejects executable terms and unknown atoms, except the names of host modules
+recorded with a run (`module`, `policy_module`), which a later host release may no
+longer have; untrusted persisted data cannot select modules or intern other atoms.
+Changes to projections must retain parity with authoritative payloads, authorization
+and overflow behavior. A larger query limit is not proof of performance at that size.
 
 Use disposable databases for tests. Do not apply schema changes or qualification
 cleanup to a developer's persistent preview. `scripts/preview_postgres.py prepare`

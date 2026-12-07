@@ -3861,19 +3861,41 @@ defmodule LoomScenarioFuzzTest do
 
   # Continue a suspended run, or end it when it cannot go on (a rejected gate
   # or a failure blocks resuming): what an operator does once nothing is unknown.
+  # Any other refusal, now that every limit is lifted, is a run Loom holds for no
+  # reason an operator could act on.
+  @final_refusals [
+    :incomplete_operation,
+    :deadline_exceeded,
+    :step_limit_reached,
+    :attempt_limit_reached,
+    :resume_limit_reached
+  ]
+
   defp resume_or_cancel(state, snap, id) do
-    with {:error, _} <- Loom.resume(state.i, state.ctx, Loom.Workflow.resumption(snap, id)) do
-      result =
-        Loom.cancel(
-          state.i,
-          state.ctx,
-          Loom.Workflow.cancellation(snap, id <> "-c", "settle")
+    case Loom.resume(state.i, state.ctx, Loom.Workflow.resumption(snap, id)) do
+      {:error, %{code: code}} when code in @final_refusals ->
+        cancel = Loom.Workflow.cancellation(snap, id <> "-c", "settle")
+        result = Loom.cancel(state.i, state.ctx, cancel)
+
+        if match?({:ok, _}, result),
+          do: :ets.insert(state.ledger, {{:settle_cancel, snap.workflow_id}, code})
+
+        result
+
+      # It moved since it was read: the next round reads it again.
+      {:error, %{code: code}} when code in [:stale_revision, :workflow_not_suspended] ->
+        :ok
+
+      {:error, refused} ->
+        fail!(
+          state,
+          "#{snap.workflow_id} (#{snap.name}) cannot be resumed: #{inspect(refused)}\n" <>
+            "  #{inspect(Map.get(snap, :continuation))}\n  #{inspect(Map.get(snap, :admission_hold))}\n" <>
+            "  #{inspect(Enum.map(snap.steps, &{&1.id, &1.status}))}\n  #{run_events(state, snap)}"
         )
 
-      if match?({:ok, _}, result),
-        do: :ets.insert(state.ledger, {{:settle_cancel, snap.workflow_id}})
-
-      result
+      ok ->
+        ok
     end
   end
 
@@ -4318,6 +4340,9 @@ defmodule LoomScenarioFuzzTest do
             state,
             "#{run} ended #{snap.status} (failed steps #{inspect(failed)}) with handlers " <>
               "#{inspect(Enum.map(mine, &{&1.workflow_id, &1.status}))}, told #{inspect(told)}" <>
+              inspect(
+                for h <- mine, do: :ets.lookup(state.ledger, {:settle_cancel, h.workflow_id})
+              ) <>
               Enum.map_join(
                 mine,
                 &"\n  #{inspect(&1.steps, limit: 60)}\n  #{run_events(state, &1)}"

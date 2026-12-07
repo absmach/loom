@@ -23,7 +23,7 @@ bootstrap(P,O) ->
             {ok,Current}=loom_store:get(Store,projects,P#project.id),
             Tasks=loom_store:workflow_records(Store,tasks,P#project.id),
             Es=loom_store:workflow_records(Store,executions,P#project.id),
-            {Current,plan(Current,Tasks,Es,O,loom_budget_control:limit(O))}
+            {Current,plan(Current,Tasks,Es,O)}
         end,
         fun({Current,Plan})->
             case Plan of
@@ -53,23 +53,22 @@ bootstrap(P,O) ->
     end.
 
 %% {ok, Mode, Tasks to resume, Writes} when the run may resume without a person.
-plan(P,Tasks,Es,O,Budget)->
-    case eligible(reattach,P,Tasks,Es,O,Budget) of
+plan(P,Tasks,Es,O)->
+    case eligible(reattach,P,Tasks,Es,O) of
         true->{ok,reattach,Tasks,[]};
         false->
-            case eligible(automatic,P,Tasks,Es,O,Budget) of
+            case eligible(automatic,P,Tasks,Es,O) of
                 true->automatic(P,Tasks,Es,O);
                 false->false
             end
     end.
 
-eligible(Mode,P,Tasks,Es,O,Budget)->
+eligible(Mode,P,Tasks,Es,O)->
     W=loom_workflow:metadata(P), D=maps:get(definition,W),
     consented(Mode,W,O) andalso
-    maps:get(loop_version,W,1)=:=1 andalso
     P#project.status=:=active andalso
     not maps:is_key(stop_target,W) andalso loom_clock:now_ms()<maps:get(deadline,W) andalso
-    maps:get(resume_contract,W,none)=:=loom_continuation:contract(D,O#{budget_microunits=>Budget}) andalso
+    loom_continuation:compatible(W,O) andalso
     (Mode=:=automatic orelse lists:all(fun
         (#{kind:=gate})->true;
         (#{kind:=wait})->true;
