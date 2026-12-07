@@ -34,6 +34,12 @@ defmodule Loom.Instance do
     end
   end
 
+  @doc "Whether `limits` is a valid `rate_limits` option."
+  def valid_rate_limits?(limits), do: :loom_rate_limit.valid(limits)
+
+  @doc "Whether `breakers` is a valid `circuit_breakers` option."
+  def valid_circuit_breakers?(breakers), do: :loom_circuit_breaker.valid(breakers)
+
   @doc "Wait until native recovery finishes before exposing the instance to clients."
   def await_recovery(instance) do
     GenServer.call(:loom_instance.service(instance, :loom_instance_recovery), :ready, 30_000)

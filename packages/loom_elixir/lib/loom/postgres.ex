@@ -22,6 +22,9 @@ defmodule Loom.Postgres do
   def owner_available?(config, instance_id),
     do: :loom_pg_owner.available(Map.new(config), instance_id)
 
+  @doc "Whether `config` is a complete, safe database configuration. Opens nothing."
+  def valid_config?(config), do: match?({:ok, _}, :loom_pg_config.validate(Map.new(config)))
+
   def migrate(config), do: :loom_pg_migrations.migrate(Map.new(config))
   def grant_runtime(config, role), do: :loom_pg_migrations.grant_runtime(Map.new(config), role)
   def start_pool(name, config), do: :loom_pg_pool.start(name, Map.new(config))

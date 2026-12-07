@@ -271,15 +271,15 @@ defmodule Loom.Server.Service do
         _ -> config
       end
 
-    case :loom_pg_config.validate(config) do
-      {:ok, _} ->
-        config
+    unless Loom.Postgres.valid_config?(config),
+      do:
+        raise(
+          ArgumentError,
+          "the LOOM_PG_ settings are not valid: LOOM_PG_TLS=local needs LOOM_PG_HOST " <>
+            "127.0.0.1 or ::1, and LOOM_PG_CA_FILE needs LOOM_PG_TLS=verify and an existing file"
+        )
 
-      _ ->
-        raise ArgumentError,
-              "the LOOM_PG_ settings are not valid: LOOM_PG_TLS=local needs LOOM_PG_HOST " <>
-                "127.0.0.1 or ::1, and LOOM_PG_CA_FILE needs LOOM_PG_TLS=verify and an existing file"
-    end
+    config
   end
 
   # A function, so the password is read when a connection opens and never printed.

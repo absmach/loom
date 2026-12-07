@@ -258,7 +258,8 @@ defmodule Loom.Server.Folder do
     options =
       Enum.map(settings, fn
         {"rate_limits", value} ->
-          {:rate_limits, named!("rate_limits", value, @rate_limit, &:loom_rate_limit.valid/1)}
+          {:rate_limits,
+           named!("rate_limits", value, @rate_limit, &Loom.Instance.valid_rate_limits?/1)}
 
         {"circuit_breakers", value} ->
           {:circuit_breakers,
@@ -266,7 +267,7 @@ defmodule Loom.Server.Folder do
              "circuit_breakers",
              value,
              @circuit_breaker,
-             &:loom_circuit_breaker.valid/1
+             &Loom.Instance.valid_circuit_breakers?/1
            )}
 
         {"restart_recovery", value} ->
