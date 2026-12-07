@@ -1,0 +1,225 @@
+{
+  "phase": "PG-4 dashboard host",
+  "result": "passed",
+  "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+  "steps": [
+    {
+      "name": "database",
+      "result": "passed",
+      "seconds": 3.21,
+      "log": "database.log"
+    },
+    {
+      "name": "version",
+      "result": "passed",
+      "seconds": 0.21,
+      "log": "version.log"
+    },
+    {
+      "name": "tls-ca",
+      "result": "passed",
+      "seconds": 0.08,
+      "log": "tls-ca.log"
+    },
+    {
+      "name": "tls-request",
+      "result": "passed",
+      "seconds": 0.08,
+      "log": "tls-request.log"
+    },
+    {
+      "name": "tls-sign",
+      "result": "passed",
+      "seconds": 0.03,
+      "log": "tls-sign.log"
+    },
+    {
+      "name": "tls-copy-key",
+      "result": "passed",
+      "seconds": 0.14,
+      "log": "tls-copy-key.log"
+    },
+    {
+      "name": "tls-copy-crt",
+      "result": "passed",
+      "seconds": 0.15,
+      "log": "tls-copy-crt.log"
+    },
+    {
+      "name": "tls-install",
+      "result": "passed",
+      "seconds": 0.2,
+      "log": "tls-install.log"
+    },
+    {
+      "name": "tls-enable",
+      "result": "passed",
+      "seconds": 0.24,
+      "log": "tls-enable.log"
+    },
+    {
+      "name": "foundation",
+      "result": "passed",
+      "seconds": 3.7,
+      "log": "foundation.log"
+    },
+    {
+      "name": "loom_pg4_dashboard_test",
+      "result": "passed",
+      "seconds": 0.3,
+      "log": "loom_pg4_dashboard_test.log"
+    },
+    {
+      "name": "loom_pg4_dashboard_retention",
+      "result": "passed",
+      "seconds": 0.22,
+      "log": "loom_pg4_dashboard_retention.log"
+    },
+    {
+      "name": "loom_pg4_dashboard_recovery",
+      "result": "passed",
+      "seconds": 0.24,
+      "log": "loom_pg4_dashboard_recovery.log"
+    },
+    {
+      "name": "loom_pg4_dashboard_retry",
+      "result": "passed",
+      "seconds": 0.23,
+      "log": "loom_pg4_dashboard_retry.log"
+    },
+    {
+      "name": "loom_pg4_dashboard_scheduled_retry",
+      "result": "passed",
+      "seconds": 0.24,
+      "log": "loom_pg4_dashboard_scheduled_retry.log"
+    },
+    {
+      "name": "loom_pg4_dashboard_repair",
+      "result": "passed",
+      "seconds": 0.24,
+      "log": "loom_pg4_dashboard_repair.log"
+    },
+    {
+      "name": "loom_pg4_dashboard_recurring",
+      "result": "passed",
+      "seconds": 0.22,
+      "log": "loom_pg4_dashboard_recurring.log"
+    },
+    {
+      "name": "loom_pg4_dashboard_browser",
+      "result": "passed",
+      "seconds": 0.26,
+      "log": "loom_pg4_dashboard_browser.log"
+    },
+    {
+      "name": "loom_pg4_dashboard_lifecycle",
+      "result": "passed",
+      "seconds": 0.26,
+      "log": "loom_pg4_dashboard_lifecycle.log"
+    },
+    {
+      "name": "loom_pg4_dashboard_package",
+      "result": "passed",
+      "seconds": 0.23,
+      "log": "loom_pg4_dashboard_package.log"
+    },
+    {
+      "name": "dashboard-dependencies",
+      "result": "passed",
+      "seconds": 1.65,
+      "log": "dashboard-dependencies.log"
+    },
+    {
+      "name": "dashboard-compile",
+      "result": "passed",
+      "seconds": 1.69,
+      "log": "dashboard-compile.log"
+    },
+    {
+      "name": "dashboard-migrate",
+      "result": "passed",
+      "seconds": 4.7,
+      "log": "dashboard-migrate.log"
+    },
+    {
+      "name": "dashboard-lifecycle",
+      "result": "passed",
+      "seconds": 2.69,
+      "log": "dashboard-lifecycle.log"
+    },
+    {
+      "name": "dashboard-recovery",
+      "result": "passed",
+      "seconds": 14.1,
+      "log": "dashboard-recovery.log"
+    },
+    {
+      "name": "dashboard-retry",
+      "result": "passed",
+      "seconds": 7.94,
+      "log": "dashboard-retry.log"
+    },
+    {
+      "name": "dashboard-scheduled_retry",
+      "result": "passed",
+      "seconds": 10.93,
+      "log": "dashboard-scheduled_retry.log"
+    },
+    {
+      "name": "dashboard-repair",
+      "result": "passed",
+      "seconds": 6.92,
+      "log": "dashboard-repair.log"
+    },
+    {
+      "name": "dashboard-recurring",
+      "result": "passed",
+      "seconds": 12.36,
+      "log": "dashboard-recurring.log"
+    },
+    {
+      "name": "dashboard-release",
+      "result": "passed",
+      "seconds": 4.29,
+      "log": "dashboard-release.log"
+    },
+    {
+      "name": "dashboard-release-boot",
+      "result": "passed",
+      "seconds": 0.91,
+      "log": "dashboard-release-boot.log"
+    },
+    {
+      "name": "dashboard-browser",
+      "result": "passed",
+      "seconds": 240.94,
+      "log": "dashboard-browser.log"
+    },
+    {
+      "name": "dashboard-package",
+      "result": "passed",
+      "seconds": 34.96,
+      "log": "dashboard-package.log"
+    },
+    {
+      "name": "dashboard-tests",
+      "result": "passed",
+      "seconds": 326.63,
+      "log": "dashboard-tests.log"
+    },
+    {
+      "name": "dashboard-retention",
+      "result": "passed",
+      "seconds": 5.15,
+      "log": "dashboard-retention.log"
+    },
+    {
+      "name": "cleanup",
+      "result": "passed",
+      "seconds": 1.92,
+      "log": "cleanup.log"
+    }
+  ],
+  "revision": "26e035ebc1308aa2908e1de767462f79f36eaff5",
+  "source_sha256": "c4ce90beb5b2e625c2dc1459f647e9b9e6c8c39c739ef97b662f9ec77a95771e"
+}

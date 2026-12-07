@@ -2,7 +2,7 @@
 
 Loom supports named remote pools, durable runtime-session bindings, an independent
 Airlock worker adapter and schedule overlap prevention. The current runtime requires
-PostgreSQL schema **18**. The original Airlock integration was qualified against
+PostgreSQL schema **20**. The original Airlock integration was qualified against
 `40c3846dcb890d9000343a26162903d4d105ce5f`. Stop old writers before migrating. The
 supported coordinator profile remains one active owner per namespace.
 

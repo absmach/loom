@@ -49,7 +49,7 @@ backup and upgrade responsibilities.
 
 ## Database and effects
 
-Apply engine schema **18**, runtime grants and the host's business migrations
+Apply engine schema **20**, runtime grants and the host's business migrations
 explicitly before startup. Host schema **2** comprises
 [effects](priv/postgres/0001_host_effects.sql) and
 [administration](priv/postgres/0002_administration.sql). On a managed preview, stop

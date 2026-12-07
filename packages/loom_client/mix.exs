@@ -4,7 +4,7 @@ defmodule LoomClient.MixProject do
   def project do
     [
       app: :loom_client,
-      version: "0.3.0",
+      version: "0.3.1",
       elixir: "~> 1.17",
       deps: [
         {:jason, "~> 1.4"},

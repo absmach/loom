@@ -99,7 +99,7 @@ docker compose --env-file .local/compose/compose.env up -d --wait loom worker
 docker compose --env-file .local/compose/compose.env down
 ```
 
-The current runtime requires schema **18** (timezone scheduling arrived in schema 15).
+The current runtime requires schema **20** (timezone scheduling arrived in schema 15).
 Stop every old coordinator before migration; old binaries reject a newer schema. Existing schedules keep their UTC
 behavior, and new timezone schedules retain their reviewed timezone rules.
 See [timezone scheduling](scheduling.md) for the calendar and upgrade contract.

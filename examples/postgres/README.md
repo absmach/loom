@@ -1,6 +1,6 @@
 # PostgreSQL development fixtures
 
-PostgreSQL is Loom's only durable runtime. Current engine schema is **15**;
+PostgreSQL is Loom's only durable runtime. Current engine schema is **20**;
 explicit ETS remains available for isolated fixtures. Use [Getting started](../../docs/getting-started.md)
 for a persistent demo, [Configuration](../../docs/configuration.md) for connection
 settings and [Operations](../../docs/operations.md) for deployment and recovery.

@@ -4,7 +4,7 @@ defmodule LoomAirlock.MixProject do
   def project do
     [
       app: :loom_airlock,
-      version: "0.3.0",
+      version: "0.3.1",
       elixir: "~> 1.17",
       deps: [
         {:loom_client, path: Path.expand("../loom_client", __DIR__)},
