@@ -26,6 +26,7 @@ type Result struct {
 
 // Failed is a definite failure. Retryable false makes it final even under a step
 // retry policy; RetryAfter asks Loom to wait at least that long before a retry.
+// Returned from a call with its own Retry policy, RetryAfter sets that call's wait.
 type Failed struct {
 	Output     any
 	Retryable  *bool
@@ -556,7 +557,7 @@ func settle(run func() (any, error), c *Context, logger *slog.Logger) (completio
 			body["retryable"] = *failed.Retryable
 		}
 		if failed.RetryAfter > 0 {
-			body["retry_after_ms"] = failed.RetryAfter.Milliseconds()
+			body["retry_after_ms"] = retryAfterMs(failed.RetryAfter)
 		}
 		return body
 	case err != nil:

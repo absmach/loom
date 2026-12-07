@@ -6,6 +6,28 @@ export const LOST = Object.freeze(["lease_expired", "attempt_not_running"]);
 
 const RETRY = Symbol("retry");
 
+// The least a failed call's error asks to wait, in ms, or null: its retryAfterMs,
+// else the Retry-After header of the HTTP response it carries.
+function retryAfterMs(error) {
+  try {
+    const asked = error?.retryAfterMs ?? headerMs(error?.responseHeaders ?? error?.response?.headers ?? error?.headers);
+    return typeof asked === "number" && asked > 0 ? Math.ceil(Math.min(asked, 86_400_000)) : null;
+  } catch {
+    return null; // any library's error object: what it says is only a hint
+  }
+}
+
+function headerMs(headers) {
+  if (!headers) return null;
+  const get = (name) => (typeof headers.get === "function" ? headers.get(name)
+    : Object.entries(headers).find(([key]) => key.toLowerCase() === name)?.[1]);
+  const exact = get("retry-after-ms");
+  if (exact) return Number(exact);
+  const value = get("retry-after");
+  if (!value) return null;
+  return Number.isNaN(Number(value)) ? Date.parse(value) - Date.now() : Number(value) * 1000;
+}
+
 export const EFFECTS = Object.freeze(["read_only", "billable", "idempotent_mutation", "uncertain_mutation"]);
 
 /**
@@ -28,7 +50,8 @@ export const isYield = (error) => error instanceof Yield;
 /**
  * Throw from a handler to report a definite failure. `retryable: false` makes it
  * final even under a step retry policy; `retryAfterMs` asks Loom to wait at least
- * that long before a retry.
+ * that long before a retry. Thrown inside a step with a `retry` policy, it sets that
+ * call's wait instead.
  */
 export class Failed extends Error {
   constructor(output = null, { retryable, retryAfterMs } = {}) {
@@ -257,7 +280,11 @@ export class Context {
    * up. When no tries are left the call is recorded failed and step rejects with
    * StepError({ reason: "retries_exhausted", tries, error: { type, message } }),
    * which the code may catch. A StepFailure is not retried. Not for
-   * uncertain_mutation.
+   * uncertain_mutation. A provider's "try again in N seconds" is respected: the wait
+   * is never shorter than the error's `retryAfterMs` (throw new Failed(output, {
+   * retryAfterMs })), or the Retry-After header of the HTTP response the error carries
+   * (`responseHeaders`, `response.headers` or `headers`, as in the AI SDK, axios and
+   * the model providers' libraries).
    */
   async step(key, effect, fn, { input, reconcile, cache, circuitBreaker, waitMs = 10_000, compensate, outputSchema, retry } = {}) {
     if (!EFFECTS.includes(effect)) throw new TypeError(`unknown effect ${JSON.stringify(effect)}`);
@@ -342,8 +369,10 @@ export class Context {
   // long one, or reject with StepError when no tries are left.
   async #retry(key, error) {
     const described = { type: error?.name ?? typeof error, message: String(error?.message ?? error).slice(0, 2000) };
+    const asked = retryAfterMs(error);
     const reply = await this.#post("/v1/worker/journal_commit",
-      { ...this.identity, key, outcome: "retry", result: await this.codec.encode(described) });
+      { ...this.identity, key, outcome: "retry", result: await this.codec.encode(described),
+        ...(asked === null ? {} : { retry_after_ms: asked }) });
     if (reply.state === "retry") {
       await this.#delay(reply.retry_after_ms);
       return RETRY;

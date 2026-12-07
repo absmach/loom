@@ -718,9 +718,10 @@ need the application's completion/reconciliation policy before settling an effec
 or accounting. The usual 128 KiB request limit and native output limit both apply.
 JSON nulls are preserved. Unknown fields and invalid enums are rejected without
 creating atoms. `claim_conflict`, `lease_expired`, `stale_sequence` and conflicting
-completion replay return 409. Completing before start returns 422.
+completion replay return 409. So does completing before start (`attempt_not_started`).
 
-Leases last at most 30 seconds and never extend the original operation deadline.
+Leases last 30 seconds unless the instance or the operation sets `lease_ms` (3 s to 10 min;
+claims and heartbeats report it), and never extend the original operation deadline.
 A lost response means replay the exact claim, start, heartbeat sequence or completion;
 never create another effect. Check the returned deadline even on replay. A completion
 receipt says the evidence was recorded, not that a graph advanced. A later restart,
@@ -900,7 +901,7 @@ specifies command fields, authority, replay, bounds and recovery semantics.
 `spawn` with `child` (a name declared in the step's `spawn`) and optional `input` /
 `join` with `keys` (1–64 spawn keys) / `respond` with the answered wait's `key` and
 the response as `input`; returns `state` `new`, `completed` or `failed` (with `result`, and `wait_outcome` for waits), or `yield` | `worker_journal` |
-| POST `/v1/worker/journal_commit` | Claimed identity, `key`, `outcome` (`completed`/`failed`, or `retry` with the error as `result` for a call begun with a `retry` policy: replies `retry` with `retry_after_ms`, `yield`, or `failed` with `retries_exhausted`; see [per-call retries](../../docs/execution-primitives.md#per-call-retries)), optional `result`, `receipt_ref` | `worker_journal` |
+| POST `/v1/worker/journal_commit` | Claimed identity, `key`, `outcome` (`completed`/`failed`, or `retry` with the error as `result` and optional `retry_after_ms` (0–86400000, the least the provider asked to wait) for a call begun with a `retry` policy: waits that or the policy's backoff, whichever is longer, and replies `retry` with `retry_after_ms`, `yield`, or `failed` with `retries_exhausted`; see [per-call retries](../../docs/execution-primitives.md#per-call-retries)), optional `result`, `receipt_ref` | `worker_journal` |
 | GET `/v1/runs/{id}/steps/{step}/journal` | One step's journal entries (application credentials) | `read` |
 | GET `/v1/runs/{id}/steps/{step}/replay` | The step's recorded attempt envelope and `step_status`, for [replay checking](../../docs/worker-versioning.md#checking-a-change-against-recorded-runs) | `read` |
 | POST `/v1/runs/{id}/steps/{step}/replay-check` | `requested` (keys asked so far) and `request` (a journal begin without identity): the recorded answer, or `state` `stop` with `reason` `frontier` or `diverged` (`divergence`: `key`, `reason`, `recorded`); or `done: true`: `status` and `divergences` (`not_requested`). Writes nothing | `read` |

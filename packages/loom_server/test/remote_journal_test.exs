@@ -1084,6 +1084,106 @@ defmodule Loom.Server.RemoteJournalTest do
     end)
   end
 
+  # A worker that died: Loom replaces the attempt, as it does when a lease lapses.
+  defp lost(attempt),
+    do:
+      Map.merge(attempt, %{
+        "outcome" => "uncertain",
+        "output" => %{"reason" => "executor_failed"},
+        "receipt_ref" => "lost"
+      })
+
+  test "a failed call waits as long as the provider asked, also on a replacement worker", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+    policy = %{"max_attempts" => 3, "initial_delay_ms" => 10}
+    fields = %{"key" => "model", "effect" => "read_only", "input" => %{}}
+    call = Map.merge(fields, %{"retry" => policy, "wait_ms" => 5000})
+    limited = %{"type" => "RateLimited", "message" => "429"}
+
+    commit =
+      &Map.merge(&1, %{
+        "key" => "model",
+        "outcome" => "retry",
+        "result" => limited,
+        "retry_after_ms" => &2
+      })
+
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, Map.merge(first, call))
+
+    # Only a whole number of milliseconds up to a day, and only on a retry.
+    for bad <- [-1, 86_400_001, 1.5, "5"],
+        do: assert({:error, %{status: 422}} = W.journal_commit(c.worker, commit.(first, bad)))
+
+    assert {:error, %{status: 422}} =
+             W.journal_commit(c.worker, %{commit.(first, 5) | "outcome" => "completed"})
+
+    # Longer than the policy's 10 ms; the refused commits did not count as tries.
+    asked = System.monotonic_time(:millisecond)
+
+    assert {:ok, %{"state" => "retry", "retry_after_ms" => 2500}} =
+             W.journal_commit(c.worker, commit.(first, 2500))
+
+    assert {:ok, %{"entries" => [%{"tries" => 1}]}} = Loom.Client.journal(c.app, c.id, "draft")
+
+    # The worker dies while it waits: its replacement waits out the rest.
+    assert {:ok, _} = W.complete(c.worker, lost(first))
+    second = claim(c, 2)
+    assert {:ok, _} = W.start(c.worker, second)
+
+    assert {:ok, %{"state" => "retry", "retry_after_ms" => left}} =
+             W.journal_begin(c.worker, Map.merge(second, call))
+
+    assert left in 1..2500
+    Process.sleep(left)
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, Map.merge(second, call))
+    assert System.monotonic_time(:millisecond) - asked >= 2500
+
+    # The policy's own backoff applies when it is longer.
+    assert {:ok, %{"state" => "retry", "retry_after_ms" => 20}} =
+             W.journal_commit(c.worker, commit.(second, 1))
+  end
+
+  test "a worker lost right after a call's long wait began does not cut it short", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+
+    call = %{
+      "key" => "model",
+      "effect" => "read_only",
+      "input" => %{},
+      "retry" => %{"max_attempts" => 3, "initial_delay_ms" => 10},
+      "wait_ms" => 100
+    }
+
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, Map.merge(first, call))
+
+    assert {:ok, %{"state" => "yield"}} =
+             W.journal_commit(
+               c.worker,
+               Map.merge(first, %{
+                 "key" => "model",
+                 "outcome" => "retry",
+                 "result" => %{},
+                 "retry_after_ms" => 2000
+               })
+             )
+
+    asked = System.monotonic_time(:millisecond)
+
+    # It never reports the pause. The replacement is told to pause too.
+    assert {:ok, _} = W.complete(c.worker, lost(first))
+    second = claim(c, 2)
+    assert {:ok, _} = W.start(c.worker, second)
+    assert {:ok, %{"state" => "yield"}} = W.journal_begin(c.worker, Map.merge(second, call))
+    assert {:ok, _} = W.complete(c.worker, yielded(second, "model"))
+
+    third = claim(c, 3)
+    assert System.monotonic_time(:millisecond) - asked >= 1900
+    assert {:ok, _} = W.start(c.worker, third)
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, Map.merge(third, call))
+  end
+
   test "a remote worker asks a question that a person answers over HTTP", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)

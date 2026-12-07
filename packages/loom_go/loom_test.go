@@ -294,6 +294,43 @@ func TestAskSendsTheQuestionAndReturnsTheAnswer(t *testing.T) {
 	}
 }
 
+func TestAFailedCallReportsHowLongTheProviderAskedToWait(t *testing.T) {
+	f, client := setup(t)
+	c := attempt(t, client, "a1")
+	header := func(k, v string) time.Duration { h := http.Header{}; h.Set(k, v); return RetryAfter(h) }
+	for i, test := range []struct {
+		err  error
+		want any
+	}{
+		{&Failed{Output: "429", RetryAfter: 1500 * time.Millisecond}, float64(1500)},
+		{fmt.Errorf("model: %w", &Failed{RetryAfter: header("Retry-After", "30")}), float64(30_000)},
+		{&Failed{RetryAfter: header("Retry-After-Ms", "1200")}, float64(1200)},
+		{&Failed{RetryAfter: time.Microsecond}, float64(1)},
+		{&Failed{RetryAfter: 48 * time.Hour}, float64(86_400_000)},
+		{&Failed{RetryAfter: header("Retry-After", "soon")}, nil},
+		{&Failed{RetryAfter: header("Retry-After", "-5")}, nil},
+		{errors.New("down"), nil},
+	} {
+		f.commitReplies = []map[string]any{{"state": "retry", "retry_after_ms": 1}}
+		runs := 0
+		_, err := Step(c, fmt.Sprintf("call-%d", i), ReadOnly, func(StepInfo) (int, error) {
+			if runs++; runs == 1 {
+				return 0, test.err
+			}
+			if got := f.bodies["journal_commit"]["retry_after_ms"]; got != test.want {
+				t.Errorf("%v: sent %v, want %v", test.err, got, test.want)
+			}
+			return 1, nil
+		}, StepOptions{Retry: &RetryPolicy{MaxAttempts: 2}})
+		if err != nil || runs != 2 {
+			t.Fatalf("%v: err %v runs %d", test.err, err, runs)
+		}
+	}
+	if d := header("Retry-After", time.Now().Add(time.Minute).UTC().Format(http.TimeFormat)); d < 55*time.Second || d > time.Minute {
+		t.Fatalf("date %v", d)
+	}
+}
+
 func TestStepRetriesByItsOwnPolicyUntilLoomSaysNo(t *testing.T) {
 	f, client := setup(t)
 	f.commitReplies = []map[string]any{{"state": "retry", "retry_after_ms": 1}, {"state": "retry", "retry_after_ms": 1},

@@ -132,7 +132,7 @@ update(A, O, C, Cmd, P, E) ->
                 true ->
                     I = maps:get(intent, E#execution.result),
                     Request = maps:with([key, kind, effect, input, duration_ms, until_unix_ms, signal_name, timeout_ms,
-                        child, detached, keys, event_type, filter, outcome, result, receipt_ref, output_schema, question, answer_schema, signal_schema,
+                        child, detached, keys, event_type, filter, outcome, result, receipt_ref, retry_after_ms, output_schema, question, answer_schema, signal_schema,
                         limiter, limit_key, units, wait_ms, acquired_key, store, memory_key, value, expected_revision, branches, prefix, 'after', ttl_ms, limit, name, comment, cache, circuit_breaker, compensate, retry], Cmd),
                     case Journal of
                         journal_begin ->
@@ -447,7 +447,7 @@ valid(A, C, Cmd) when is_map(Cmd) ->
     Optional = case A of complete -> [usage_microunits, progress, retryable, retry_after_ms, push];
         journal_begin -> [effect, input, kind, duration_ms, until_unix_ms, signal_name, timeout_ms, child, detached, keys, event_type, filter, output_schema, question, answer_schema, signal_schema,
             limiter, limit_key, units, wait_ms, acquired_key, store, memory_key, value, expected_revision, branches, prefix, 'after', ttl_ms, limit, name, comment, cache, circuit_breaker, compensate, retry];
-        journal_commit -> [result, receipt_ref]; stream_emit -> [data]; claim -> [labels, worker_instance, build_id]; pending -> [labels, worker_instance, build_id]; _ -> [] end,
+        journal_commit -> [result, receipt_ref, retry_after_ms]; stream_emit -> [data]; claim -> [labels, worker_instance, build_id]; pending -> [labels, worker_instance, build_id]; _ -> [] end,
     lists:member(A, [pending, claim, start, heartbeat, complete, status, runtime_prepare, runtime_bound, runtime_stopped, runtime_status, journal_begin, journal_commit, stream_emit, metadata]) andalso
         element(1, loom_protocol:validate(context, C)) =:= ok andalso
         lists:all(fun(K) -> maps:is_key(K, Cmd) end, Keys) andalso

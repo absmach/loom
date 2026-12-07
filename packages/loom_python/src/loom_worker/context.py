@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import email.utils
 import inspect
+import math
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
@@ -57,7 +59,8 @@ class Failed(Exception):
     """Raise from a handler to report a definite failure.
 
     ``retryable=False`` makes the failure final even under a step retry policy;
-    ``retry_after_ms`` asks Loom to wait at least that long before a retry.
+    ``retry_after_ms`` asks Loom to wait at least that long before a retry. Raised
+    inside a ``step`` with a ``retry`` policy, it sets that call's wait instead.
     """
 
     def __init__(self, output: Any = None, retryable: Optional[bool] = None,
@@ -228,6 +231,12 @@ class Context:
         recorded failed and ``StepError`` is raised with ``{"reason":
         "retries_exhausted", "tries", "error": {"type", "message"}}``, which the code
         may catch. A ``StepFailure`` is not retried. Not for ``uncertain_mutation``.
+
+        A provider's "try again in N seconds" is respected: the wait is never shorter
+        than the error's ``retry_after_ms`` (``raise Failed(..., retry_after_ms=n)``), or
+        the ``Retry-After`` header of the HTTP response the error carries
+        (``error.response.headers`` or ``error.headers``, as in httpx, requests and the
+        model providers' libraries).
         """
         while True:
             state, value = self._open(key, effect, input, reconcile, cache, circuit_breaker, wait_ms,
@@ -337,9 +346,11 @@ class Context:
         """Report that the call raised; wait out its backoff, or end the attempt
         (``Yield``) for a long one, or raise ``StepError`` when no tries are left."""
         described = {"type": type(error).__name__, "message": str(error)[:2000]}
-        reply = self._post("/v1/worker/journal_commit",
-                                  {**self.identity, "key": key, "outcome": "retry",
-                                   "result": self.codec.encode(described)})
+        body = {**self.identity, "key": key, "outcome": "retry", "result": self.codec.encode(described)}
+        asked = _retry_after_ms(error)
+        if asked is not None:
+            body["retry_after_ms"] = asked
+        reply = self._post("/v1/worker/journal_commit", body)
         if reply["state"] == "retry":
             self._wait(reply["retry_after_ms"])
         elif reply["state"] == "yield":
@@ -773,6 +784,38 @@ def _takes_two(fn: Callable[..., Any]) -> bool:
     except (TypeError, ValueError):
         return False
     return len(params) == 2
+
+
+def _retry_after_ms(error: BaseException) -> Optional[int]:
+    """The least a failed call's error asks to wait, or None: its ``retry_after_ms``,
+    else the ``Retry-After`` header of the HTTP response it carries."""
+    try:
+        asked = getattr(error, "retry_after_ms", None)
+        if asked is None:
+            headers = getattr(getattr(error, "response", None), "headers", None)
+            if headers is None:
+                headers = getattr(error, "headers", None)
+            asked = _header_ms(headers)
+        if asked is None or isinstance(asked, bool) or not asked > 0:
+            return None
+        return math.ceil(min(asked, 86_400_000))
+    except Exception:  # any library's error object: what it says is only a hint
+        return None
+
+
+def _header_ms(headers: Any) -> Optional[float]:
+    if headers is None:
+        return None
+    exact = headers.get("retry-after-ms") or headers.get("Retry-After-Ms")
+    if exact:
+        return float(exact)
+    value = headers.get("retry-after") or headers.get("Retry-After")
+    if not value:
+        return None
+    try:
+        return float(value) * 1000
+    except ValueError:
+        return (email.utils.parsedate_to_datetime(value).timestamp() - time.time()) * 1000
 
 
 def _takes_argument(fn: Callable[..., Any]) -> bool:

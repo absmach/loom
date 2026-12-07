@@ -1,5 +1,6 @@
 """Journal and completion semantics against a fake transport (no server needed)."""
 
+import email.utils
 import json
 import logging
 import os
@@ -164,6 +165,45 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(ctx.ask("note", "Anything?"), (False, None))
         self.assertNotIn("answer_schema", client.calls[1][1])
         self.assertEqual(client.calls[1][1]["timeout_ms"], 604_800_000)
+
+    def test_a_failed_call_reports_how_long_the_provider_asked_to_wait(self):
+        class ProviderError(Exception):
+            def __init__(self, headers):
+                super().__init__("429")
+                self.response = type("Response", (), {"headers": headers})()
+
+        class HeadersError(Exception):
+            headers = {"Retry-After": "2"}
+
+        in_a_minute = email.utils.formatdate(time.time() + 60, usegmt=True)
+        for error, expected in [
+            (Failed({"reason": "rate_limited"}, retry_after_ms=1500), 1500),
+            (Failed({}, retry_after_ms=10**12), 86_400_000),
+            (ProviderError({"retry-after": "30"}), 30_000),
+            (ProviderError({"retry-after": "0.0005"}), 1),
+            (ProviderError({"retry-after": "30", "retry-after-ms": "1200"}), 1200),
+            (ProviderError({"retry-after": in_a_minute}), range(55_000, 61_000)),
+            (HeadersError(), 2000),
+            # Nothing usable: the policy's own backoff applies.
+            (ProviderError({"retry-after": "soon"}), None),
+            (ProviderError({"retry-after": "-1"}), None),
+            (ProviderError({"retry-after": "nan"}), None),
+            (ProviderError({}), None),
+            (ProviderError("no mapping"), None),
+            (ValueError("down"), None),
+        ]:
+            client = FakeClient([{"state": "new"}, {"state": "yield"}])
+
+            def call():
+                raise error
+
+            with self.assertRaises(Yield):
+                Context(client, IDENTITY, {}).step("model", "billable", call, retry={"max_attempts": 2})
+            sent = client.calls[1][1].get("retry_after_ms")
+            if isinstance(expected, range):
+                self.assertIn(sent, expected)
+            else:
+                self.assertEqual(sent, expected, repr(error))
 
     def test_a_call_with_a_retry_policy_runs_again_until_loom_says_no(self):
         exhausted = {"reason": "retries_exhausted", "tries": 2, "error": {"type": "ValueError", "message": "down"}}

@@ -375,6 +375,32 @@ test("a call with a retry policy runs again after it throws, until Loom says no"
   assert.deepEqual(client.calls[1][1], { ...IDENTITY, key: "send", outcome: "retry", result: { type: "Error", message: "down" } });
 });
 
+test("a failed call reports how long the provider asked to wait", async () => {
+  const error = (fields) => Object.assign(new Error("429"), fields);
+  const date = new Date(Date.now() + 60_000).toUTCString();
+  for (const [thrown, expected] of [
+    [new Failed({ reason: "rate_limited" }, { retryAfterMs: 1500 }), 1500],
+    [new Failed({}, { retryAfterMs: 1e12 }), 86_400_000],
+    [error({ responseHeaders: { "retry-after": "30" } }), 30_000],
+    [error({ headers: new Headers({ "Retry-After": "2" }) }), 2000],
+    [error({ response: { headers: { "Retry-After": "30", "Retry-After-Ms": "1200" } } }), 1200],
+    [error({ headers: { "retry-after": date } }), (ms) => ms > 55_000 && ms <= 60_000],
+    // Nothing usable: the policy's own backoff applies.
+    [error({ headers: { "retry-after": "soon" } }), undefined],
+    [error({ headers: { "retry-after": "-1" } }), undefined],
+    [error({ headers: {} }), undefined],
+    [Object.defineProperty(new Error("429"), "headers", { get() { throw new Error("gone"); } }), undefined],
+    [new Error("down"), undefined],
+  ]) {
+    const client = new FakeClient([{ state: "new" }, { state: "yield" }]);
+    await assert.rejects(new Context(client, IDENTITY, {}).step("model", "billable", () => { throw thrown; },
+      { retry: { maxAttempts: 2 } }), isYield);
+    const sent = client.calls[1][1].retry_after_ms;
+    if (typeof expected === "function") assert.ok(expected(sent), String(sent));
+    else assert.equal(sent, expected);
+  }
+});
+
 test("a retried call that then succeeds is committed; a long backoff yields", async () => {
   const ok = new FakeClient([{ state: "new" }, { state: "retry", retry_after_ms: 1 }, { state: "retry", retry_after_ms: 1 },
     { state: "new" }, { state: "completed" }]);

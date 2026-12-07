@@ -1,3 +1,15 @@
+defmodule Loom.Journal.RetryAfter do
+  @moduledoc """
+  Raise inside a journaled call with a `retry:` policy when the provider said how
+  long to wait, for example in a 429's `Retry-After`:
+
+      raise Loom.Journal.RetryAfter, retry_after_ms: 30_000, message: "rate limited"
+
+  Loom waits that long (at most 24 hours), or the policy's backoff if it is longer.
+  """
+  defexception [:retry_after_ms, message: "the provider asked to try again later"]
+end
+
 defmodule Loom.Journal do
   @moduledoc """
   Durable sub-steps inside a journaled operation (agent step contract).
@@ -786,7 +798,9 @@ defmodule Loom.Journal do
   are left the call is recorded failed and `step` returns `{:error, %{"reason" =>
   "retries_exhausted", "tries" => n, "error" => %{"type", "message"}}}`. A returned
   `{:error, _}` is the code's decision and is not retried. Not for
-  `:uncertain_mutation` calls.
+  `:uncertain_mutation` calls. To respect a provider's "try again in N seconds",
+  raise `Loom.Journal.RetryAfter` (or any exception with an integer
+  `retry_after_ms` field): the wait is then never shorter than that.
   """
   def step(options, key, effect, input, fun, opts)
       when (is_function(fun, 0) or is_function(fun, 1)) and is_list(opts) do
@@ -940,7 +954,18 @@ defmodule Loom.Journal do
         "message" => String.slice(Exception.message(exception), 0, 2000)
       }
 
-      case journal.(%{action: :commit, key: key, outcome: :retry, result: error}) do
+      commit = %{action: :commit, key: key, outcome: :retry, result: error}
+
+      commit =
+        case exception do
+          %{retry_after_ms: ms} when is_integer(ms) and ms > 0 ->
+            Map.put(commit, :retry_after_ms, min(ms, 86_400_000))
+
+          _ ->
+            commit
+        end
+
+      case journal.(commit) do
         {:ok, %{state: :retry, retry_after_ms: ms}} ->
           Process.sleep(ms)
           step(options, key, effect, input, fun, opts)

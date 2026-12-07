@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"net/http"
 	"net/url"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -402,11 +405,45 @@ type StepOptions struct {
 // not repeated and its attempts are not used up. When no tries are left the call
 // is recorded failed and Step returns a *StepError with reason
 // "retries_exhausted", "tries" and "error" ({"type", "message"}).
+//
+// The wait is never shorter than the RetryAfter of a *Failed the call returns:
+// return &Failed{Output: err.Error(), RetryAfter: loom.RetryAfter(resp.Header)}
+// respects a provider's "try again in N seconds".
 type RetryPolicy struct {
 	MaxAttempts   int
 	InitialDelay  time.Duration
 	BackoffFactor int
 	MaxDelay      time.Duration
+}
+
+// RetryAfter reads how long an HTTP response asks to wait before another request
+// (its Retry-After header, in seconds or as a date); zero when it does not say.
+func RetryAfter(h http.Header) time.Duration {
+	if ms, err := strconv.ParseFloat(h.Get("Retry-After-Ms"), 64); err == nil {
+		return boundedWait(ms)
+	}
+	value := h.Get("Retry-After")
+	if s, err := strconv.ParseFloat(value, 64); err == nil {
+		return boundedWait(s * 1000)
+	}
+	if at, err := http.ParseTime(value); err == nil {
+		return boundedWait(float64(time.Until(at).Milliseconds()))
+	}
+	return 0
+}
+
+const maxRetryAfter = 24 * time.Hour
+
+func boundedWait(ms float64) time.Duration {
+	if !(ms > 0) {
+		return 0
+	}
+	return time.Duration(math.Min(ms, float64(maxRetryAfter.Milliseconds())) * float64(time.Millisecond))
+}
+
+// retryAfterMs rounds up, so a short wait is not sent as none.
+func retryAfterMs(d time.Duration) int64 {
+	return int64((min(d, maxRetryAfter) + time.Millisecond - 1) / time.Millisecond)
 }
 
 // retry reports that the call failed: it waits out a short backoff here (nil),
@@ -422,6 +459,10 @@ func (c *Context) retry(key string, failure error) error {
 		return err
 	}
 	body := map[string]any{"key": key, "outcome": "retry", "result": encoded}
+	var failed *Failed
+	if errors.As(failure, &failed) && failed.RetryAfter > 0 {
+		body["retry_after_ms"] = retryAfterMs(failed.RetryAfter)
+	}
 	for k, v := range c.identity {
 		body[k] = v
 	}

@@ -663,6 +663,7 @@ schema_attached(Store, Envelope, Key, Schema) ->
 %% `wait_ms` happen in the worker; longer ones pause the step like a sleep. Not
 %% for uncertain mutations: an exception does not say whether the effect
 %% happened (reconcile settles those).
+-define(MAX_RETRY_AFTER_MS, 86400000).
 -define(RETRY_FIELDS, [max_attempts, initial_delay_ms, backoff_factor, max_delay_ms]).
 retry_policy(null, _) -> none;
 retry_policy(P, Wait) when is_map(P), is_integer(Wait), Wait >= 0, Wait =< 60000 ->
@@ -1255,10 +1256,21 @@ resolve(Store, Id, #{status := Status} = D, Attempt, _, _) when Status =:= compl
     {ok, (maps:with([wait_outcome], D))#{state => Status, result => maps:get(result, D),
         reused => maps:get(attempt_id, D) =/= Attempt}};
 %% A call between tries (it raised and its retry policy lets it run again): this
-%% attempt runs it, once its backoff has passed; it is not a lost call.
-resolve(Store, Id, #{status := open, retrying := true} = D, Attempt, Generation, _) ->
-    case maps:get(retry_at_unix_ms, D) - loom_clock:now_ms() of
-        Left when Left > 0, map_get(attempt_id, D) =:= Attempt -> {ok, #{state => retry, retry_after_ms => Left}};
+%% attempt runs it, once its backoff has passed; it is not a lost call. That
+%% holds for an attempt replacing a lost one too: the provider that asked for
+%% the wait does not know the worker changed.
+resolve(Store, {W, T, Key} = Id, #{status := open, retrying := true} = D, Attempt, Generation, _) ->
+    Began = maps:get(began_at_unix_ms, D),
+    Wait = case loom_store:get(Store, journal_entries, {W, T, <<Key/binary, "#retry">>}) of
+        %% This try's pause. Once it is over the call runs, also when its timer
+        %% was moved earlier than `retry_at_unix_ms`.
+        {ok, #journal_entry{data = #{began_at_unix_ms := Paused, status := Status}}} when Paused >= Began ->
+            case Status of waiting -> yield; _ -> 0 end;
+        _ -> maps:get(retry_at_unix_ms, D) - loom_clock:now_ms()
+    end,
+    case Wait of
+        yield -> {ok, #{state => yield}};
+        Left when Left > 0 -> {ok, #{state => retry, retry_after_ms => Left}};
         _ ->
             put(Store, Id, (maps:remove(retrying, D))#{attempt_id => Attempt, generation => Generation,
                 began_at_unix_ms => loom_clock:now_ms()}),
@@ -1284,14 +1296,16 @@ unknown(Policy) -> {ok, #{state => unknown, on_unresolved => maps:get(on_unresol
 %% The call raised and has a retry policy: count the try, then answer `retry`
 %% (wait in the worker and run it again), `yield` (the step sleeps out a longer
 %% backoff) or, when no tries are left, record it failed with `retries_exhausted`.
+%% `retry_after_ms` is the least the provider asked to wait; the policy's backoff
+%% applies when that is longer.
 commit(Options, Envelope, #{key := Key, outcome := retry} = Request) ->
-    Error = maps:get(result, Request, null),
-    case {valid_key(Key), bounded(Error)} of
+    Error = maps:get(result, Request, null), After = maps:get(retry_after_ms, Request, 0),
+    case {valid_key(Key) andalso is_integer(After) andalso After >= 0 andalso After =< ?MAX_RETRY_AFTER_MS, bounded(Error)} of
         {true, {ok, _}} ->
             Store = loom_services:store(Options),
             Reply = loom_store:transaction(Store, fun() ->
                 case current(Store, Options, Envelope) of
-                    {ok, E} -> retry_current(Options, Store, Envelope, E, Key, Error);
+                    {ok, E} -> retry_current(Options, Store, Envelope, E, Key, Error, After);
                     Other -> Other
                 end
             end),
@@ -1301,7 +1315,8 @@ commit(Options, Envelope, #{key := Key, outcome := retry} = Request) ->
         _ -> err(invalid_request)
     end;
 commit(Options, Envelope, #{key := Key, outcome := Outcome} = Request)
-        when Outcome =:= completed; Outcome =:= failed; Outcome =:= uncertain ->
+        when not is_map_key(retry_after_ms, Request),
+            (Outcome =:= completed orelse Outcome =:= failed orelse Outcome =:= uncertain) ->
     Result = maps:get(result, Request, null),
     Receipt = maps:get(receipt_ref, Request, null),
     case {valid_key(Key), bounded(Result), Receipt =:= null orelse valid_key(Receipt)} of
@@ -1361,7 +1376,7 @@ commit_current(Options, Store, Envelope, E, Key, Outcome, Result, Receipt, Size)
         {error, not_found} -> err(journal_entry_missing)
     end.
 
-retry_current(Options, Store, Envelope, E, Key, Error) ->
+retry_current(Options, Store, Envelope, E, Key, Error, After) ->
     Id = id(Envelope, Key), Attempt = E#execution.id,
     case loom_store:get(Store, journal_entries, Id) of
         %% A resent commit (a lost reply) gets the same answer; the try is counted once.
@@ -1381,7 +1396,7 @@ retry_current(Options, Store, Envelope, E, Key, Error) ->
                         Refused -> Refused
                     end;
                 false ->
-                    Delay = retry_delay(P, Tries),
+                    Delay = max(retry_delay(P, Tries), After),
                     put(Store, Id, Tried#{retrying => true, retry_at_unix_ms => loom_clock:now_ms() + Delay}),
                     case D of
                         #{circuit_breaker := Breaker} ->

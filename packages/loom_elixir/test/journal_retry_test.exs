@@ -36,9 +36,11 @@ defmodule LoomJournalRetryTest do
           fn ->
             :counters.add(c, 2, 1)
 
-            if :counters.get(c, 2) <= input["fail"],
-              do: raise("provider down"),
-              else: {:ok, "sent"}
+            cond do
+              :counters.get(c, 2) > input["fail"] -> {:ok, "sent"}
+              ms = input["asked_ms"] -> raise(Loom.Journal.RetryAfter, retry_after_ms: ms)
+              true -> raise("provider down")
+            end
           end,
           retry: retry,
           wait_ms: input["wait_ms"]
@@ -141,6 +143,21 @@ defmodule LoomJournalRetryTest do
 
     assert_receive {:attempt, _}
     refute_receive {:attempt, _}, 100
+  end
+
+  test "a call waits as long as the provider asked, past the policy's longest delay", c do
+    retry = %{"max_attempts" => 2, "initial_delay_ms" => 10, "max_delay_ms" => 20}
+    input = %{"retry" => retry, "fail" => 1, "wait_ms" => 10_000, "asked_ms" => 700}
+    began = System.monotonic_time(:millisecond)
+    run = submit(c.i, "asked", input)
+    {:ok, _} = Loom.Testing.await_status(c.i, @context, run, :completed, timeout: 10_000)
+    assert System.monotonic_time(:millisecond) - began >= 700
+    assert :counters.get(c.counters, 2) == 2
+
+    assert %{last_error: %{"type" => "Loom.Journal.RetryAfter", "message" => message}} =
+             entry(c.i, run, "flaky")
+
+    assert message =~ "try again later"
   end
 
   test "a call out of tries is a failure the code handles", %{i: i, counters: c} do

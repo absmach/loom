@@ -495,6 +495,14 @@ in Go do the same.
   `StepFailure` (`{:error, _}` in Elixir) is the code's own answer and is recorded
   at once. The SDK reports the error's type and message, which the journal keeps
   as the call's `last_error`, with `tries` so far and, while it waits, `retry_at_unix_ms`.
+- **"Try again in N seconds":** when the provider says how long to wait, as with a
+  rate limit, Loom waits that long or the policy's delay, whichever is longer (at most
+  24 hours; `max_delay_ms` does not shorten it). In Python and JavaScript this works on
+  its own for an error that carries its HTTP response: the SDK reads `Retry-After`.
+  Otherwise raise `Failed` with `retry_after_ms` (`retryAfterMs`) inside the call,
+  return `&loom.Failed{RetryAfter: loom.RetryAfter(resp.Header)}` in Go, or raise
+  `Loom.Journal.RetryAfter` in Elixir. A worker lost during the wait does not shorten
+  it: its replacement waits out the rest.
 - **Where it waits:** delays up to the call's `wait_ms` (default 10 s, at most 60 s)
   are waited in the worker; a longer one pauses the step under `<key>#retry` (status
   `sleeping`) without holding a worker, and a new attempt runs the call when it is
@@ -511,7 +519,9 @@ in Go do the same.
 
 The dashboard's **Calls** table shows a retried call's failed tries, last error and
 next run. On the wire: `retry` and `wait_ms` on `journal_begin`, and
-`journal_commit` with outcome `retry` and the error as `result`, which replies
+`journal_commit` with outcome `retry`, the error as `result` and an optional
+`retry_after_ms` (0–86,400,000; servers before this version refuse it, so upgrade the
+server before the workers), which replies
 `retry` with `retry_after_ms`, `yield` or `failed`.
 
 ## Step timeouts
