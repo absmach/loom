@@ -29,6 +29,7 @@ defmodule LoomScenarioFuzzTest do
     def worker_build(i, c), do: retry(fn -> Loom.worker_build(i, c) end)
     def stream(i, c, id, options), do: retry(fn -> Loom.stream(i, c, id, options) end)
     def discover(i, c, query), do: retry(fn -> Loom.Workers.discover(i, c, query) end)
+    def read(fun), do: retry(fun)
 
     defp retry(read, deadline \\ nil, backoff \\ 20) do
       deadline = deadline || System.monotonic_time(:millisecond) + 30_000
@@ -3926,6 +3927,7 @@ defmodule LoomScenarioFuzzTest do
     check_schedule_runs(state)
     check_replays(state, snaps)
     check_streams(state, snaps)
+    check_reads(state)
     # Last: replaying runs the code again (its journal calls are answered).
     check_step_replays(state, snaps)
 
@@ -4796,6 +4798,199 @@ defmodule LoomScenarioFuzzTest do
               "#{where} admitted with outstanding #{inspect(capacity)}, limits set #{inspect(state.outstanding)}"
             )
       end
+    end
+  end
+
+  # Every way to read many runs agrees with each run read on its own. Nothing runs
+  # any more; in case something did end meanwhile, the runs must not have moved.
+  defp check_reads(state) do
+    state = discover(state)
+    runs = Map.new(snapshots(state), &{&1.workflow_id, &1})
+    revisions = fn snaps -> Map.new(snaps, &{&1.workflow_id, &1.revision}) end
+    before = :os.system_time(:millisecond) + 1
+    range = [created_from_unix_ms: 0, created_before_unix_ms: before]
+    by_status = runs |> Map.values() |> Enum.frequencies_by(& &1.status)
+
+    problems =
+      read_lists(state, runs, range) ++
+        read_totals(state, runs, range, by_status) ++
+        read_attention(state) ++
+        Enum.flat_map(Map.values(runs), &read_attempts(state, &1)) ++ read_feed(state, runs)
+
+    if problems != [] and revisions.(snapshots(state)) == revisions.(Map.values(runs)),
+      do: fail!(state, "reads disagree:\n  " <> Enum.join(Enum.take(problems, 12), "\n  "))
+  end
+
+  defp read_lists(state, runs, range) do
+    newest =
+      pages(
+        state,
+        &Loom.list(state.i, state.ctx, [order: :created_desc, limit: 7] ++ &1),
+        range,
+        :workflows
+      )
+
+    created = Enum.map(newest, & &1.created_at_unix_ms)
+
+    rows =
+      for row <- newest,
+          snap = runs[row.workflow_id],
+          key <- [
+            :status,
+            :name,
+            :revision,
+            :created_at_unix_ms,
+            :finished_at_unix_ms,
+            :host_run_id
+          ],
+          Map.get(row, key) != Map.get(snap || %{}, key),
+          do:
+            "list row #{row.workflow_id} #{key} #{inspect(Map.get(row, key))}, run #{inspect(snap && Map.get(snap, key))}"
+
+    filtered =
+      for {key, values} <- [
+            status: Enum.uniq(for {_, s} <- runs, do: s.status),
+            name: ["fuzz-shared", "fuzz-child"]
+          ],
+          value <- values,
+          listed =
+            pages(
+              state,
+              &Loom.list(state.i, state.ctx, [order: :created_desc, limit: 50] ++ &1),
+              [{key, value} | range],
+              :workflows
+            ),
+          expected = for({id, s} <- runs, Map.get(s, key) == value, do: id),
+          Enum.sort(Enum.map(listed, & &1.workflow_id)) != Enum.sort(expected),
+          do: "list #{key}=#{value} has #{length(listed)} runs, expected #{length(expected)}"
+
+    same_ids("list", Enum.map(newest, & &1.workflow_id), Map.keys(runs)) ++
+      if(created != Enum.sort(created, :desc), do: ["list is not newest first"], else: []) ++
+      rows ++ filtered
+  end
+
+  defp read_totals(state, runs, range, by_status) do
+    {:ok, all} =
+      Reads.read(fn ->
+        Loom.aggregate(
+          state.i,
+          state.ctx,
+          range ++ [include_usage: true, include_execution: true]
+        )
+      end)
+
+    count = fn by -> by |> Enum.reject(fn {_, n} -> n == 0 end) |> Map.new() end
+    finished = for {_, s} <- runs, is_integer(s.finished_at_unix_ms), do: s.finished_at_unix_ms
+    from = Enum.min(finished, fn -> 0 end)
+    bucket = max(1_000, div(Enum.max(finished, fn -> 0 end) - from, 100) + 1)
+
+    {:ok, history} =
+      Reads.read(fn ->
+        Loom.history(state.i, state.ctx,
+          from_unix_ms: from,
+          before_unix_ms: from + 110 * bucket,
+          bucket_ms: bucket
+        )
+      end)
+
+    # A reused step shows the attempts of the run it was copied from.
+    own =
+      for {_, s} <- runs,
+          step <- s.steps,
+          Map.get(step, :reused) != true,
+          a <- step.attempts,
+          do: a
+
+    own_count =
+      Enum.sum(for {_, s} <- runs, t <- s.steps, Map.get(t, :reused) != true, do: t.attempt_count)
+
+    # Usage is compared when every attempt is shown.
+    whole = own_count == length(own)
+    used = for a <- own, is_integer(a.budget.usage_microunits), do: a.budget.usage_microunits
+    verified = if used == [], do: :null, else: Enum.sum(used)
+
+    for {what, got, expected} <- [
+          {"aggregate total", all.total, map_size(runs)},
+          {"aggregate by_status", count.(all.by_status), by_status},
+          {"aggregate attempts", all.usage[:total_attempts], own_count},
+          {"aggregate usage",
+           if(whole, do: all.usage[:verified_usage_microunits], else: verified), verified},
+          {"history total", history.summary.total, length(finished)},
+          {"history by_status", count.(history.summary.by_status), by_status},
+          {"history buckets", Enum.sum(Enum.map(history.buckets, & &1.total)), length(finished)},
+          {"history unplaced", history.unplaced_terminal_count, 0}
+        ],
+        got != expected,
+        do: "#{what} #{inspect(got)}, the runs say #{inspect(expected)}"
+  end
+
+  # Every run ended and every leftover was settled: nothing needs a person.
+  defp read_attention(state) do
+    {:ok, attention} = Reads.read(fn -> Loom.attention(state.i, state.ctx, limit: 100) end)
+
+    for issue <- attention.issues, do: "attention still has #{inspect(issue, limit: 20)}"
+  end
+
+  # A run read on its own has the last five attempts of each step, and their count.
+  defp read_attempts(state, snap) do
+    rows =
+      pages(
+        state,
+        &Loom.attempts(state.i, state.ctx, snap.workflow_id, [limit: 9] ++ &1),
+        [],
+        :rows
+      )
+
+    listed = for %{attempt: %{attempt_id: _}} = row <- rows, do: {row.step, row.attempt}
+
+    for step <- snap.steps,
+        mine = for({id, a} <- listed, id == step.id, do: {a.attempt_id, a.status}),
+        shown = Enum.map(step.attempts, &{&1.attempt_id, &1.status}),
+        length(mine) != step.attempt_count or
+          Enum.sort(Enum.take(mine, -length(shown))) != Enum.sort(shown),
+        do:
+          "attempts of #{snap.workflow_id}/#{step.id}: #{inspect(mine)}, the run shows " <>
+            "#{inspect(shown)} of #{step.attempt_count}"
+  end
+
+  defp read_feed(state, runs) do
+    feed = pages(state, &Loom.event_feed(state.i, state.ctx, [limit: 100] ++ &1), [], :entries)
+    ids = Enum.map(feed, &{&1.workflow_id, &1.sequence})
+    times = Enum.map(feed, & &1.at_unix_ms)
+
+    expected =
+      for {id, _} <- runs,
+          e <- pages(state, &Loom.events(state.i, state.ctx, id, [limit: 100] ++ &1), [], :events),
+          do: {id, e.sequence}
+
+    same_ids("event feed", ids, expected) ++
+      if(times != Enum.sort(times, :desc), do: ["event feed is not newest first"], else: [])
+  end
+
+  defp same_ids(what, got, expected) do
+    for {problem, ids} <- [
+          repeated: got -- Enum.uniq(got),
+          extra: Enum.uniq(got) -- expected,
+          missing: expected -- got
+        ],
+        ids != [],
+        do: "#{what} #{problem}: #{length(ids)} #{inspect(Enum.take(ids, 3))}"
+  end
+
+  # Every row of a paged read. Events page by sequence, the rest by cursor.
+  defp pages(state, read, options, key, acc \\ []) do
+    case Reads.read(fn -> read.(options) end) do
+      {:ok, %{^key => rows} = page} ->
+        more = Map.get(page, :has_more, Map.get(page, :next_cursor, :null) != :null)
+        at = if key == :events, do: :after_sequence, else: :cursor
+        next = if more, do: [{at, page.next_cursor}]
+
+        if next,
+          do: pages(state, read, Keyword.merge(options, next), key, [rows | acc]),
+          else: [rows | acc] |> Enum.reverse() |> Enum.concat()
+
+      other ->
+        fail!(state, "paged #{key} #{inspect(options)} returned #{inspect(other, limit: 20)}")
     end
   end
 
