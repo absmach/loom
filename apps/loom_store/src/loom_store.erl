@@ -25,7 +25,7 @@
 
 -export([budget_totals/2, held_count/1, correction_receipt_used/2, fold_costs/3]).
 
--export([due_retries/3, due_runs/4, reconciliation_page/3, due_notifications/4, journal_entries/3,
+-export([active_run_ids/1, due_retries/3, due_runs/4, reconciliation_page/3, due_notifications/4, journal_entries/3,
     stream_page/4, stream_stats/2, memory_page/7, memory_expired/3, memory_forget/2]).
 
 -export([workflow_attempt_timings/3]).
@@ -189,6 +189,11 @@ journal_entries({loom_store_pg, _} = H, WorkflowId, TaskId) -> loom_store_pg:jou
 journal_entries(H, WorkflowId, TaskId) ->
     lists:sublist(lists:keysort(#journal_entry.id, list_by(H, journal_entries,
         fun(#journal_entry{id = {W, T, _}}) -> W =:= WorkflowId andalso T =:= TaskId end)), 257).
+
+%% IDs of the runs a process should be driving (loom_run_keeper).
+active_run_ids({loom_store_pg, _} = H) -> loom_store_pg:active_run_ids(H);
+active_run_ids(H) -> [P#project.id || P <- list_by(H, projects,
+    fun(#project{status = S}) -> S =:= active orelse S =:= cancelling end)].
 
 %% Undelivered notifications due at Now, the longest due first, for the instance's
 %% delivery owner: Loom's own (handlers and compensations to start), or alerts.

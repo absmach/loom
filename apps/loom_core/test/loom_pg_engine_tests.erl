@@ -196,6 +196,7 @@ fault_paths() ->
     {ok, Pool} = loom_pg_pool:start(loom_pg_fault_pool, C),
     try
         [uncertain_command(Pool, Mode) || Mode <- [service, caller, timeout]],
+        lost_submission(Pool),
         primary_outage(Pool, C)
     after fault(release), fault(up), loom_pg_pool:stop(Pool) end.
 
@@ -236,6 +237,23 @@ uncertain_command(Pool, Mode) ->
         ?assertMatch({ok, #{revision := 2, max_workers := 2}},
             loom_query:capacity(I, context(), #{schema_version => 1})),
         receive {command_reply, _} -> error(unexpected_reply) after 0 -> ok end
+    after fault(release), stop(I) end.
+
+%% The run is stored, but the process that stored it died not knowing: whoever
+%% submits it again is told it was accepted, so it has to run.
+lost_submission(Pool) ->
+    {ok, I} = loom_instance:start_link(options(<<"lost-submission">>, Pool)), unlink(I),
+    try
+        Command = submission(<<"loom_pg3_hold_commit_reply">>, #{}),
+        Before = fault(arm), Parent = self(),
+        spawn_link(fun() -> Parent ! {submitted, loom_control:submit(I, context(), Command)} end),
+        await(fun() -> case fault(status) of N when N =:= Before + 1 -> {ok, N}; _ -> false end end),
+        _ = fault(release),
+        receive {submitted, Reply} -> ?assertMatch({error, #{code := unavailable}}, Reply)
+        after 12000 -> error(submission_reply_timeout) end,
+        {ok, #{workflow_id := Id}} = loom_control:submit(I, context(), Command),
+        _ = await_status(I, Id, waiting_for_approval),
+        ?assert(is_process_alive(I))
     after fault(release), stop(I) end.
 
 unknown_reply() ->

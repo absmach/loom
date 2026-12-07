@@ -123,8 +123,8 @@ def main(store=False, engine=False, effects=False, outbox=False, remote=False, d
                 try:
                     run('engine', ['rebar3', 'eunit', '--module=loom_pg_engine_tests'], 180)
                     report['held_engine_commit_replies'] = proxy.held_commit_replies
-                    if proxy.held_commit_replies != 3:
-                        raise RuntimeError('Expected three confirmed engine COMMIT replies to be held')
+                    if proxy.held_commit_replies != 4:
+                        raise RuntimeError('Expected four confirmed engine COMMIT replies to be held')
                 finally:
                     proxy.shutdown()
             run('fresh-vm', ['rebar3', 'eunit', '--module=loom_pg_fresh_tests'], 180)

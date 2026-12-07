@@ -15,7 +15,7 @@
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
 -export([workflow_projects/2,workflow_events/2,discovery_runs/3,discovery_events/2]).
 -export([stream_page/4,stream_stats/2,memory_page/7,memory_expired/3,memory_forget/2]).
--export([due_retries/3,due_runs/4,reconciliation_page/3,due_notifications/4,journal_entries/3,remote_page/4,remote_held_count/1,pool_attempts/3,runtime_binding/2]).
+-export([active_run_ids/1,due_retries/3,due_runs/4,reconciliation_page/3,due_notifications/4,journal_entries/3,remote_page/4,remote_held_count/1,pool_attempts/3,runtime_binding/2]).
 
 open(Id,Pool) when is_binary(Id),byte_size(Id)>0,byte_size(Id)=<256 ->
     case loom_pg_tx:active() of true->error({postgres,incompatible_transaction});false->ok end,
@@ -168,6 +168,10 @@ end).
 journal_entries(H,WorkflowId,TaskId) -> read_transaction(H,fun()->
     rows(H,"SELECT payload FROM loom.journal_entries WHERE instance_id=$1 AND workflow_id=$2 AND task_id=$3 "
         "ORDER BY entry_key LIMIT 257",[instance(H),WorkflowId,TaskId])
+end).
+active_run_ids(H) -> read_transaction(H,fun()->
+    {ok,_,Rows}=loom_pg_tx:query(H,"SELECT workflow_id FROM loom.workflows WHERE instance_id=$1 AND status IN ('active','cancelling')",[instance(H)]),
+    [Id||{Id}<-Rows]
 end).
 due_notifications(H,Internal,Now,Limit) when is_boolean(Internal),is_integer(Limit),Limit>0,Limit=<1000 -> read_transaction(H,fun()->
     rows(H,"SELECT payload FROM loom.notifications WHERE instance_id=$1 AND internal=$2 AND due_at_ms<=$3 "

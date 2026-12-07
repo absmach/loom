@@ -109,6 +109,11 @@ boundaries and source/test map. [Runtime admission](../runtime-admission.md) own
 
 ## Database and instance ownership
 
+Each active run has its own supervised process tree. One that keeps crashing ends
+without touching other runs, and the instance's recovery owner starts a process for any
+active run that has none, at most every five seconds and less often for a run that fails
+again (`loom_run_keeper`).
+
 Core schema 21 includes durable workflow/attempt records, step journals, run output streams, durable memory, retained collections,
 command receipts, effects, accounting, schedules and query projections. Typed SQL
 columns/indexes support bounded queries; canonical payloads preserve authoritative
