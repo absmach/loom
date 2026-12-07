@@ -75,6 +75,7 @@ services:
       LOOM_HTTP_IP: 0.0.0.0
       LOOM_SERVICE_PORT: "4117"
       LOOM_AUTHORING_DIRECTORY: /authoring
+      LOOM_WORKFLOWS: /workflows
       LOOM_APP_TOKEN_FILE: /run/secrets/app.token
       LOOM_WORKER_TOKEN_FILE: /run/secrets/worker.token
     volumes:
@@ -85,6 +86,11 @@ services:
       - ./.local/compose/app.token:/run/secrets/app.token:ro
       - ./.local/compose/worker.token:/run/secrets/worker.token:ro
       - ./.local/compose/authoring:/authoring:ro
+      - ${LOOM_WORKFLOWS:-./.local/compose/workflows}:/workflows:ro
+    # Secrets that operations.json names with {"env": "NAME"}.
+    env_file: ./.local/compose/operations.env
+    # It stops when it loses the database, and has to be started again.
+    restart: on-failure
     ports:
       - "127.0.0.1:${LOOM_DASHBOARD_PORT:-4116}:4116"
       - "127.0.0.1:${LOOM_API_PORT:-4117}:4117"

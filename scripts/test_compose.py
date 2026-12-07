@@ -40,6 +40,22 @@ class InitializationTest(unittest.TestCase):
         self.assertFalse((compose.STATE / "runtime.password").exists())
         self.assertEqual((compose.STATE / "receipt.key").read_bytes(), key)
 
+    def test_an_older_stack_gains_the_workflows_folder_and_keeps_the_chosen_one(self):
+        compose.initialize()
+        (compose.STATE / "workflows").rmdir()
+        (compose.STATE / "operations.env").unlink()
+        compose.initialize()
+        self.assertTrue((compose.STATE / "workflows").is_dir())
+        self.assertEqual((compose.STATE / "operations.env").stat().st_mode & 0o077, 0)
+        before = (compose.STATE / "compose.env").read_text()
+        first, second = compose.STATE / "workflows", compose.STATE / "authoring"
+        compose.use_workflows(first)
+        compose.use_workflows(second)
+        compose.initialize()
+        self.assertEqual((compose.STATE / "compose.env").read_text(), before + f"LOOM_WORKFLOWS={second}\n")
+        with self.assertRaisesRegex(SystemExit, "No workflows folder"):
+            compose.use_workflows(compose.STATE / "missing")
+
     def test_partial_initialization_is_not_overwritten(self):
         compose.STATE.mkdir()
         key = compose.STATE / "receipt.key"
