@@ -4,10 +4,6 @@ defmodule DashboardHost.Policy do
     DashboardHost.Service.authorize_worker(action, context, resource)
   end
 
-  def authorize(action, %{actor: %{authority_ref: "compose-app"}} = context, resource, _) do
-    DashboardHost.Service.authorize_app(action, context, resource)
-  end
-
   def authorize(
         action,
         %{
@@ -90,11 +86,6 @@ defmodule DashboardHost.Policy do
       ] and
           not Application.get_env(:dashboard_host, :allow_native_actions, true) ->
         :deny
-
-      # The evidence rules below are the samples'. A mounted workflow's operations
-      # have no fixture to check against: the member's role decides.
-      DashboardHost.Service.folder_operation?(resource) ->
-        :allow
 
       action == :repair ->
         %{envelope: envelope, result: result} = resource.evidence

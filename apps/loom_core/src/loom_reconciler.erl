@@ -76,10 +76,13 @@ prepare(Action, Options, Context, Command, Capacity) ->
                     {ok, Digest} = loom_protocol:digest(Action, Command),
                     Store = loom_services:store(Options),
                     %% Module loading can run a host on_load function. Keep it
-                    %% outside the retryable transaction and scope it to the target.
+                    %% outside the retryable transaction and scope it to the target. A
+                    %% module the host no longer registers is never loaded.
                     case loom_store:get(Store, executions, maps:get(attempt_id, Command)) of
                         {ok, #execution{project_id = PId, result = #{adapter := #{module := Module}}}}
-                                when PId =:= P#project.id, is_atom(Module) -> _ = code:ensure_loaded(Module);
+                                when PId =:= P#project.id, is_atom(Module) ->
+                            Registered = [M || #{module := M} <- maps:values(loom_operations:all(Options))],
+                            _ = lists:member(Module, Registered) andalso code:ensure_loaded(Module);
                         _ -> ok
                     end,
                     loom_store:transaction(Store, fun() ->

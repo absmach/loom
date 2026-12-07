@@ -131,6 +131,46 @@ defmodule LoomInboxTest do
              Loom.send_message(i, @context, %{workflow_id: run, message_id: "d", value: 1})
   end
 
+  # Changes the run's revision all the time `fun` runs, as a busy run does.
+  defp while_moving(i, run, fun) do
+    mover =
+      Task.async(fn ->
+        Enum.reduce_while(1..10_000, nil, fn k, _ ->
+          command = &%{schema_version: 1, command_id: &1, workflow_id: run, reason: "move"}
+          id = System.unique_integer([:positive])
+          Loom.pause(i, @context, command.("p-#{id}-#{k}"))
+          Loom.unpause(i, @context, command.("u-#{id}-#{k}"))
+          if stopped?(), do: {:halt, :ok}, else: {:cont, nil}
+        end)
+      end)
+
+    Process.sleep(20)
+    result = fun.()
+    Process.sleep(50)
+    send(mover.pid, :stop)
+    Task.await(mover, 30_000)
+    result
+  end
+
+  defp stopped? do
+    receive do
+      :stop -> true
+    after
+      0 -> false
+    end
+  end
+
+  # An accepted message wakes the step waiting for it, also when the run's
+  # revision moves on while it is delivered.
+  test "a message wakes a step in a run whose revision keeps moving", %{i: i} do
+    for n <- 1..12 do
+      run = run!(i, "agent.chat", "moving-#{n}")
+      await_step(i, run, :waiting_signal)
+      while_moving(i, run, fn -> send!(i, run, "bye", "bye") end)
+      {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 5_000)
+    end
+  end
+
   test "a receive times out without a message", %{i: i} do
     run = run!(i, "agent.chat", "chat2", %{"timeout_ms" => 200})
     {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 10_000)

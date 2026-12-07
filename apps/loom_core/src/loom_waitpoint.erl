@@ -16,30 +16,27 @@ create(Store, Envelope, SignalName) ->
         data = #{version => 1, workflow_id => W, step_id => Step, signal_name => SignalName}}),
     Token.
 
-%% Deliver `Value` as the token's signal. Retries a concurrent revision change.
+%% Deliver `Value` as the token's signal, whatever revision the run is at.
+%% Completing it again with the same value answers as the first time.
 complete(Instance, Token, Value) when is_binary(Token), byte_size(Token) =< 128 ->
     loom_api:command(fun() ->
         Options = loom_instance:options(Instance),
         Store = loom_services:store(Options),
         case loom_store:get(Store, capacity_controls, {waitpoint, Token}) of
             {ok, #capacity_control{data = #{workflow_id := W, step_id := Step, signal_name := Name}}} ->
-                deliver(Instance, Store, W, Step, Name, Token, Value, 3);
+                deliver(Options, Store, W, Step, Name, Token, Value);
             _ -> loom_workflow:error_result(waitpoint_not_found)
         end
     end);
 complete(_, _, _) -> loom_workflow:error_result(waitpoint_not_found).
 
-deliver(Instance, Store, W, Step, Name, Token, Value, Tries) ->
+deliver(Options, Store, W, Step, Name, Token, Value) ->
     case loom_store:get(Store, projects, W) of
         {ok, P} ->
             Meta = loom_workflow:metadata(P),
             Command = #{schema_version => 1, workflow_id => W, step_id => Step, signal_name => Name, value => Value,
-                expected_revision => maps:get(revision, Meta),
                 command_id => <<"wp-", (binary:encode_hex(crypto:hash(sha256, Token), lowercase))/binary>>},
-            case loom_control:signal(Instance, maps:get(context, Meta), Command) of
-                {error, #{code := stale_revision}} when Tries > 1 ->
-                    deliver(Instance, Store, W, Step, Name, Token, Value, Tries - 1);
-                Reply -> Reply
-            end;
+            {loom_service, Registry, _} = maps:get(job_sup, Options),
+            loom_control:deliver(signal, Registry, Options, maps:get(context, Meta), Command);
         _ -> loom_workflow:error_result(waitpoint_not_found)
     end.

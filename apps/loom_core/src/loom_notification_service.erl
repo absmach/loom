@@ -4,6 +4,12 @@
 %% after the adapter returns but before the record commits redelivers the same
 %% notification id. Failures back off exponentially; after max_attempts the
 %% record is kept as `failed`. A notification never changes workflow state.
+%%
+%% Loom's own records start a failure handler or a compensation run, or stop the
+%% children of a run that ended. They share
+%% the queue but not its fate: they go first, again after each call to the
+%% adapter (so one waits for at most one slow call), and are retried until they
+%% succeed, whatever max_attempts says. Given up on, work would stay undone.
 -module(loom_notification_service).
 -behaviour(gen_server).
 -include_lib("loom_store/include/loom_store.hrl").
@@ -37,9 +43,11 @@ handle_call(_, _, State) -> {reply, {error, unknown_call}, State}.
 handle_cast(nudge, State) -> {noreply, schedule(0, State)};
 handle_cast(_, State) -> {noreply, State}.
 
-handle_info(poll, State) ->
-    {_, Next} = due(stalls(memory(State#{timer => undefined}))),
-    {noreply, schedule(poll_ms(Next), Next)};
+handle_info(poll, State = #{delivered := Before}) ->
+    {_, Next = #{delivered := After}} = due(stalls(memory(State#{timer => undefined}))),
+    %% A full batch went out: more may be due already.
+    Delay = case After - Before >= ?BATCH of true -> 0; false -> poll_ms(Next) end,
+    {noreply, schedule(Delay, Next)};
 handle_info(_, State) -> {noreply, State}.
 
 %% One pending timer at a time; a nudge pulls the next poll forward.
@@ -47,13 +55,18 @@ schedule(Delay, State = #{timer := Timer}) ->
     case Timer of undefined -> ok; _ -> erlang:cancel_timer(Timer) end,
     State#{timer => erlang:send_after(Delay, self(), poll)}.
 
-%% Durable memory past its deadline (loom_memory) is swept once a minute.
+%% Durable memory past its deadline (loom_memory) is swept once a minute, and again
+%% at the next poll while a whole batch was due: otherwise a store whose keys
+%% expire faster than a batch a minute would fill up with expired ones.
 memory(State = #{options := Options}) ->
     Now = loom_clock:now_ms(),
     case Now - maps:get(memory_swept, State, 0) >= 60000 andalso maps:is_key(project_options, Options) of
         true ->
-            _ = try loom_memory:sweep(maps:get(project_options, Options)) catch _:_ -> 0 end,
-            State#{memory_swept => Now};
+            Full = loom_memory:sweep_batch(),
+            case try loom_memory:sweep(maps:get(project_options, Options)) catch _:_ -> 0 end of
+                Swept when Swept >= Full -> State;
+                _ -> State#{memory_swept => Now}
+            end;
         false -> State
     end.
 
@@ -78,17 +91,38 @@ run(State) ->
     case maps:get(types, Options, []) =:= [] andalso not maps:is_key(project_options, Options) of
         true -> {0, State};
         false ->
-            Store = loom_services:store(Options),
-            Now = loom_clock:now_ms(),
-            Due = [N || N <- loom_store:pending_notifications(Store, ?BATCH),
-                maps:get(next_attempt_unix_ms, N#notification.delivery, 0) =< Now],
-            {length(Due), lists:foldl(fun attempt/2, State, Due)}
+            Own = internal({0, State}),
+            lists:foldl(fun(N, {Count, S}) -> internal({Count + 1, attempt(N, S)}) end, Own, batch(false, State))
     end.
 
-attempt(#notification{type = run_failure_handler} = N, State) ->
-    record(N, failure_handler(N, maps:get(project_options, maps:get(options, State))), State);
-attempt(#notification{type = run_compensation} = N, State) ->
-    record(N, loom_saga:start(N, maps:get(project_options, maps:get(options, State))), State);
+batch(Internal, #{options := Options}) ->
+    loom_store:due_notifications(loom_services:store(Options), Internal, loom_clock:now_ms(), ?BATCH).
+
+internal({Count, State = #{options := #{project_options := Options}}}) ->
+    lists:foldl(fun(N, {C, S}) -> {C + 1, record(N, start(N, Options), S)} end, {Count, State}, batch(true, State));
+internal(Passed) -> Passed.
+
+%% One that cannot start must not stop the others, or the instance. What the store
+%% raises is for loom_api:background/2 and the owner guard.
+start(#notification{id = Id, type = Type, project_id = Run} = N, Options) ->
+    Result = try
+        case Type of
+            run_failure_handler -> failure_handler(N, Options);
+            run_compensation -> loom_saga:start(N, Options);
+            run_children_stop -> loom_children:stop_left(N, Options)
+        end
+    catch
+        error:{postgres, _} = Reason:Stack -> erlang:raise(error, Reason, Stack);
+        Class:_:Stack ->
+            logger:error("loom: ~ts (~ts of run ~ts) crashed (~ts): ~tp", [Id, Type, Run, Class, Stack]),
+            {error, start_crashed}
+    end,
+    case Result of
+        {error, Code} -> logger:warning("loom: ~ts of run ~ts failed (~tp); it will be retried", [Type, Run, Code]);
+        _ -> ok
+    end,
+    Result.
+
 attempt(N, State) ->
     Options = maps:get(options, State),
     Adapter = maps:get(adapter, Options, loom_notification_adapter_log),
@@ -116,7 +150,9 @@ call(Adapter, Package, AdapterOptions, Timeout) ->
     end.
 
 %% Start the failed run's `on_failure` handler as its owner, with an identity
-%% derived from the failed run, so redelivery never starts a second handler.
+%% derived from the failed run, so redelivery never starts a second handler. One
+%% denied by the budget or a capacity limit is suspended for an operator, as an
+%% undo is (loom_saga), unless its definition chose: failing would lose it.
 failure_handler(#notification{project_id = Id}, Options) ->
     Store = loom_services:store(Options),
     case loom_store:get(Store, projects, Id) of
@@ -130,7 +166,7 @@ failure_handler(#notification{project_id = Id}, Options) ->
             CommandId = <<"on-failure-", (binary:encode_hex(crypto:hash(sha256, term_to_binary(Id)), lowercase))/binary>>,
             Definition = maps:get(definition, W),
             Command = #{schema_version => 1, command_id => CommandId, host_run_id => CommandId,
-                definition => maps:get(on_failure, Definition),
+                definition => maps:merge(#{admission_policy => suspend}, maps:get(on_failure, Definition)),
                 input => #{<<"failed_run">> => #{<<"workflow_id">> => Id, <<"name">> => maps:get(name, Definition),
                     <<"host_run_id">> => maps:get(host_run_id, maps:get(submission, W)),
                     <<"input">> => maps:get(input, maps:get(submission, W)), <<"failed_steps">> => Failed,
@@ -151,7 +187,12 @@ reason(_) -> adapter_error.
 record(N, Result, State) ->
     Options = maps:get(options, State),
     Store = loom_services:store(Options),
-    Max = maps:get(max_attempts, Options, 8),
+    %% Loom's own work ends only when it starts, or when its run is gone.
+    Max = case {loom_store_pending:internal(N), Result} of
+        {true, {error, run_not_found}} -> 0;
+        {true, _} -> infinity;
+        {false, _} -> maps:get(max_attempts, Options, 8)
+    end,
     Now = loom_clock:now_ms(),
     Attempts = maps:get(attempts, N#notification.delivery, 0) + 1,
     {Next, Counter} = case Result of
@@ -162,7 +203,11 @@ record(N, Result, State) ->
             {N#notification{status = failed, delivery = #{attempts => Attempts,
                 failed_at_unix_ms => Now, last_error => Reason}}, failed};
         {error, Reason} ->
-            Delay = backoff(maps:get(retry_delay_ms, Options, 1000), Attempts),
+            Base = case Max of
+                infinity -> max(10, maps:get(retry_delay_ms, Options, 1000));
+                _ -> maps:get(retry_delay_ms, Options, 1000)
+            end,
+            Delay = backoff(Base, Attempts),
             {N#notification{delivery = #{attempts => Attempts, next_attempt_unix_ms => Now + Delay,
                 last_error => Reason}}, retried}
     end,

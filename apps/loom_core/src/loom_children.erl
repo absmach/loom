@@ -3,7 +3,7 @@
 -module(loom_children).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([tick/2, authority/2, open_ancestor/1, operations/1, size/1, check_submission/2,
-    submit_runtime/5, cancel_runtime/2, waiting_runtime/2, any_child_waiting/2]).
+    submit_runtime/5, cancel_runtime/2, left/2, stop_left/2, waiting_runtime/2, any_child_waiting/2]).
 
 %% A descendant may act while every ancestor is running or suspended for the host's inspection. A
 %% suspended child suspends its parent's join, so recovering that child (inspect, then retry or
@@ -247,13 +247,8 @@ act(P, T, #{command := Command}, N, missing, false, O) ->
         end;
         _ -> {failed, #{<<"reason">> => <<"child_forbidden">>}}
     end;
-act(P, _, #{workflow_id := Id}, _, {running, Child}, true, O) ->
-    C = maps:get(context, loom_workflow:metadata(P)), CW = loom_workflow:metadata(Child),
-    {loom_service, Registry, _} = maps:get(job_sup, O),
-    Cancel = #{schema_version => 1, workflow_id => Id,
-        command_id => <<"parent-cancel-", (integer_to_binary(maps:get(revision, CW)))/binary>>,
-        expected_revision => maps:get(revision, CW), reason => <<"parent_stopped">>},
-    _ = loom_control:cancel_child(Registry, O, C, Cancel), wait;
+act(P, _, _, _, {running, Child}, true, O) ->
+    _ = deliver_cancel(O, maps:get(context, loom_workflow:metadata(P)), Child), wait;
 act(_, _, _, _, {running, _}, false, _) -> wait;
 act(_, _, _, _, {done, Action}, _, _) -> Action.
 
@@ -309,11 +304,35 @@ any_child_waiting(P, O) ->
     end, [T || T = #task{worker_type = operation, status = waiting_signal} <-
         loom_store:workflow_records(Store, tasks, P#project.id)]).
 
-%% A stopping parent cancels every runtime child it started that is still active.
+%% A stopping parent cancels every runtime child it started that has not ended. This
+%% is the prompt way; stop_left/2 is the one that does not fail to.
 cancel_runtime(P, O) ->
-    Store = loom_services:store(O), W = loom_workflow:metadata(P), C = maps:get(context, W),
-    {loom_service, Registry, _} = maps:get(job_sup, O),
-    Children = [Id || TaskId <- maps:values(maps:get(task_ids, W)),
+    Store = loom_services:store(O), C = maps:get(context, loom_workflow:metadata(P)),
+    lists:foreach(fun(Id) -> cancel_child(Store, O, C, Id, 10) end, runtime(Store, P)).
+
+%% The runtime children of a run that have not ended. The commit that ends the run
+%% (not completed) records a `run_children_stop` when there are any (loom_notify).
+left(Store, P) ->
+    [Id || Id <- runtime(Store, P), {ok, #project{status = S}} <- [loom_store:get(Store, projects, Id)],
+        lists:member(S, [active, cancelling, held, suspended])].
+
+%% Its delivery, repeated until every child stops: the parent's process may have died
+%% before it asked, or the child could not be reached.
+stop_left(#notification{project_id = Id}, O) ->
+    Store = loom_services:store(O),
+    case loom_store:get(Store, projects, Id) of
+        {ok, P} ->
+            C = maps:get(context, loom_workflow:metadata(P)),
+            case [Child || Child <- left(Store, P), cancel_child(Store, O, C, Child, 1) =:= unreached] of
+                [] -> {ok, #{}};
+                _ -> {error, children_not_stopped}
+            end;
+        _ -> {error, run_not_found}
+    end.
+
+runtime(Store, P) ->
+    W = loom_workflow:metadata(P),
+    [Id || TaskId <- maps:values(maps:get(task_ids, W)),
         #journal_entry{data = D = #{kind := spawn, child_workflow_id := Id}} <-
             loom_store:journal_entries(Store, P#project.id, TaskId),
         %% A detached run outlives this one.
@@ -323,23 +342,29 @@ cancel_runtime(P, O) ->
         ++ [Id || TaskId <- maps:values(maps:get(task_ids, W)),
             maps:get(TaskId, maps:get(statuses, W), undefined) =/= completed,
             #journal_entry{data = #{kind := continue, child_workflow_id := Id}} <-
-                loom_store:journal_entries(Store, P#project.id, TaskId)],
-    lists:foreach(fun(Id) -> cancel_child(Store, Registry, O, C, Id, 50) end, Children).
+                loom_store:journal_entries(Store, P#project.id, TaskId)].
 
-%% A child or successor still starting moves its revision on, or has no
-%% coordinator yet (unavailable): read it again and retry, or it would run on.
-%% One held by flow control is cancelled too.
-cancel_child(Store, Registry, O, C, Id, Tries) ->
+%% A child or successor still starting has no coordinator yet (unavailable): ask
+%% again, or it would run on. One held by flow control or suspended is cancelled
+%% too; one suspended with an effect still unknown stays for an operator to settle
+%% (it can do no more work: open_ancestor/1).
+cancel_child(Store, O, C, Id, Tries) ->
     case loom_store:get(Store, projects, Id) of
-        {ok, Child = #project{status = Status}} when Status =:= active; Status =:= held ->
-            CW = loom_workflow:metadata(Child),
-            Cancel = #{schema_version => 1, workflow_id => Id,
-                command_id => <<"parent-cancel-", (integer_to_binary(maps:get(revision, CW)))/binary>>,
-                expected_revision => maps:get(revision, CW), reason => <<"parent_stopped">>},
-            case loom_control:cancel_child(Registry, O, C, Cancel) of
-                {error, #{code := Code}} when (Code =:= stale_revision orelse Code =:= unavailable), Tries > 1 ->
-                    timer:sleep(20), cancel_child(Store, Registry, O, C, Id, Tries - 1);
+        {ok, Child = #project{status = Status}} when Status =:= active; Status =:= held; Status =:= suspended ->
+            case deliver_cancel(O, C, Child) of
+                {error, #{code := unavailable}} when Tries > 1 ->
+                    timer:sleep(20), cancel_child(Store, O, C, Id, Tries - 1);
+                {error, #{code := unavailable}} -> unreached;
+                {error, #{code := stale_revision}} -> unreached;
                 _ -> ok
             end;
         _ -> ok
     end.
+
+%% The revision keeps a later ask apart from one accepted before a restart, which
+%% would otherwise only be answered again.
+deliver_cancel(O, C, Child) ->
+    {loom_service, Registry, _} = maps:get(job_sup, O),
+    Revision = integer_to_binary(maps:get(revision, loom_workflow:metadata(Child))),
+    loom_control:deliver(cancel, Registry, O, C, #{schema_version => 1, workflow_id => Child#project.id,
+        command_id => <<"parent-cancel-", Revision/binary>>, reason => <<"parent_stopped">>}).

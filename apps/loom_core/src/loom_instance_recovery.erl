@@ -64,9 +64,10 @@ handle_info(retry_schedules, {Registry, Options} = State) ->
             %% Each is guarded on its own: one the store sheds waits for the
             %% next tick without holding up the others.
             [loom_api:background(fun() -> Due(Registry, Options) end, skipped) || Due <- [
+                fun loom_run_keeper:check/2,
                 fun loom_retry_schedule:run_due/2, fun loom_schedule:run_due/2,
                 fun loom_delay:release_due/2, fun loom_definition_pause:release_due/2,
-                fun batches/2, fun flow/2]];
+                fun batches/2, fun flow/2, fun loom_event_wait:redeliver/2]];
         _ -> ok
     end,
     erlang:send_after(1000, self(), retry_schedules),

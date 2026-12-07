@@ -34,8 +34,7 @@ defmodule DashboardHost.ServiceTest do
     assert {:ok, %{roles: [:application], context: app}} =
              Service.authenticate(String.duplicate("a", 64))
 
-    assert app == Service.app_context()
-    assert app.scope == DashboardHost.Demo.context().scope
+    assert app == DashboardHost.Demo.context()
 
     assert {:ok, %{roles: [:worker], context: worker}} =
              Service.authenticate(String.duplicate("w", 64))
@@ -93,83 +92,6 @@ defmodule DashboardHost.ServiceTest do
     assert Service.children() == []
     assert Service.operations() == %{}
     assert :deny = Service.authorize_worker(:worker_discover, Service.worker_context(), %{})
-  end
-
-  defp mount(c, files) do
-    directory = Path.join(Path.dirname(c.app_file), "workflows")
-    File.mkdir_p!(directory)
-    for {name, value} <- files, do: File.write!(Path.join(directory, name), Jason.encode!(value))
-    service = Application.get_env(:dashboard_host, :service)
-    Application.put_env(:dashboard_host, :service, Keyword.put(service, :workflows, directory))
-    on_exit(fn -> Application.delete_env(:dashboard_host, :folder) end)
-    Service.load_folder!()
-  end
-
-  defp definition(name, operation) do
-    fixture = Loom.Testing.fixture()
-    step = %{hd(fixture.steps) | operation: operation, input: %{}}
-    {:ok, bytes} = Loom.Authoring.encode(%{fixture | name: name, steps: [step]})
-    Jason.decode!(bytes)
-  end
-
-  test "a mounted folder adds its workflows, operations and settings", c do
-    :ok = mount(c, %{})
-    assert map_size(Service.operations()) == 8
-
-    :ok =
-      mount(c, %{
-        "research.json" => definition("research", "agent.ask"),
-        "operations.json" => %{
-          "agent.ask@1" => %{"effect" => "billable"},
-          "rate_limits" => %{"tpm" => %{"limit" => 10, "period_ms" => 60_000}}
-        }
-      })
-
-    assert Map.has_key?(Service.workflows(), {"research", "1"})
-    assert Map.has_key?(Service.workflows(), {"compose-sample", "1"})
-    assert %{effect: :billable, journaled: true} = Service.operations()[{"agent.ask", "1"}]
-    assert %{"tpm" => _} = Service.folder().instance[:rate_limits]
-
-    ask = %{operation: "agent.ask", operation_version: "1"}
-    allow = &DashboardHost.Policy.authorize(&1, &2, &3, %{})
-
-    # Workers record their calls; the application token never acts as a worker.
-    assert allow.(:worker_journal, Service.worker_context(), ask) == :allow
-    assert allow.(:worker_journal, Service.worker_context(), %{ask | operation: "x"}) == :deny
-    assert allow.(:submit, Service.worker_context(), ask) == :deny
-
-    app = Service.app_context()
-
-    for action <- [:submit, :retry, :gate_decision],
-        do: assert(allow.(action, app, ask) == :allow)
-
-    assert allow.(:worker_claim, app, ask) == :deny
-    assert allow.(:manage_capacity, app, %{}) == :deny
-    assert allow.(:submit, put_in(app.scope.tenant, "other"), ask) == :deny
-
-    # In the dashboard, an operator may retry a mounted step; the samples keep their rules.
-    demo = DashboardHost.Demo.context()
-    assert allow.(:retry, demo, ask) == :allow
-    assert allow.(:settle_usage, app, %{operation: "fixture.effect", result: %{outcome: :completed, output: %{}}}) == :deny
-
-    {:ok, %{workflows: [row]}} = DashboardHost.ServiceResources.snapshot(demo, %{})
-    assert %{name: "research", operations: [%{name: "agent.ask", version: "1"}]} = row
-
-    assert {:ok, _} =
-             :loom_protocol.validate(
-               :resource_snapshot,
-               elem(DashboardHost.ServiceResources.snapshot(demo, %{}), 1)
-             )
-  end
-
-  test "a mounted folder cannot take a built-in name", c do
-    assert_raise ArgumentError, ~r/already has: compose-sample@1/, fn ->
-      mount(c, %{"a.json" => definition("compose-sample", "agent.ask")})
-    end
-
-    assert_raise ArgumentError, ~r/already has: sample.draft@1/, fn ->
-      mount(c, %{"a.json" => definition("research", "sample.draft")})
-    end
   end
 
   test "trusted authoring directory loads bounded definitions and rejects version conflicts" do

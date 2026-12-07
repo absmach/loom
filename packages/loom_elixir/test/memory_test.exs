@@ -60,6 +60,25 @@ defmodule LoomMemoryTest do
     end
   end
 
+  # Lists a whole store, following the cursor, and returns what each entry held.
+  defmodule Reader do
+    @behaviour Loom.Operation
+    def execute(envelope, options) do
+      Loom.Operation.result(envelope, :completed, %{"read" => read(options, nil, 1)})
+    end
+
+    defp read(options, cursor, n) do
+      opts = if cursor, do: [after: cursor], else: []
+      {:ok, page} = Loom.Journal.list_memory(options, "page-#{n}", "big", opts)
+
+      rows =
+        for %{"key" => k, "value" => v} = e <- page["entries"],
+            do: [k, if(is_binary(v), do: byte_size(v), else: 0), e["value_omitted"] == true]
+
+      if page["next"], do: rows ++ read(options, page["next"], n + 1), else: rows
+    end
+  end
+
   @context %{
     schema_version: 1,
     scope: %{application: "sdk", tenant: "t", resource: "memory"},
@@ -80,7 +99,8 @@ defmodule LoomMemoryTest do
          authorization: %{module: Policy, options: %{}},
          operations: %{
            {"agent", "1"} => %{module: Agent, options: %{}, effect: :read_only, journaled: true},
-           {"lister", "1"} => %{module: Lister, options: %{}, effect: :read_only, journaled: true}
+           {"lister", "1"} => %{module: Lister, options: %{}, effect: :read_only, journaled: true},
+           {"reader", "1"} => %{module: Reader, options: %{}, effect: :read_only, journaled: true}
          }}
       )
 
@@ -245,6 +265,49 @@ defmodule LoomMemoryTest do
     # not in it, though it sorts first.
     {_, output} = run(i, "lister", "lister")
     assert output == %{"keys" => ["u1/a", "u1/b", "u1/c"], "next" => "none"}
+  end
+
+  test "a listing goes on past expired keys", %{i: i} do
+    for n <- 1..5, do: {:ok, _} = Loom.put_memory(i, @context, "mixed", "a#{n}", n, ttl_ms: 1_000)
+    for n <- 1..3, do: {:ok, _} = Loom.put_memory(i, @context, "mixed", "b#{n}", n)
+    Process.sleep(1_100)
+
+    assert {:ok, %{entries: [%{"key" => "b1"}, %{"key" => "b2"}], next: "b2"}} =
+             Loom.list_memory(i, @context, "mixed", limit: 2)
+
+    assert {:ok, %{entries: [%{"key" => "b3"}], next: :null}} =
+             Loom.list_memory(i, @context, "mixed", limit: 2, after: "b2")
+  end
+
+  test "expired keys are all swept, however many", %{i: i} do
+    for n <- 1..1_100,
+        do: {:ok, _} = Loom.put_memory(i, @context, "burst", "k#{n}", n, ttl_ms: 1_000)
+
+    options = :loom_instance.options(i)
+    store = :loom_services.store(options)
+
+    due = fn ->
+      length(:loom_store.memory_expired(store, :os.system_time(:millisecond), 2_000))
+    end
+
+    Process.sleep(1_100)
+
+    # The instance's own service, its sweep due now: no minute between batches.
+    service = :loom_services.resolve(options.notification_server)
+    :sys.replace_state(service, &Map.put(&1, :memory_swept, 0))
+    send(service, :poll)
+
+    assert Enum.any?(1..400, fn _ -> due.() == 0 || (Process.sleep(25) && false) end)
+  end
+
+  test "a value too large for a recorded listing is named, not skipped", %{i: i} do
+    # 65,536 bytes of JSON: the largest value memory takes.
+    {:ok, _} = Loom.put_memory(i, @context, "big", "a", "small")
+    {:ok, _} = Loom.put_memory(i, @context, "big", "b", String.duplicate("x", 65_534))
+    {:ok, _} = Loom.put_memory(i, @context, "big", "c", "small")
+
+    {_, output} = run(i, "reader", "reader")
+    assert output["read"] == [["a", 5, false], ["b", 0, true], ["c", 5, false]]
   end
 
   test "a key with a ttl reads as absent once due, and the sweep removes it", %{i: i} do

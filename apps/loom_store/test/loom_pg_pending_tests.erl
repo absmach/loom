@@ -109,8 +109,11 @@ upgrade(Admin,P) ->
     ?assertEqual({ok,#{schema_version=>19}},loom_pg_migrations:migrate(Admin,19)),
     discovery_v19(P,I,Discovery),
     Builds=builds_v19(P,I),
-    ?assertEqual({ok,#{schema_version=>20}},loom_pg_migrations:migrate(Admin)),
+    ?assertEqual({ok,#{schema_version=>20}},loom_pg_migrations:migrate(Admin,20)),
     builds_v20(P,I,Builds),
+    Notes=notifications_v20(P,I),
+    ?assertEqual({ok,#{schema_version=>21}},loom_pg_migrations:migrate(Admin)),
+    notifications_v21(P,I,Notes),
     {ok,_,[{0}]}=q(P,"SELECT count(*) FROM loom.workflows WHERE query_payload IS NOT NULL",[]),
     {ok,_,[{0}]}=q(P,"SELECT count(*) FROM loom.attempts WHERE query_payload IS NOT NULL",[]),
     {ok,_,[{65}]}=q(P,"SELECT count(*) FROM loom.workflows WHERE instance_id=$1 AND next_due_at_ms IS NOT NULL",[I]),
@@ -184,6 +187,23 @@ builds_v20(P,I,Rows)->
     lists:foreach(fun({Id,B,Build})->
         ?assertEqual({ok,[{Id,B}]},read_bytes(P,"attempts","attempt_id",I,Id)),
         ?assertMatch({ok,_,[{Build}]},q(P,"SELECT worker_build FROM loom.attempts WHERE instance_id=$1 AND attempt_id=$2",[I,Id]))
+    end,Rows).
+%% Undelivered notifications written before schema 21 are due at once, Loom's own
+%% told from alerts by type, not by what an alert says.
+notifications_v20(P,I)->
+    Rows=[{<<"n-handler">>,run_failure_handler,pending,{0,true}},{<<"n-undo">>,run_compensation,pending,{0,true}},
+        {<<"n-alert">>,run_failed,pending,{0,false}},{<<"n-sent">>,run_compensation,delivered,{null,false}}],
+    [begin
+        B=loom_pg_records:encode(#notification{id=Id,project_id= <<"d-plain">>,type=T,status=S,at=5,
+            content=#{name=> <<"[\"a\",\"run_compensation\"]">>},delivery=#{attempts=>1,next_attempt_unix_ms=>9}}),
+        {ok,1}=q(P,"INSERT INTO loom.notifications(instance_id,notification_id,workflow_id,status,payload) VALUES ($1,$2,$3,$4,$5)",
+            [I,Id,<<"d-plain">>,atom_to_binary(S),B]),
+        {Id,B,Expected}
+    end||{Id,T,S,Expected}<-Rows].
+notifications_v21(P,I,Rows)->
+    lists:foreach(fun({Id,B,Expected})->
+        ?assertEqual({ok,[{Id,B}]},read_bytes(P,"notifications","notification_id",I,Id)),
+        ?assertMatch({ok,_,[Expected]},q(P,"SELECT due_at_ms,internal FROM loom.notifications WHERE instance_id=$1 AND notification_id=$2",[I,Id]))
     end,Rows).
 read_bytes(P,Table,Key,I,Id)->
     {ok,_,Rows}=q(P,["SELECT ",Key,",payload FROM loom.",Table," WHERE instance_id=$1 AND ",Key,"=$2"],[I,Id]),{ok,Rows}.

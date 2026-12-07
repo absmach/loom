@@ -51,14 +51,22 @@ offer(Instance, Options, Context, Request, Id, Key, Digest, Deadline, Tries) ->
     Store = loom_services:store(Options),
     Placed = loom_store:transaction(Store, fun() ->
         case loom_store:get(Store, capacity_controls, Key) of
+            {ok, #capacity_control{data = #{digest := Digest, key := WaitKey} = R}}
+                    when WaitKey =/= null, not is_map_key(status, R) ->
+                %% Recorded for a wait, but not (yet) known to be delivered to it: its
+                %% delivery goes on elsewhere or was cut short (a restart, a lost
+                %% reply). Another request may have been the one that wait took, and
+                %% the response is then not for this one. Deliver it again: the run
+                %% answers a signal it accepted as the first time.
+                {deliver, WaitKey};
             {ok, #capacity_control{data = #{digest := Digest}}} -> recorded;
             {ok, _} -> err(idempotency_conflict);
             {error, not_found} ->
                 Base = #{version => 1, digest => Digest, workflow_id => maps:get(workflow_id, Request)},
                 case target(Store, Request) of
-                    {ok, TaskId, WaitKey, Revision} ->
+                    {ok, TaskId, WaitKey} ->
                         put(Store, Key, Base#{task_id => TaskId, key => WaitKey}),
-                        {deliver, Revision};
+                        {deliver, WaitKey};
                     {queue, TaskId} -> queue(Store, Key, Base#{task_id => TaskId}, Request);
                     Error -> Error
                 end
@@ -67,20 +75,34 @@ offer(Instance, Options, Context, Request, Id, Key, Digest, Deadline, Tries) ->
     case Placed of
         recorded -> await(Store, Key, Id, Deadline);
         queued -> await(Store, Key, Id, Deadline);
-        {deliver, Revision} ->
-            case deliver(Instance, Context, Request, Id, Revision, 5) of
-                ok -> await(Store, Key, Id, Deadline);
+        {deliver, WaitKey} ->
+            case deliver(Options, Context, Request, Id, WaitKey) of
+                ok ->
+                    ok = settle(Store, Key, WaitKey, fun(R) -> put(Store, Key, R#{status => delivered}) end),
+                    await(Store, Key, Id, Deadline);
                 %% The wait ended first (another delivery, a timeout): queue it
                 %% for the step's next wait instead.
                 {error, #{code := request_not_accepted}} ->
-                    ok = loom_store:delete(Store, capacity_controls, Key),
+                    ok = settle(Store, Key, WaitKey, fun(_) -> loom_store:delete(Store, capacity_controls, Key) end),
                     offer(Instance, Options, Context, Request, Id, Key, Digest, Deadline, Tries - 1);
+                %% Whether it was delivered is unknown: kept for a retry to settle.
+                {error, #{durability := unknown}} = Unknown -> Unknown;
                 Error ->
-                    ok = loom_store:delete(Store, capacity_controls, Key),
+                    ok = settle(Store, Key, WaitKey, fun(_) -> loom_store:delete(Store, capacity_controls, Key) end),
                     Error
             end;
         Error -> Error
     end.
+
+%% Change the record of this delivery, unless the same request sent twice at once
+%% settled it first and may have queued it since.
+settle(Store, Key, WaitKey, Change) ->
+    loom_store:transaction(Store, fun() ->
+        case loom_store:get(Store, capacity_controls, Key) of
+            {ok, #capacity_control{data = #{key := WaitKey} = R}} when not is_map_key(status, R) -> Change(R);
+            _ -> ok
+        end
+    end).
 
 %% The step must be an operation: waiting in code for this name now (deliver),
 %% or not finished (queue for its next wait). Reserved wait names (the inbox,
@@ -97,7 +119,7 @@ target(Store, #{workflow_id := W, step_id := Step, name := Name}) ->
                 {ok, T = #task{worker_type = operation, status = Status}} ->
                     case {Status, loom_journal:waiting_entry(Store, T), loom_workflow:terminal(Status)} of
                         {waiting_signal, #journal_entry{data = #{kind := wait, signal_name := Name, key := WaitKey}}, _} ->
-                            {ok, TaskId, WaitKey, maps:get(revision, Meta)};
+                            {ok, TaskId, WaitKey};
                         {_, _, true} -> err(request_not_accepted);
                         _ -> {queue, TaskId}
                     end;
@@ -170,17 +192,19 @@ queued_ids(Store, QueueKey) ->
 
 put(Store, Key, Data) -> ok = loom_store:put(Store, capacity_controls, #capacity_control{id = Key, data = Data}).
 
-%% Deliver as the wait's signal; refresh the revision if the run moved on.
-deliver(_, _, _, _, _, 0) -> err(request_not_accepted);
-deliver(Instance, Context, #{workflow_id := W, step_id := Step, name := Name, value := Value} = Request, Id, Revision, Tries) ->
+%% Deliver as the signal of the wait the request was recorded for, never of a
+%% later wait for the same name: its response is read from that wait.
+deliver(Options, Context, #{workflow_id := W, step_id := Step, name := Name, value := Value}, Id, WaitKey) ->
     Signal = #{schema_version => 1, command_id => <<"request-", Id/binary>>, workflow_id => W,
-        expected_revision => Revision, step_id => Step, signal_name => Name, value => Value},
-    case loom_control:signal(Instance, Context, Signal) of
+        step_id => Step, signal_name => Name, wait_key => WaitKey, value => Value},
+    {loom_service, Registry, _} = maps:get(job_sup, Options),
+    case loom_control:deliver(signal, Registry, Options, Context, Signal) of
         {ok, _} -> ok;
-        {error, #{code := stale_revision}} ->
-            {ok, P} = loom_store:get(loom_services:store(loom_instance:options(Instance)), projects, W),
-            deliver(Instance, Context, Request, Id, maps:get(revision, loom_workflow:metadata(P)), Tries - 1);
-        {error, #{code := Code}} when Code =:= signal_not_waiting; Code =:= wait_expired -> err(request_not_accepted);
+        %% Accepted before an upgrade, which recorded the same signal differently:
+        %% the request itself is known to be the same.
+        {error, #{code := idempotency_conflict}} -> ok;
+        {error, #{code := Code}} when Code =:= signal_not_waiting; Code =:= wait_expired; Code =:= stale_revision ->
+            err(request_not_accepted);
         Error -> Error
     end.
 

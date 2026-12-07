@@ -40,7 +40,10 @@ defmodule Loom.Notifier do
   exponential backoff (`retry_delay_ms`, default 1,000, capped at 5 minutes) up to
   `max_attempts` (default 8, at most 32), after which the record is kept as failed.
   Each call is bounded by `timeout_ms` (default 5,000) and runs in its own process.
-  The owner polls every `poll_ms` (default 1,000) and is woken after each commit.
+  The owner polls every `poll_ms` (default 1,000) and is woken after each commit. It
+  delivers what has been due longest first; alerts waiting to be retried do not hold
+  up others. It also starts `on_failure` handlers and compensation runs: these go
+  before alerts and are retried until they start, whatever `max_attempts` says.
   """
 
   @callback notify(package :: map(), options :: map()) ::

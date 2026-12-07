@@ -5,9 +5,6 @@ defmodule DashboardHost.Application do
     # Storage installs the configured (or imported) authority before instances start.
     Application.delete_env(:dashboard_host, :receipt_key)
 
-    :ok = DashboardHost.Service.load_folder!()
-    folder = DashboardHost.Service.folder().instance
-
     entry = %{
       module: DashboardHost.Operation,
       options: %{},
@@ -27,10 +24,9 @@ defmodule DashboardHost.Application do
         limit -> [event_history_limit: limit]
       end
 
-    # LOOM_RESTART_RECOVERY, else the workflows folder's operations.json.
     recovery =
       case Application.get_env(:dashboard_host, :restart_recovery) do
-        nil -> Keyword.take(folder, [:restart_recovery])
+        nil -> []
         mode -> [restart_recovery: mode]
       end
 
@@ -49,11 +45,7 @@ defmodule DashboardHost.Application do
             telemetry: true,
             service_resources: %{module: DashboardHost.ServiceResources, options: %{}},
             executor_inventory: %{module: DashboardHost.ExecutorInventory, options: %{}},
-            remote:
-              Map.merge(
-                %{recovery: :reattach, max_outstanding: 64},
-                Keyword.get(folder, :remote, %{})
-              ),
+            remote: %{recovery: :reattach, max_outstanding: 64},
             operations:
               Map.merge(
                 %{
@@ -88,11 +80,7 @@ defmodule DashboardHost.Application do
                 },
                 DashboardHost.Service.operations()
               )
-          ] ++
-            budget ++
-            history ++
-            recovery ++
-            Keyword.take(folder, [:rate_limits, :circuit_breakers])
+          ] ++ budget ++ history ++ recovery
         ),
         Supervisor.child_spec(
           {Loom,

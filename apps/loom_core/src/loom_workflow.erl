@@ -465,7 +465,7 @@ prepare_authorized(Type, Project, Context, Command, Options) ->
     W = metadata(Project),
     case loom_authorization:check(Options, Type, Context, #{workflow_id => Project#project.id, command => Command}) of
         ok ->
-            {ok, Digest} = loom_protocol:digest(Type, Command),
+            Digest = command_digest(Type, Command),
             Key = maps:get(command_id, Command),
             case maps:find(Key, maps:get(commands, W)) of
                 {ok, #{digest := Digest, reply := Reply}} -> {ok, Reply, Project, replay};
@@ -475,14 +475,26 @@ prepare_authorized(Type, Project, Context, Command, Options) ->
         Error -> Error
     end.
 
+%% An internal delivery (loom_control:deliver/5) has no revision: repeated, it is
+%% the same command whatever happened to the run since.
+command_digest(Type, Command) when Type =:= signal, not is_map_key(expected_revision, Command);
+        Type =:= cancel, not is_map_key(expected_revision, Command) ->
+    {ok, Digest} = loom_protocol:digest(Type, (maps:remove(wait_key, Command))#{expected_revision => 0}),
+    Digest;
+command_digest(Type, Command) ->
+    {ok, Digest} = loom_protocol:digest(Type, Command),
+    Digest.
+
 prepare_fresh(Type, Project, Command, Digest, Options) ->
     W = metadata(Project),
     MayCancelHold = Type =:= cancel andalso (Project#project.status =:= held orelse
         (Project#project.status =:= suspended andalso
         loom_admission_hold:cancellable(Project, loom_store:workflow_records(loom_services:store(Options), executions, Project#project.id), Options))),
     %% Pause and unpause may omit the revision: an operator stopping an agent
-    %% should not race the run's own progress.
-    Expected = case lists:member(Type, [pause, unpause, resolve_step, reschedule_timer, set_breakpoints, answer]) of
+    %% should not race the run's own progress. So do Loom's own deliveries; a
+    %% caller's signal or cancel always has one (its schema requires it).
+    Expected = case lists:member(Type, [pause, unpause, resolve_step, reschedule_timer, set_breakpoints, answer,
+            signal, cancel]) of
         true -> maps:get(expected_revision, Command, maps:get(revision, W));
         false -> maps:get(expected_revision, Command)
     end,

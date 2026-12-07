@@ -670,6 +670,8 @@ defmodule Loom.Journal do
   `entry`: those starting with `prefix:`, after the `after:` cursor, at most
   `limit:` (20, up to 100), with values within the journal's 64 KiB. Returns
   `{:ok, %{"entries" => [%{"key", "value", "revision", ...}], "next" => cursor | nil}}`.
+  A value too large for a page is `:null`, and its entry has `"value_omitted" => true`:
+  read it with `get_memory/4`.
   """
   def list_memory(options, entry, store, opts \\ []) do
     request =

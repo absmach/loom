@@ -820,7 +820,7 @@ Cancellation grace is 0–30000 milliseconds, default zero. It allows verified c
 to settle while cancelling and never extends the original lease. No observed result
 means uncertainty. Independent worker supervision and receipt recovery are available
 in [`Loom.Client.Worker.Runtime`](../loom_client/README.md#supervised-runtime).
-The current host requires schema 20. Worker presence, named pools, resource fences
+The current host requires schema 21. Worker presence, named pools, resource fences
 and tracing are implemented; the [original fleet design](../../docs/archive/design/worker-fleet-plan.md)
 records the initial recovery rationale.
 
@@ -871,7 +871,8 @@ and events reach it as they reach single waits. Malformed branches are 422
 read, list, write or delete keys of a durable memory store in the run's scope:
 `store`, `memory_key`, and for a put `value` (JSON, at most 64 KiB) with optional
 `expected_revision` (0: the key must not exist) and `ttl_ms` (1,000 to
-315,360,000,000); a list takes `prefix`, `after` and `limit` (1–100, default 20).
+315,360,000,000); a list takes `prefix`, `after` and `limit` (1–100, default 20), and an entry whose value
+is too large for a 64 KiB page has `value: null` and `value_omitted: true`.
 The reply is `completed` with `result` `{value, revision}` (revision 0: absent),
 `{entries, next}`, `{written, revision}` or `{deleted, revision}`; a failed
 `expected_revision` gives `written`/`deleted` false and the current revision.

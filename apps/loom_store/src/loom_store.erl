@@ -25,8 +25,8 @@
 
 -export([budget_totals/2, held_count/1, correction_receipt_used/2, fold_costs/3]).
 
--export([due_retries/3, due_runs/4, reconciliation_page/3, pending_notifications/2, journal_entries/3,
-    stream_page/4, stream_stats/2, memory_page/6, memory_expired/3, memory_forget/2]).
+-export([active_run_ids/1, due_retries/3, due_runs/4, reconciliation_page/3, due_notifications/4, journal_entries/3,
+    stream_page/4, stream_stats/2, memory_page/7, memory_expired/3, memory_forget/2]).
 
 -export([workflow_attempt_timings/3]).
 -export([workflow_scope_matches/3,workflow_query_range/5,workflow_query_finishes/6,workflow_query_executions/3]).
@@ -162,13 +162,14 @@ stream_stats(H, W) ->
 
 %% Durable memory (loom_memory): one store's keys after `After` starting with
 %% `Prefix`, in key order; entries whose deadline passed; and a scope's removal.
-memory_page({loom_store_pg, _} = H, Scope, Store, Prefix, After, Limit) ->
-    loom_store_pg:memory_page(H, Scope, Store, Prefix, After, Limit);
-memory_page(H, Scope, Store, Prefix, After, Limit) ->
+memory_page({loom_store_pg, _} = H, Scope, Store, Prefix, After, Limit, Now) ->
+    loom_store_pg:memory_page(H, Scope, Store, Prefix, After, Limit, Now);
+memory_page(H, Scope, Store, Prefix, After, Limit, Now) ->
     N = byte_size(Prefix),
     lists:sublist(lists:keysort(#memory_entry.id, list_by(H, memory_entries,
-        fun(#memory_entry{id = {Sc, St, K}}) ->
-            Sc =:= Scope andalso St =:= Store andalso K > After
+        fun(#memory_entry{id = {Sc, St, K}, data = D}) ->
+            X = maps:get(expires_at_unix_ms, D, null),
+            (not is_integer(X) orelse X > Now) andalso Sc =:= Scope andalso St =:= Store andalso K > After
                 andalso byte_size(K) >= N andalso binary:part(K, 0, N) =:= Prefix
         end)), Limit).
 memory_expired({loom_store_pg, _} = H, Now, Limit) -> loom_store_pg:memory_expired(H, Now, Limit);
@@ -189,11 +190,20 @@ journal_entries(H, WorkflowId, TaskId) ->
     lists:sublist(lists:keysort(#journal_entry.id, list_by(H, journal_entries,
         fun(#journal_entry{id = {W, T, _}}) -> W =:= WorkflowId andalso T =:= TaskId end)), 257).
 
-%% Undelivered notifications in id order, for the instance's delivery owner.
-pending_notifications({loom_store_pg, _} = H, Limit) -> loom_store_pg:pending_notifications(H, Limit);
-pending_notifications(H, Limit) when is_integer(Limit), Limit > 0, Limit =< 1000 ->
-    lists:sublist(lists:keysort(#notification.id,
-        list_by(H, notifications, fun(N) -> N#notification.status =:= pending end)), Limit).
+%% IDs of the runs a process should be driving (loom_run_keeper).
+active_run_ids({loom_store_pg, _} = H) -> loom_store_pg:active_run_ids(H);
+active_run_ids(H) -> [P#project.id || P <- list_by(H, projects,
+    fun(#project{status = S}) -> S =:= active orelse S =:= cancelling end)].
+
+%% Undelivered notifications due at Now, the longest due first, for the instance's
+%% delivery owner: Loom's own (handlers and compensations to start), or alerts.
+due_notifications({loom_store_pg, _} = H, Internal, Now, Limit) ->
+    loom_store_pg:due_notifications(H, Internal, Now, Limit);
+due_notifications(H, Internal, Now, Limit) when is_integer(Limit), Limit > 0, Limit =< 1000 ->
+    Due = [{At, N#notification.id, N} || N <- list_by(H, notifications, fun(N) ->
+            N#notification.status =:= pending andalso loom_store_pending:internal(N) =:= Internal end),
+        At <- [loom_store_pending:delivery_at(N)], At =< Now],
+    [N || {_, _, N} <- lists:sublist(lists:sort(Due), Limit)].
 reconciliation_page({loom_store_pg, _} = H, After, Limit) -> loom_store_pg:reconciliation_page(H, After, Limit);
 reconciliation_page(H, After, Limit) when is_integer(Limit), Limit > 0, Limit =< 1000 ->
     Rows = lists:keysort(#execution.id, [E || E <- list(H, executions),

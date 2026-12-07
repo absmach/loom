@@ -79,7 +79,7 @@ Start a migrated PostgreSQL pool before supervising the instance:
 
 ```elixir
 # Maintenance only, using separately configured migration credentials:
-{:ok, %{schema_version: 20}} = Loom.Postgres.migrate(migration_config)
+{:ok, %{schema_version: 21}} = Loom.Postgres.migrate(migration_config)
 :ok = Loom.Postgres.grant_runtime(migration_config, "loom_runtime")
 
 # Runtime: the host owns pool lifetime and starts it before its instances.
@@ -791,8 +791,12 @@ optional `filter` [conditions](../../docs/execution-primitives.md#conditions) ma
 the payload. Only events
 published after the wait or run was recorded count, and each event acts on a run at
 most once. An event that arrives while the run is suspended is kept for the step,
-which takes it once the run resumes. `publish_event/3` reports the runs it resumed and cancelled in `resumed`
-and `cancelled`; delivery acts as the run's own context, under its current authority.
+which takes it once the run resumes. `publish_event/3` reports the runs it resumed and
+cancelled in `resumed` and `cancelled`; delivery acts as the run's own context, under its
+current authority. A matching run that could not take the event is in `refused` with a
+`code`: `output_limit_exceeded` when the event is larger than the run's
+`max_output_bytes`, `forbidden` when its policy denies it. That run goes on waiting for
+another event.
 A scope holds at most 1,000 waiting watches per event type.
 
 To wait for whichever comes first, an event, a signal, the next message or a
@@ -1147,7 +1151,7 @@ ranges return `:query_limit_exceeded`. `Loom.list/3` supports `order: :created_d
 and `cursor: page.next_cursor`; changing cursor scope/range/filters returns
 `:invalid_cursor`. Original `after_id` ordering remains the default SDK behavior.
 
-The PostgreSQL runtime requires schema 20. Apply migrations and runtime grants
+The PostgreSQL runtime requires schema 21. Apply migrations and runtime grants
 explicitly before startup; opening an instance does not migrate or create a backup.
 Back up the entire engine schema, host tables and external evidence together.
 See [Configuration](../../docs/configuration.md#durable-storage) and
@@ -1493,8 +1497,8 @@ A denied attempt has not dispatched. `run.admission_hold` supplies the recorded 
 and current limit probe; `run.continuation` supplies actual resume eligibility.
 Changing limits does not resume a hold. Explicit resume checks current authority,
 revision, original limits and all prior outcomes, then performs fresh admission.
-Denied attempts consume the original attempt allowance; rejected resume checks do
-not. A suspended run may also be cancelled through `Loom.cancel/3` when its
+Denied attempts never ran and do not count toward `max_attempts` or `max_steps`; a
+run can be resumed 32 times. A suspended run may also be cancelled through `Loom.cancel/3` when its
 `admission_hold` projection says `cancellable`, including after a service restart.
 All attempts must be settled, runtime bindings stopped, and orchestrated child
 obligations resolved. Unresolved external effects must first be reconciled.
@@ -1610,7 +1614,7 @@ and `attempt_report` revision/history. These reports do not settle financial usa
 The contract retains up to 32 audited revisions per attempt, independently of rolling
 activity. Attribution accepts generic kind/name/source identities from any deployer.
 See the [historical complete command example, lifecycle and testing guide](../../docs/archive/design/attempt-reports.md).
-The current PostgreSQL schema 20 is installed through explicit host administration.
+The current PostgreSQL schema 21 is installed through explicit host administration.
 
 ### PostgreSQL host effect receipts
 

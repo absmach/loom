@@ -88,7 +88,8 @@ action(P, #{step_id := Id, signal_name := Name, value := Value} = Command, Optio
     end.
 
 %% A journaled operation waiting in code accepts only its recorded signal name.
-operation_action(_, W, #{step_id := Id, signal_name := Name, value := Value}, Options) ->
+%% A delivery meant for one wait (`wait_key`) does not answer a later one.
+operation_action(_, W, #{step_id := Id, signal_name := Name, value := Value} = Command, Options) ->
     TaskId = maps:get(Id, maps:get(task_ids, W)),
     Limit = maps:get(max_output_bytes, maps:get(limits, maps:get(definition, W))),
     case loom_store:get(loom_services:store(Options), tasks, TaskId) of
@@ -96,6 +97,8 @@ operation_action(_, W, #{step_id := Id, signal_name := Name, value := Value}, Op
             Store = loom_services:store(Options),
             %% A wait_any accepts each of its branches' names, with that branch's schema.
             {Accepted, Schema} = case loom_journal:waiting_entry(Store, T) of
+                #journal_entry{data = #{key := Key}} when is_map_key(wait_key, Command), map_get(wait_key, Command) =/= Key ->
+                    {false, null};
                 #journal_entry{data = #{any := _} = E} ->
                     case loom_journal:any_branch_for(E, Name) of
                         none -> {false, null};

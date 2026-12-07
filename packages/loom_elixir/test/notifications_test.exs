@@ -3,6 +3,9 @@ defmodule LoomNotificationsTest do
 
   defmodule Policy do
     @behaviour Loom.Authorization
+    def authorize(:submit, _, %{definition: %{name: name}}, _),
+      do: if(:persistent_term.get(:loom_notify_deny, nil) == name, do: :deny, else: :allow)
+
     def authorize(:gate_decision, _, %{command: %{receipt_ref: "receipt"}}, _), do: :allow
     def authorize(:gate_decision, _, _, _), do: :deny
     def authorize(_, %{actor: %{authority_ref: "grant"}}, _, _), do: :allow
@@ -147,6 +150,103 @@ defmodule LoomNotificationsTest do
     assert_receive {:notified, %{attempt: 1}}, 2_000
     assert_receive {:notified, %{attempt: 2}}, 2_000
     assert %{failed: 1} = Loom.Notifier.status(i)
+  end
+
+  # A run that fails and has a handler.
+  defp submit_handled(i, id) do
+    limits = %{
+      max_steps: 4,
+      max_attempts: 1,
+      max_duration_ms: 60_000,
+      max_output_bytes: 4096,
+      max_cost_microunits: 0
+    }
+
+    new = &Loom.Workflow.new(&1, definition_version: "1", policy_version: "1", limits: limits)
+    handler = new.("handler") |> Loom.Workflow.operation("h", "fixture.draft", "1")
+
+    d =
+      new.("handled")
+      |> Loom.Workflow.operation("d", "fixture.draft", "1")
+      |> Map.put(:on_failure, handler)
+
+    {:ok, %{workflow_id: run}} =
+      Loom.submit(i, @context, Loom.Workflow.submission(d, id, id, %{"mode" => "fail"}))
+
+    run
+  end
+
+  defp handled?(i, within_ms) do
+    Enum.any?(1..div(within_ms, 25), fn _ ->
+      {:ok, page} = Loom.list(i, @context, name: "handler")
+      page.workflows != [] || (Process.sleep(25) && false)
+    end)
+  end
+
+  defp pending(i, at_least) do
+    store = :loom_services.store(:loom_instance.options(i))
+
+    Enum.any?(1..400, fn _ ->
+      tried =
+        for n <- :loom_store.list(store, :notifications),
+            %{attempts: a, next_attempt_unix_ms: at} when a > 0 and at > 0 <- [elem(n, 8)],
+            do: n
+
+      length(tried) >= at_least || (Process.sleep(25) && false)
+    end)
+  end
+
+  test "alerts waiting to be retried hold up neither new ones nor failure handlers" do
+    i =
+      start(:backlog, %{
+        types: [:run_failed],
+        retry_delay_ms: 60_000,
+        poll_ms: 50,
+        adapter_options: %{fail_first: 80}
+      })
+
+    for n <- 1..80, do: submit(i, "down-#{n}", "fail")
+    assert pending(i, 80)
+
+    # The receiver is back, and nothing that failed is due for a minute.
+    flush()
+    run = submit_handled(i, "handled")
+    assert_receive {:notified, %{workflow_id: ^run, attempt: 1}}, 5_000
+    assert handled?(i, 5_000)
+  end
+
+  test "a failure handler does not wait behind a hanging receiver" do
+    i =
+      start(:hanging, %{
+        types: [:run_failed],
+        timeout_ms: 1_000,
+        poll_ms: 50,
+        adapter_options: %{hang: true}
+      })
+
+    for n <- 1..40, do: submit(i, "hang-#{n}", "fail")
+    assert_receive {:notified, _}, 5_000
+    submit_handled(i, "handled")
+    assert handled?(i, 4_000)
+  end
+
+  test "a failure handler that cannot start yet is not given up on" do
+    :persistent_term.put(:loom_notify_deny, "handler")
+    on_exit(fn -> :persistent_term.erase(:loom_notify_deny) end)
+    i = start(:refused, %{types: [], max_attempts: 2, retry_delay_ms: 10, poll_ms: 20})
+    submit_handled(i, "handled")
+    refute handled?(i, 1_000)
+
+    :persistent_term.erase(:loom_notify_deny)
+    assert handled?(i, 5_000)
+  end
+
+  defp flush do
+    receive do
+      {:notified, _} -> flush()
+    after
+      0 -> :ok
+    end
   end
 
   test "budget-blocked admissions notify" do

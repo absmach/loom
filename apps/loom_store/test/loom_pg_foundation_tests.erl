@@ -12,6 +12,19 @@ codec_roundtrip_test() ->
     Tricky = [list_to_atom(lists:duplicate(200,$[)), list_to_atom("a\\\"]}{[\\"), list_to_atom("\\"),
         #{list_to_atom(lists:duplicate(200,${)) => [list_to_atom("\"\"")]}],
     {ok,TB}=loom_pg_codec:encode(Tricky), ?assertEqual({ok,Tricky},loom_pg_codec:decode(TB)).
+%% A module of the host that this VM never had is a name like any other, and the
+%% only atom a stored value can add.
+codec_host_module_test() ->
+    Pair = fun(K,V) -> iolist_to_binary(["[\"loom-term-v1\",[\"m\",[[\"t\",[[\"a\",\"",K,"\"],[\"a\",\"",V,"\"]]]]]]"]) end,
+    lists:foreach(fun({Key,Name}) ->
+        ?assertError(badarg,binary_to_existing_atom(Name,utf8)),
+        Stored = Pair(atom_to_binary(Key),Name),
+        {ok,#{Key := Module} = Value} = loom_pg_codec:decode(Stored),
+        ?assertEqual(Name,atom_to_binary(Module)),
+        ?assertEqual({ok,Stored},loom_pg_codec:encode(Value))
+    end,[{module,<<"Elixir.Gone.Operation742">>},{policy_module,<<"gone_policy_742">>}]),
+    ?assertEqual({error,invalid_store_encoding},loom_pg_codec:decode(Pair("status","never_created_loom_pg1_atom_743"))),
+    ?assertEqual({error,invalid_store_encoding},loom_pg_codec:decode(Pair("never_created_loom_pg1_atom_743","module"))).
 codec_reject_test() ->
     lists:foreach(fun(V) -> ?assertEqual({error,invalid_store_value},loom_pg_codec:encode(V)) end,
         [lists:duplicate(10000,binary:copy(<<0>>,1024)),self(),make_ref(),fun()->ok end,[a|b],binary:copy(<<0>>,4194305),9007199254740992]),
@@ -49,11 +62,11 @@ postgres() ->
     migration_lock_timeout(Admin,ShortAdmin),
     Parent=self(),
     [spawn(fun()->Parent!{migrated,loom_pg_migrations:migrate(Admin)} end)||_<-lists:seq(1,4)],
-    [receive {migrated,R}->?assertEqual({ok,#{schema_version=>20}},R) after 20000->error(migration_timeout) end||_<-lists:seq(1,4)],
-    ?assertEqual({ok,#{schema_version=>20}},loom_pg_migrations:migrate(Admin)),
+    [receive {migrated,R}->?assertEqual({ok,#{schema_version=>21}},R) after 20000->error(migration_timeout) end||_<-lists:seq(1,4)],
+    ?assertEqual({ok,#{schema_version=>21}},loom_pg_migrations:migrate(Admin)),
     ?assertEqual(ok,loom_pg_migrations:grant_runtime(Admin,<<"loom_runtime">>)),
     ?assertEqual({error,invalid_role},loom_pg_migrations:grant_runtime(Admin,<<"x; DROP SCHEMA loom">>)),
-    ?assertEqual({ok,#{schema_version=>20}},loom_pg_migrations:check(Runtime)),
+    ?assertEqual({ok,#{schema_version=>21}},loom_pg_migrations:check(Runtime)),
     {ok,P}=loom_pg_connection:open(Runtime), unlink(P),
     ?assertEqual({error,forbidden},q(P,"CREATE TABLE loom.forbidden(id integer)")),
     ?assertEqual({error,forbidden},q(P,"DELETE FROM loom.schema_migrations")),
@@ -70,14 +83,14 @@ postgres() ->
     {ok,Pool}=loom_pg_pool:start(loom_pg1_test_pool,Runtime#{pool_size=>1,checkout_timeout_ms=>100}),
     try
         pool_checks(Pool),
-        ?assertEqual({ok,#{schema_version=>20}},loom_pg_migrations:check(Runtime))
+        ?assertEqual({ok,#{schema_version=>21}},loom_pg_migrations:check(Runtime))
     after loom_pg_pool:stop(Pool) end,
     {ok,A}=loom_pg_connection:open(Admin), unlink(A),
     {ok,[],[]}=q(A,"ALTER TABLE loom.instances ADD COLUMN drift integer"),
     ?assertEqual({error,incompatible_schema},loom_pg_migrations:check(Runtime)),
     ?assertEqual({error,migration_failed},loom_pg_migrations:migrate(Admin)),
     {ok,[],[]}=q(A,"ALTER TABLE loom.instances DROP COLUMN drift"),
-    ?assertEqual({ok,#{schema_version=>20}},loom_pg_migrations:check(Runtime)),
+    ?assertEqual({ok,#{schema_version=>21}},loom_pg_migrations:check(Runtime)),
     {ok,1}=q(A,"UPDATE loom.schema_migrations SET checksum='tampered' WHERE version=2"),
     ?assertEqual({error,incompatible_schema},loom_pg_migrations:check(Runtime)),
     ?assertEqual({error,migration_failed},loom_pg_migrations:migrate(Admin)),

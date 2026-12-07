@@ -23,8 +23,9 @@
 %% in key (byte) order with a cursor. Values live in the store's memory_entries
 %% table; key <<>> of each store holds its revision counter and key count.
 -module(loom_memory).
+-compile({no_auto_import, [size/1]}).
 -include_lib("loom_store/include/loom_store.hrl").
--export([read/4, write/8, remove/6, page/7, sweep/1, forget/2, get/3, put/3, delete/3, list/3]).
+-export([read/4, write/8, remove/6, page/7, sweep/1, sweep_batch/0, forget/2, get/3, put/3, delete/3, list/3]).
 
 -define(MAX_KEYS, 100000).
 -define(MAX_REVISION, 9007199254740991).
@@ -107,34 +108,42 @@ put_seq(Store, Scope, Name, S) ->
     loom_store:put(Store, memory_entries, #memory_entry{id = {Scope, Name, <<>>}, data = S}).
 
 %% Up to `Limit` live keys of a store after `After` that start with `Prefix`, in
-%% key order, with their values, stopping before `MaxBytes` of values. Returns
-%% {Entries, Next}: Next is the cursor to continue from, or null at the end.
+%% key order, with their values, stopping before `MaxBytes` of JSON. Returns
+%% {Entries, Next}: Next is the cursor to continue from, or null at the end. A
+%% value that does not fit even a page of its own is left out of its entry
+%% (`value_omitted`), so that the listing still names every key; `full` when not
+%% even that fits. The store leaves out expired keys: skipped here, they would
+%% use up the rows read and end the listing early.
 page(Store, Scope, Name, Prefix, After, Limit, MaxBytes) ->
-    Rows = loom_store:memory_page(Store, Scope, Name, Prefix, After, Limit + 1),
-    Now = loom_clock:now_ms(),
-    take(Rows, Limit, MaxBytes, Now, []).
+    take(loom_store:memory_page(Store, Scope, Name, Prefix, After, Limit + 1, loom_clock:now_ms()),
+        Limit, MaxBytes, []).
 
-take([], _, _, _, Acc) -> {lists:reverse(Acc), null};
-take([#memory_entry{id = {_, _, Key}} | _], 0, _, _, [Last | _] = Acc) when Key =/= <<>> ->
-    {lists:reverse(Acc), maps:get(<<"key">>, Last)};
-take([#memory_entry{id = {_, _, Key}, data = D} | Rest], Left, Budget, Now, Acc) ->
-    case live(D, Now) of
-        false -> take(Rest, Left, Budget, Now, Acc);
-        true ->
-            Size = iolist_size(json:encode(maps:get(value, D))) + byte_size(Key) + 96,
-            case Size =< Budget of
-                true -> take(Rest, Left - 1, Budget - Size, Now, [entry(Key, D) | Acc]);
-                false when Acc =:= [] -> {[], Key};
-                false -> {lists:reverse(Acc), maps:get(<<"key">>, hd(Acc))}
+take([], _, _, Acc) -> {lists:reverse(Acc), null};
+take(_, 0, _, [Last | _] = Acc) -> {lists:reverse(Acc), maps:get(<<"key">>, Last)};
+take([#memory_entry{id = {_, _, Key}, data = D} | Rest], Left, Budget, Acc) ->
+    Entry = entry(Key, D),
+    Omitted = Entry#{<<"value">> => null, <<"value_omitted">> => true},
+    case {size(Entry) =< Budget, Acc} of
+        {true, _} -> take(Rest, Left - 1, Budget - size(Entry), [Entry | Acc]);
+        {false, [Last | _]} -> {lists:reverse(Acc), maps:get(<<"key">>, Last)};
+        {false, []} ->
+            case size(Omitted) =< Budget of
+                true -> take(Rest, Left - 1, Budget - size(Omitted), [Omitted]);
+                false -> full
             end
     end.
+
+%% With the comma after it.
+size(Entry) -> iolist_size(json:encode(Entry)) + 1.
 
 entry(Key, D) ->
     #{<<"key">> => Key, <<"value">> => maps:get(value, D), <<"revision">> => maps:get(revision, D),
       <<"updated_at_unix_ms">> => maps:get(updated_at_unix_ms, D),
       <<"expires_at_unix_ms">> => maps:get(expires_at_unix_ms, D, null)}.
 
-%% Delete keys whose deadline passed, a batch at a time; returns how many.
+%% Delete a batch of the keys whose deadline passed; returns how many. The batch was
+%% full when that is sweep_batch/0: more may be due.
+sweep_batch() -> ?SWEEP_BATCH.
 sweep(Options) ->
     Store = loom_services:store(Options),
     Due = loom_store:memory_expired(Store, loom_clock:now_ms(), ?SWEEP_BATCH),

@@ -19,8 +19,7 @@ if port = System.get_env("LOOM_SERVICE_PORT") do
   config :dashboard_host, :service,
     http: [ip: http_ip, port: String.to_integer(port)],
     app_token_file: System.fetch_env!("LOOM_APP_TOKEN_FILE"),
-    worker_token_file: System.fetch_env!("LOOM_WORKER_TOKEN_FILE"),
-    workflows: System.get_env("LOOM_WORKFLOWS")
+    worker_token_file: System.fetch_env!("LOOM_WORKER_TOKEN_FILE")
 end
 
 if file = System.get_env("LOOM_SESSION_KEY_FILE") do

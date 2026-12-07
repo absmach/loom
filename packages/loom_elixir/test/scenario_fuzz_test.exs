@@ -29,6 +29,7 @@ defmodule LoomScenarioFuzzTest do
     def worker_build(i, c), do: retry(fn -> Loom.worker_build(i, c) end)
     def stream(i, c, id, options), do: retry(fn -> Loom.stream(i, c, id, options) end)
     def discover(i, c, query), do: retry(fn -> Loom.Workers.discover(i, c, query) end)
+    def read(fun), do: retry(fun)
 
     defp retry(read, deadline \\ nil, backoff \\ 20) do
       deadline = deadline || System.monotonic_time(:millisecond) + 30_000
@@ -53,6 +54,16 @@ defmodule LoomScenarioFuzzTest do
     @behaviour Loom.Operation
     def execute(envelope, %{ledger: ledger}) do
       :ets.insert(ledger, {{:event_run, envelope.workflow_id}, envelope.input["workflow"]})
+      Loom.Operation.result(envelope, :completed, %{}, receipt_ref: "r")
+    end
+  end
+
+  # An on_failure handler: records the failure it was told about.
+  defmodule Handle do
+    @behaviour Loom.Operation
+    def execute(envelope, %{ledger: ledger}) do
+      failed = envelope.input["workflow"]["failed_run"]
+      :ets.insert(ledger, {{:handled, failed["workflow_id"], envelope.workflow_id}, failed})
       Loom.Operation.result(envelope, :completed, %{}, receipt_ref: "r")
     end
   end
@@ -411,6 +422,35 @@ defmodule LoomScenarioFuzzTest do
       end
     end
 
+    # Start a child, then wait for the first of it, an event about one account
+    # and a signal. The child is joined either way.
+    defp op(%{"op" => "any"} = op, key, _, envelope, options) do
+      case Loom.Journal.spawn(options, key, "leaf", %{"from" => key}) do
+        {:ok, %{workflow_id: _}} ->
+          filter = [Loom.EventTrigger.filter(["account"], op["account"])]
+
+          branches = %{
+            "event" => {:event, "fuzz.agent", filter},
+            "child" => {:child, key},
+            "go" => {:signal, "go"}
+          }
+
+          {got, value} =
+            case Loom.Journal.wait_any(options, key <> ":any", branches, op["timeout_ms"]) do
+              {:ok, got, value} -> {got, value}
+              :timeout -> {"timeout", nil}
+            end
+
+          {:ok, joined} = Loom.Journal.join(options, key <> ":join", [key])
+          child = Map.take(joined[key], ["status", "workflow_id"])
+          %{"op" => "any", "got" => got, "value" => value, "children" => [child]}
+
+        {:error, %{code: code} = error} ->
+          swallowed(options, envelope, key, error)
+          %{"op" => "any", "refused" => Atom.to_string(code)}
+      end
+    end
+
     # Hand out a waitpoint token (the tester finds it in the ledger), then wait
     # for its signal.
     defp op(%{"op" => "waitpoint"} = op, key, name, envelope, %{ledger: ledger} = options) do
@@ -725,6 +765,7 @@ defmodule LoomScenarioFuzzTest do
         },
         {"lookup", "1"} => %{module: Lookup, options: options, effect: :read_only},
         {"record", "1"} => %{module: Record, options: options, effect: :read_only},
+        {"handle", "1"} => %{module: Handle, options: options, effect: :read_only},
         {"http.pay", "1"} =>
           Loom.HTTP.operation(
             base_url: "http://127.0.0.1:#{pay_port}",
@@ -867,7 +908,7 @@ defmodule LoomScenarioFuzzTest do
 
     name = Enum.random(["fuzz-#{n}", "fuzz-#{n}", "fuzz-shared"])
 
-    Enum.reduce(1..count, {new(name), []}, fn k, {d, ids} ->
+    Enum.reduce(1..count, {ends(new(name)), []}, fn k, {d, ids} ->
       id = "s#{k}"
 
       deps =
@@ -979,7 +1020,9 @@ defmodule LoomScenarioFuzzTest do
 
           :agent ->
             plan = agent_plan()
-            children = Enum.sum(for op <- plan, do: %{"spawn" => 1, "fan" => 2}[op["op"]] || 0)
+
+            children =
+              Enum.sum(for op <- plan, do: %{"spawn" => 1, "any" => 1, "fan" => 2}[op["op"]] || 0)
 
             spawn =
               if children > 0,
@@ -1041,12 +1084,42 @@ defmodule LoomScenarioFuzzTest do
     |> elem(0)
   end
 
+  # The ways a run ends other than through its steps: an event about its stop key
+  # cancels it, its deadline passes; and a handler that runs when it failed.
+  defp ends(d) do
+    d =
+      if :rand.uniform(2) == 1,
+        do:
+          Map.put(d, :cancel_on, [
+            %{event_type: "fuzz.stop", match: [%{event: ["stop"], input: ["stop"]}]}
+          ]),
+        else: d
+
+    d =
+      if :rand.uniform(6) == 1,
+        do: put_in(d.limits.max_duration_ms, Enum.random(1_000..6_000)),
+        else: d
+
+    if :rand.uniform(3) == 1 do
+      handler =
+        Loom.Workflow.new("fuzz-handler",
+          definition_version: "1",
+          policy_version: "1",
+          limits: @limits
+        )
+
+      Map.put(d, :on_failure, Loom.Workflow.operation(handler, "handle", "handle", "1"))
+    else
+      d
+    end
+  end
+
   # One to four journal ops for an agent step, in random order.
   defp agent_plan do
     ops =
       [:wait, :wait, :ask, :ask, :count, :count, :note, :score, :patch, :peek] ++
         [:par, :jmap, :until, :event, :event, :waitpoint, :waitpoint, :request, :request] ++
-        [:spawn, :fan]
+        [:spawn, :fan, :any, :any]
 
     for _ <- 1..Enum.random(1..4) do
       case Enum.random(ops) do
@@ -1062,6 +1135,13 @@ defmodule LoomScenarioFuzzTest do
         :event ->
           %{
             "op" => "event",
+            "account" => Enum.random(["a1", "a2"]),
+            "timeout_ms" => Enum.random([300, 600_000, 600_000])
+          }
+
+        :any ->
+          %{
+            "op" => "any",
             "account" => Enum.random(["a1", "a2"]),
             "timeout_ms" => Enum.random([300, 600_000, 600_000])
           }
@@ -1174,7 +1254,8 @@ defmodule LoomScenarioFuzzTest do
       {:toggle_trigger, 1},
       {:waitpoint, 3},
       {:request, 3},
-      {:agent_event, 3},
+      {:agent_event, 4},
+      {:stop_event, 2},
       {:bulk, 3},
       {:schedule_retry, 2},
       {:cancel_effect, 1},
@@ -1238,7 +1319,7 @@ defmodule LoomScenarioFuzzTest do
 
   defp run_action(:submit, state, n) do
     d = definition(n)
-    input = %{"account" => Enum.random(["a1", "a2"])}
+    input = %{"account" => Enum.random(["a1", "a2"]), "stop" => "stop-#{n}"}
     command = Loom.Workflow.submission(d, "sub-#{n}", "run-#{n}", input, submit_options(n))
     {:ok, gate} = Reads.definition_pause(state.i, state.ctx, d.name)
     {:ok, setting} = Reads.worker_build(state.i, state.ctx)
@@ -1249,6 +1330,7 @@ defmodule LoomScenarioFuzzTest do
     case result do
       {:ok, %{workflow_id: run} = receipt} ->
         :ets.insert(state.ledger, {{:account, run}, input["account"]})
+        if d[:cancel_on], do: :ets.insert(state.ledger, {{:stop, run}, input["stop"]})
 
         {result,
          %{
@@ -1994,7 +2076,53 @@ defmodule LoomScenarioFuzzTest do
 
   # An event about one account, for agents waiting on one.
   defp run_action(:agent_event, state, n) do
-    {agent_event(state, "agent-evt-#{n}", Enum.random(["a1", "a2"])), state}
+    sent = :ets.match_object(state.ledger, {{:agent_event, :_}, :_})
+
+    # Sometimes an event already sent, as a webhook delivered again.
+    case {sent, :rand.uniform(3)} do
+      {[_ | _], 1} ->
+        {{:agent_event, id}, %{"account" => account}} = Enum.random(Enum.sort(sent))
+        {agent_event(state, id, account), state}
+
+      _ ->
+        {agent_event(state, "agent-evt-#{n}", Enum.random(["a1", "a2"])), state}
+    end
+  end
+
+  # Cancel the runs of one submission (and its rewinds and forks) by their
+  # `cancel_on` event. A run that has not ended when the publish returns is being
+  # cancelled, or is once that is possible: it never completes long after.
+  defp run_action(:stop_event, state, n) do
+    case Enum.sort(:ets.match_object(state.ledger, {{:stop, :_}, :_})) do
+      [] ->
+        {:skip, state}
+
+      stops ->
+        {_, stop} = Enum.random(stops)
+
+        result =
+          Loom.publish_event(state.i, state.ctx, %{
+            event_id: "stop-evt-#{n}",
+            type: "fuzz.stop",
+            payload: %{"stop" => stop}
+          })
+
+        at = System.system_time(:millisecond)
+
+        for {{:stop, run}, ^stop} <- stops,
+            match?({:ok, _}, result),
+            {:ok, snap} = Reads.get(state.i, state.ctx, run),
+            snap.status not in @terminal,
+            do: :ets.insert_new(state.ledger, {{:stopped, run}, at, snap.status})
+
+        state =
+          case result do
+            {:ok, %{cancelled: runs}} -> Enum.reduce(runs, state, &cancelled(&2, &1, {:ok, nil}))
+            _ -> state
+          end
+
+        {result, state}
+    end
   end
 
   # An operator acting on many runs at once: a search-selected batch of any
@@ -2903,6 +3031,9 @@ defmodule LoomScenarioFuzzTest do
   defp again(state, {:ok, %{workflow_id: new}}, from, corrections) do
     account(state, from) && :ets.insert(state.ledger, {{:account, new}, account(state, from)})
 
+    for {_, stop} <- :ets.lookup(state.ledger, {:stop, from}),
+        do: :ets.insert(state.ledger, {{:stop, new}, stop})
+
     defs =
       case state.defs do
         %{^from => d} ->
@@ -3198,11 +3329,30 @@ defmodule LoomScenarioFuzzTest do
         Map.put(seen, run, %{revision: snap.revision, status: snap.status})
       end)
 
+    check_deadlines(state, snaps)
     check_crashes(state)
     check_schedules(state)
     check_breaker(state)
     check_attempts(state)
     %{state | seen: seen}
+  end
+
+  # A run ends at its deadline. A worker may hold a stopping run for its lease
+  # (3 s); a suspended run waits for an operator, a held one has not started.
+  defp check_deadlines(state, snaps) do
+    now = System.system_time(:millisecond)
+
+    for snap <- snaps,
+        snap.status not in [:suspended, :held | @terminal],
+        is_integer(snap.deadline_unix_ms) and now > snap.deadline_unix_ms + 15_000,
+        {:ok, again} = Reads.get(state.i, state.ctx, snap.workflow_id),
+        again.status not in [:suspended, :held | @terminal] do
+      fail!(
+        state,
+        "#{snap.workflow_id} is #{again.status} #{now - snap.deadline_unix_ms} ms after its deadline: " <>
+          "#{inspect(Enum.map(again.steps, &{&1.id, &1.status}))}\n  events: #{run_events(state, again)}"
+      )
+    end
   end
 
   # Under a max_running flow that queues or refuses, an account never has more
@@ -3462,6 +3612,7 @@ defmodule LoomScenarioFuzzTest do
     svc = %{state | ctx: state.svc_ctx}
     callees = Enum.reject(callees(state, snaps), &(&1.status in @terminal))
     Enum.each(callees, &nudge(svc, &1, round))
+    Enum.each(live, &nudge(state, &1, round))
     live = live ++ callees
 
     # A compensation run starts after its run ended, when its notification is
@@ -3472,14 +3623,26 @@ defmodule LoomScenarioFuzzTest do
           not Map.has_key?(state.runs, undo),
           do: undo
 
+    pending = pending ++ unhandled(state, snaps)
+
     if live == [] and pending == [] do
       state
     else
-      Enum.each(live, &nudge(state, &1, round))
       if live == [], do: Process.sleep(100)
       Process.sleep(50)
       settle(check(state), round + 1)
     end
+  end
+
+  # Failed runs whose on_failure handler has not started yet.
+  defp unhandled(state, snaps) do
+    handled = MapSet.new(snaps, &Map.get(&1, :handles_failure_of, :null))
+
+    for snap <- snaps,
+        snap.status == :failed,
+        Map.has_key?(state.defs[snap.workflow_id] || %{}, :on_failure),
+        not MapSet.member?(handled, snap.workflow_id),
+        do: snap.workflow_id
   end
 
   # The service runs these runs called, read in the service's scope.
@@ -3699,19 +3862,41 @@ defmodule LoomScenarioFuzzTest do
 
   # Continue a suspended run, or end it when it cannot go on (a rejected gate
   # or a failure blocks resuming): what an operator does once nothing is unknown.
+  # Any other refusal, now that every limit is lifted, is a run Loom holds for no
+  # reason an operator could act on.
+  @final_refusals [
+    :incomplete_operation,
+    :deadline_exceeded,
+    :step_limit_reached,
+    :attempt_limit_reached,
+    :resume_limit_reached
+  ]
+
   defp resume_or_cancel(state, snap, id) do
-    with {:error, _} <- Loom.resume(state.i, state.ctx, Loom.Workflow.resumption(snap, id)) do
-      result =
-        Loom.cancel(
-          state.i,
-          state.ctx,
-          Loom.Workflow.cancellation(snap, id <> "-c", "settle")
+    case Loom.resume(state.i, state.ctx, Loom.Workflow.resumption(snap, id)) do
+      {:error, %{code: code}} when code in @final_refusals ->
+        cancel = Loom.Workflow.cancellation(snap, id <> "-c", "settle")
+        result = Loom.cancel(state.i, state.ctx, cancel)
+
+        if match?({:ok, _}, result),
+          do: :ets.insert(state.ledger, {{:settle_cancel, snap.workflow_id}, code})
+
+        result
+
+      # It moved since it was read: the next round reads it again.
+      {:error, %{code: code}} when code in [:stale_revision, :workflow_not_suspended] ->
+        :ok
+
+      {:error, refused} ->
+        fail!(
+          state,
+          "#{snap.workflow_id} (#{snap.name}) cannot be resumed: #{inspect(refused)}\n" <>
+            "  #{inspect(Map.get(snap, :continuation))}\n  #{inspect(Map.get(snap, :admission_hold))}\n" <>
+            "  #{inspect(Enum.map(snap.steps, &{&1.id, &1.status}))}\n  #{run_events(state, snap)}"
         )
 
-      if match?({:ok, _}, result),
-        do: :ets.insert(state.ledger, {{:settle_cancel, snap.workflow_id}})
-
-      result
+      ok ->
+        ok
     end
   end
 
@@ -3725,6 +3910,8 @@ defmodule LoomScenarioFuzzTest do
     check_compensations(state, snaps)
     check_rewound_compensated(state, snaps)
     check_continued(state, snaps)
+    check_handlers(state, snaps)
+    check_stopped(state, snaps)
     check_start_at(state, snaps)
     check_branches(state, snaps)
     check_agents(state, snaps)
@@ -3740,6 +3927,7 @@ defmodule LoomScenarioFuzzTest do
     check_schedule_runs(state)
     check_replays(state, snaps)
     check_streams(state, snaps)
+    check_reads(state)
     # Last: replaying runs the code again (its journal calls are answered).
     check_step_replays(state, snaps)
 
@@ -4123,6 +4311,75 @@ defmodule LoomScenarioFuzzTest do
     end
   end
 
+  # A failed run that declares a handler has exactly one, told what failed; no
+  # other run has any.
+  defp check_handlers(state, snaps) do
+    handlers =
+      snaps
+      |> Map.values()
+      |> Enum.filter(&(Map.get(&1, :handles_failure_of, :null) != :null))
+      |> Enum.group_by(& &1.handles_failure_of)
+
+    for {run, d} <- state.defs, snap = snaps[run], Map.has_key?(d, :on_failure) do
+      mine = Map.get(handlers, run, [])
+
+      # A rewind of the handler (which the tester may ask for) is a run of its own.
+      told =
+        for h <- mine, t <- :ets.lookup(state.ledger, {:handled, run, h.workflow_id}), do: t
+
+      failed = for s <- snap.steps, s.status == :failed, do: s.id
+
+      # The tester may have cancelled the handler.
+      ok =
+        if snap.status == :failed and
+             Enum.any?(mine, &MapSet.member?(state.cancelled, &1.workflow_id)),
+           do: length(mine) == 1,
+           else: handled_once?(snap, mine, told, failed)
+
+      unless ok,
+        do:
+          fail!(
+            state,
+            "#{run} ended #{snap.status} (failed steps #{inspect(failed)}) with handlers " <>
+              "#{inspect(Enum.map(mine, &{&1.workflow_id, &1.status}))}, told #{inspect(told)}" <>
+              inspect(
+                for h <- mine, do: :ets.lookup(state.ledger, {:settle_cancel, h.workflow_id})
+              ) <>
+              Enum.map_join(
+                mine,
+                &"\n  #{inspect(&1.steps, limit: 60)}\n  #{run_events(state, &1)}"
+              )
+          )
+    end
+
+    for {run, _} <- handlers, d = state.defs[run], not Map.has_key?(d, :on_failure) do
+      fail!(state, "#{run} declares no handler but has #{inspect(handlers[run])}")
+    end
+  end
+
+  defp handled_once?(%{status: :failed}, [%{status: :completed}], [{_, told}], failed),
+    do: Enum.sort(failed) == Enum.sort(for s <- told["failed_steps"], do: s["step_id"])
+
+  defp handled_once?(%{status: :failed}, _, _, _), do: false
+  defp handled_once?(_, mine, told, _), do: mine == [] and told == []
+
+  # A run still going when its stop event was published did not complete, unless
+  # it was about to. A suspended one may be resumed and complete before its held
+  # cancel is delivered again (once a second): only its time going counts.
+  defp check_stopped(state, snaps) do
+    for {{:stopped, run}, at, was} <- :ets.match_object(state.ledger, {{:stopped, :_}, :_, :_}),
+        snap = snaps[run],
+        snap.status == :completed,
+        was != :suspended,
+        snap.finished_at_unix_ms - at > 3_000 do
+      fail!(
+        state,
+        "#{run} was #{was} when its stop event was published at #{at}, and completed at " <>
+          "#{snap.finished_at_unix_ms}\n  events: #{run_events(state, snap)}"
+      )
+    end
+  end
+
   # A run_if branch ran exactly when its condition held.
   defp check_branches(state, snaps) do
     for snap <- Map.values(snaps),
@@ -4256,16 +4513,25 @@ defmodule LoomScenarioFuzzTest do
           unless match?(%{"q" => _}, got) and op["responded"] == "ok",
             do: fail!(state, "#{where} handled request #{inspect(op)}")
 
+        %{"op" => "any", "got" => "event", "value" => event} ->
+          check_child_results(state, where, op)
+          published = :ets.lookup(state.ledger, {:agent_event, event["id"]})
+          expected = [{{:agent_event, event["id"]}, %{"account" => planned["account"]}}]
+
+          unless published == expected and event["payload"] == %{"account" => planned["account"]},
+            do: fail!(state, "#{where} got #{inspect(op)} for #{inspect(planned)}")
+
+        %{"op" => "any", "got" => "child", "value" => value} ->
+          check_child_results(state, where, op)
+
+          unless Map.take(value, ["status", "workflow_id"]) == hd(op["children"]),
+            do: fail!(state, "#{where} got child #{inspect(op)}")
+
         %{"refused" => code} ->
           fail!(state, "#{where} could not start its children: #{code}")
 
-        %{"children" => children} ->
-          for c <- children do
-            {:ok, child} = Reads.get(state.i, state.ctx, c["workflow_id"])
-
-            unless Atom.to_string(child.status) == c["status"] and child.status in @terminal,
-              do: fail!(state, "#{where} joined #{inspect(c)}, the child is #{child.status}")
-          end
+        %{"children" => _} ->
+          check_child_results(state, where, op)
 
         %{"message_id" => id} when is_binary(id) ->
           check_message(state, snap, step, id, op["value"])
@@ -4277,6 +4543,31 @@ defmodule LoomScenarioFuzzTest do
 
     check_received_once(state, ops)
     check_scores(state, agents)
+
+    # A step never takes the same event at two waits.
+    for {snap, _, step} <- agents do
+      ids =
+        for op <- step.output["plan"],
+            id <- [event_taken(op)],
+            is_binary(id) and id != "timeout",
+            do: id
+
+      unless ids == Enum.uniq(ids),
+        do: fail!(state, "#{snap.workflow_id}/#{step.id} took an event twice: #{inspect(ids)}")
+    end
+  end
+
+  defp event_taken(%{"op" => "event", "got" => id}), do: id
+  defp event_taken(%{"op" => "any", "got" => "event", "value" => %{"id" => id}}), do: id
+  defp event_taken(_), do: nil
+
+  defp check_child_results(state, where, %{"children" => children}) do
+    for c <- children do
+      {:ok, child} = Reads.get(state.i, state.ctx, c["workflow_id"])
+
+      unless Atom.to_string(child.status) == c["status"] and child.status in @terminal,
+        do: fail!(state, "#{where} joined #{inspect(c)}, the child is #{child.status}")
+    end
   end
 
   defp check_provided(state, where, %{"key" => key, "id" => id}) do
@@ -4507,6 +4798,199 @@ defmodule LoomScenarioFuzzTest do
               "#{where} admitted with outstanding #{inspect(capacity)}, limits set #{inspect(state.outstanding)}"
             )
       end
+    end
+  end
+
+  # Every way to read many runs agrees with each run read on its own. Nothing runs
+  # any more; in case something did end meanwhile, the runs must not have moved.
+  defp check_reads(state) do
+    state = discover(state)
+    runs = Map.new(snapshots(state), &{&1.workflow_id, &1})
+    revisions = fn snaps -> Map.new(snaps, &{&1.workflow_id, &1.revision}) end
+    before = :os.system_time(:millisecond) + 1
+    range = [created_from_unix_ms: 0, created_before_unix_ms: before]
+    by_status = runs |> Map.values() |> Enum.frequencies_by(& &1.status)
+
+    problems =
+      read_lists(state, runs, range) ++
+        read_totals(state, runs, range, by_status) ++
+        read_attention(state) ++
+        Enum.flat_map(Map.values(runs), &read_attempts(state, &1)) ++ read_feed(state, runs)
+
+    if problems != [] and revisions.(snapshots(state)) == revisions.(Map.values(runs)),
+      do: fail!(state, "reads disagree:\n  " <> Enum.join(Enum.take(problems, 12), "\n  "))
+  end
+
+  defp read_lists(state, runs, range) do
+    newest =
+      pages(
+        state,
+        &Loom.list(state.i, state.ctx, [order: :created_desc, limit: 7] ++ &1),
+        range,
+        :workflows
+      )
+
+    created = Enum.map(newest, & &1.created_at_unix_ms)
+
+    rows =
+      for row <- newest,
+          snap = runs[row.workflow_id],
+          key <- [
+            :status,
+            :name,
+            :revision,
+            :created_at_unix_ms,
+            :finished_at_unix_ms,
+            :host_run_id
+          ],
+          Map.get(row, key) != Map.get(snap || %{}, key),
+          do:
+            "list row #{row.workflow_id} #{key} #{inspect(Map.get(row, key))}, run #{inspect(snap && Map.get(snap, key))}"
+
+    filtered =
+      for {key, values} <- [
+            status: Enum.uniq(for {_, s} <- runs, do: s.status),
+            name: ["fuzz-shared", "fuzz-child"]
+          ],
+          value <- values,
+          listed =
+            pages(
+              state,
+              &Loom.list(state.i, state.ctx, [order: :created_desc, limit: 50] ++ &1),
+              [{key, value} | range],
+              :workflows
+            ),
+          expected = for({id, s} <- runs, Map.get(s, key) == value, do: id),
+          Enum.sort(Enum.map(listed, & &1.workflow_id)) != Enum.sort(expected),
+          do: "list #{key}=#{value} has #{length(listed)} runs, expected #{length(expected)}"
+
+    same_ids("list", Enum.map(newest, & &1.workflow_id), Map.keys(runs)) ++
+      if(created != Enum.sort(created, :desc), do: ["list is not newest first"], else: []) ++
+      rows ++ filtered
+  end
+
+  defp read_totals(state, runs, range, by_status) do
+    {:ok, all} =
+      Reads.read(fn ->
+        Loom.aggregate(
+          state.i,
+          state.ctx,
+          range ++ [include_usage: true, include_execution: true]
+        )
+      end)
+
+    count = fn by -> by |> Enum.reject(fn {_, n} -> n == 0 end) |> Map.new() end
+    finished = for {_, s} <- runs, is_integer(s.finished_at_unix_ms), do: s.finished_at_unix_ms
+    from = Enum.min(finished, fn -> 0 end)
+    bucket = max(1_000, div(Enum.max(finished, fn -> 0 end) - from, 100) + 1)
+
+    {:ok, history} =
+      Reads.read(fn ->
+        Loom.history(state.i, state.ctx,
+          from_unix_ms: from,
+          before_unix_ms: from + 110 * bucket,
+          bucket_ms: bucket
+        )
+      end)
+
+    # A reused step shows the attempts of the run it was copied from.
+    own =
+      for {_, s} <- runs,
+          step <- s.steps,
+          Map.get(step, :reused) != true,
+          a <- step.attempts,
+          do: a
+
+    own_count =
+      Enum.sum(for {_, s} <- runs, t <- s.steps, Map.get(t, :reused) != true, do: t.attempt_count)
+
+    # Usage is compared when every attempt is shown.
+    whole = own_count == length(own)
+    used = for a <- own, is_integer(a.budget.usage_microunits), do: a.budget.usage_microunits
+    verified = if used == [], do: :null, else: Enum.sum(used)
+
+    for {what, got, expected} <- [
+          {"aggregate total", all.total, map_size(runs)},
+          {"aggregate by_status", count.(all.by_status), by_status},
+          {"aggregate attempts", all.usage[:total_attempts], own_count},
+          {"aggregate usage",
+           if(whole, do: all.usage[:verified_usage_microunits], else: verified), verified},
+          {"history total", history.summary.total, length(finished)},
+          {"history by_status", count.(history.summary.by_status), by_status},
+          {"history buckets", Enum.sum(Enum.map(history.buckets, & &1.total)), length(finished)},
+          {"history unplaced", history.unplaced_terminal_count, 0}
+        ],
+        got != expected,
+        do: "#{what} #{inspect(got)}, the runs say #{inspect(expected)}"
+  end
+
+  # Every run ended and every leftover was settled: nothing needs a person.
+  defp read_attention(state) do
+    {:ok, attention} = Reads.read(fn -> Loom.attention(state.i, state.ctx, limit: 100) end)
+
+    for issue <- attention.issues, do: "attention still has #{inspect(issue, limit: 20)}"
+  end
+
+  # A run read on its own has the last five attempts of each step, and their count.
+  defp read_attempts(state, snap) do
+    rows =
+      pages(
+        state,
+        &Loom.attempts(state.i, state.ctx, snap.workflow_id, [limit: 9] ++ &1),
+        [],
+        :rows
+      )
+
+    listed = for %{attempt: %{attempt_id: _}} = row <- rows, do: {row.step, row.attempt}
+
+    for step <- snap.steps,
+        mine = for({id, a} <- listed, id == step.id, do: {a.attempt_id, a.status}),
+        shown = Enum.map(step.attempts, &{&1.attempt_id, &1.status}),
+        length(mine) != step.attempt_count or
+          Enum.sort(Enum.take(mine, -length(shown))) != Enum.sort(shown),
+        do:
+          "attempts of #{snap.workflow_id}/#{step.id}: #{inspect(mine)}, the run shows " <>
+            "#{inspect(shown)} of #{step.attempt_count}"
+  end
+
+  defp read_feed(state, runs) do
+    feed = pages(state, &Loom.event_feed(state.i, state.ctx, [limit: 100] ++ &1), [], :entries)
+    ids = Enum.map(feed, &{&1.workflow_id, &1.sequence})
+    times = Enum.map(feed, & &1.at_unix_ms)
+
+    expected =
+      for {id, _} <- runs,
+          e <- pages(state, &Loom.events(state.i, state.ctx, id, [limit: 100] ++ &1), [], :events),
+          do: {id, e.sequence}
+
+    same_ids("event feed", ids, expected) ++
+      if(times != Enum.sort(times, :desc), do: ["event feed is not newest first"], else: [])
+  end
+
+  defp same_ids(what, got, expected) do
+    for {problem, ids} <- [
+          repeated: got -- Enum.uniq(got),
+          extra: Enum.uniq(got) -- expected,
+          missing: expected -- got
+        ],
+        ids != [],
+        do: "#{what} #{problem}: #{length(ids)} #{inspect(Enum.take(ids, 3))}"
+  end
+
+  # Every row of a paged read. Events page by sequence, the rest by cursor.
+  defp pages(state, read, options, key, acc \\ []) do
+    case Reads.read(fn -> read.(options) end) do
+      {:ok, %{^key => rows} = page} ->
+        more = Map.get(page, :has_more, Map.get(page, :next_cursor, :null) != :null)
+        at = if key == :events, do: :after_sequence, else: :cursor
+        next = if more, do: [{at, page.next_cursor}]
+
+        if next,
+          do: pages(state, read, Keyword.merge(options, next), key, [rows | acc]),
+          else: [rows | acc] |> Enum.reverse() |> Enum.concat()
+
+      other ->
+        fail!(state, "paged #{key} #{inspect(options)} returned #{inspect(other, limit: 20)}")
     end
   end
 

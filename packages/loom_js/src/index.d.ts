@@ -84,6 +84,8 @@ export interface MemoryEntry<T = Json> {
   revision: number;
   updated_at_unix_ms: number;
   expires_at_unix_ms: number | null;
+  /** The value is too large for a listing recorded in a step (`value` is null): read it with `getMemory`. */
+  value_omitted?: true;
 }
 
 export type SearchCondition = ({ path: string[] } & { [operator: string]: Json })

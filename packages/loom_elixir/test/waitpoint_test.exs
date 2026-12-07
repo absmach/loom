@@ -73,6 +73,8 @@ defmodule LoomWaitpointTest do
     # The resumed attempt got the same token back from the journal.
     assert_receive {:token, ^token, 2}, 5_000
 
+    # A webhook delivered again is answered as the first time; another value is not.
+    assert {:ok, _} = Loom.complete_waitpoint(i, token, %{"by" => "alice"})
     assert {:error, _} = Loom.complete_waitpoint(i, token, %{"by" => "mallory"})
     assert {:error, %{code: :waitpoint_not_found}} = Loom.complete_waitpoint(i, "wp_nope", %{})
   end

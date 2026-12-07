@@ -492,7 +492,9 @@ class Context:
         """List keys of the durable memory ``store``, recorded under ``key``: those
         starting with ``prefix``, after the ``after`` cursor, at most ``limit`` (up to
         100), with values within 64 KiB. Returns ``{"entries": [{"key", "value",
-        "revision", "updated_at_unix_ms", "expires_at_unix_ms"}], "next"}``."""
+        "revision", "updated_at_unix_ms", "expires_at_unix_ms"}], "next"}``. A value too
+        large for a page is ``None`` with ``"value_omitted": True``; read it with
+        ``get_memory``."""
         return self._begin({"key": key, "kind": "memory_list", "store": store, "prefix": prefix,
                             "after": after, "limit": limit}).get("result")
 

@@ -166,10 +166,9 @@ output(Callee, O) ->
 
 cancel(Callee, Context, O) ->
     {loom_service, Registry, _} = maps:get(job_sup, O),
-    CW = loom_workflow:metadata(Callee),
-    _ = loom_control:cancel_child(Registry, O, Context, #{schema_version => 1, workflow_id => Callee#project.id,
-        command_id => <<"caller-cancel-", (integer_to_binary(maps:get(revision, CW)))/binary>>,
-        expected_revision => maps:get(revision, CW), reason => <<"caller_stopped">>}),
+    _ = loom_control:deliver(cancel, Registry, O, Context, #{schema_version => 1, workflow_id => Callee#project.id,
+        command_id => <<"caller-cancel-", (integer_to_binary(maps:get(revision, loom_workflow:metadata(Callee))))/binary>>,
+        reason => <<"caller_stopped">>}),
     ok.
 
 id(B) -> is_binary(B) andalso byte_size(B) > 0 andalso byte_size(B) =< 256

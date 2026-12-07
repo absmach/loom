@@ -161,7 +161,11 @@ journal_writes(P, Store) ->
     end.
 
 %% Memory writes are copied too, so one repeated unchanged is reused (reads are
-%% taken afresh, see loom_journal:memory_current/7).
+%% taken afresh, see loom_journal:memory_current/7). Children are started again
+%% (spawn and join are not copied), so neither is a wait_any one of them answered:
+%% it holds the result of the original's child.
+copied(#{kind := wait, any := Branches, result := #{<<"name">> := Name}} = D) ->
+    [B || B = #{kind := child, name := N} <- Branches, N =:= Name] =:= [] andalso copied(maps:remove(any, D));
 copied(#{kind := Kind, status := Status}) ->
     lists:member(Kind, [call, sleep, wait, memory_put, memory_delete])
         andalso lists:member(Status, [completed, uncertain]);
