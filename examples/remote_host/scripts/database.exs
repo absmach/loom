@@ -27,7 +27,7 @@ defmodule RemoteHost.TestDatabase do
   def prepare do
     for database <- @databases do
       admin = config(database, :admin)
-      {:ok, %{schema_version: 20}} = Loom.Postgres.migrate(admin)
+      {:ok, %{schema_version: 21}} = Loom.Postgres.migrate(admin)
       :ok = Loom.Postgres.grant_runtime(admin, "loom_runtime")
 
       if database =~ "receiver" do

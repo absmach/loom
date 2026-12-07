@@ -71,8 +71,9 @@ row(_,executions,E = #execution{id=Id,project_id=W,task_id=T,attempt=N,status=S,
 row(_,events,#event{id=Id,project_id=W,type=T,payload=D,at=At}) ->
     {["event_id","workflow_id","sequence","event_type","at_ms"],
         [Id,W,maps:get(workflow_revision,D,Id),status(T),time(At)]};
-row(_,notifications,#notification{id=Id,project_id=W,status=S}) ->
-    {["notification_id","workflow_id","status"],[Id,W,status(S)]};
+row(_,notifications,N=#notification{id=Id,project_id=W,status=S}) ->
+    {["notification_id","workflow_id","status","due_at_ms","internal"],
+        [Id,W,status(S),loom_store_pending:delivery_at(N),loom_store_pending:internal(N)]};
 row(_,cost_ledger,#cost_ledger_entry{id=Id,data=D}) ->
     {["entry_id","workflow_id"],[Id,maps:get(project_id,D)]};
 row(H,activity,#activity{id=Id,data=D}) ->

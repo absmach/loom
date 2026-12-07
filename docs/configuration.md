@@ -26,7 +26,7 @@ Current core schema is **20**. Administrative setup is explicit:
 
 ```elixir
 {:ok, _} = Application.ensure_all_started(:loom_elixir)
-{:ok, %{schema_version: 20}} = Loom.Postgres.migrate(migration_config)
+{:ok, %{schema_version: 21}} = Loom.Postgres.migrate(migration_config)
 :ok = Loom.Postgres.grant_runtime(migration_config, "loom_runtime")
 {:ok, pool} = Loom.Postgres.start_pool(:my_app_loom_pool, runtime_config)
 ```
