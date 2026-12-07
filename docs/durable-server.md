@@ -21,9 +21,9 @@ Each workflow file is a [workflow definition](authoring.md), served under its `n
 and `definition_version`. Every operation a definition names is offered to your
 workers, which record each model or tool call they make with `step`.
 
-Leave room in a definition's `limits` for recovery: `max_steps` counts every attempt
-in the run, so each lost worker uses one, and `max_attempts` is the most one step gets.
-A two-step workflow with `max_steps: 2` fails the first time a worker dies.
+Leave room in a definition's `limits` for recovery: `max_attempts` is how often one step
+may start, so each lost worker uses one. With `max_attempts: 1`, a step does not survive
+the loss of its worker.
 
 `operations.json` sets the rest. A key with an `@` is an operation, `name@version`:
 

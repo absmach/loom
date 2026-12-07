@@ -536,7 +536,9 @@ see it and their leases never outlive it.
 | A local `read_only` attempt still running | Stopped; `failed` with reason `step_timeout` |
 | Any other running attempt | A lost worker: a journaled step is recovered by its next attempt under its recovery policy (an interrupted model call runs again), an uncertain effect nothing settles is returned to the code as `EffectUncertain`, or suspends the run or fails the step per `on_unresolved` |
 
-A replacement attempt counts toward `limits.max_steps` and `max_attempts` like any other.
+A replacement attempt counts toward the step's `limits.max_attempts`, not toward
+`max_steps`: that bounds the steps of a run, not how often a crash or a `retry` policy
+repeats one.
 
 ## Shared rate limits
 

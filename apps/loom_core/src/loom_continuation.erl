@@ -201,7 +201,7 @@ projection_for(P, Options, Target, Attempts, Tasks) ->
         {not lists:any(fun(E) -> maps:get(status, maps:get(reconciliation, E#execution.result, #{}), none) =:= checking end, Attempts), reconciliation_in_progress},
         {lists:all(fun(E) -> safe_attempt(E, Target) end, Attempts), incomplete_operation},
         {lists:all(fun(T) -> safe_task(T, Attempts, Target) end, Tasks), incomplete_operation},
-        {length(Counted) + length(Operations) =< maps:get(max_steps, Limits), step_limit_reached},
+        {steps_used(Counted) + length(Operations) =< maps:get(max_steps, Limits), step_limit_reached},
         {lists:all(fun(T) -> count(T, Counted) < maps:get(max_attempts, Limits) end, Operations), attempt_limit_reached}],
     Reason = case [Code || {false, Code} <- Checks] of [] -> ready; [Code | _] -> Code end,
     #{eligible => Reason =:= ready, reason => Reason, status => maps:get(status, C, not_requested),
@@ -245,11 +245,17 @@ count(T, Attempts) -> length([E || E <- Attempts, E#execution.task_id =:= T#task
 admission(P, T, Store) ->
     W = loom_workflow:metadata(P), Limits = maps:get(limits, maps:get(definition, W)),
     All = attempts(P, Store), Attempts = [E || E <- All, E#execution.status =/= yielded],
-    case {length(Attempts) < maps:get(max_steps, Limits), count(T, Attempts) < maps:get(max_attempts, Limits)} of
+    case {steps_used(Attempts) < maps:get(max_steps, Limits), count(T, Attempts) < maps:get(max_attempts, Limits)} of
         {false, _} -> {error, step_limit_reached};
         {_, false} -> {error, attempt_limit_reached};
         _ -> {ok, count(T, All) + 1}
     end.
+
+%% `max_steps` bounds how far a run may grow: its steps, their loop iterations and
+%% the attempts a person asks for. An attempt the engine replaced by itself (a retry
+%% policy, a lost worker) repeats a step rather than adding one; `max_attempts`
+%% bounds those for each step.
+steps_used(Attempts) -> length([E || E <- Attempts, not loom_retry:retried(E)]).
 
 %% Attempts of one step that count toward its limits (yields excluded).
 attempts_used(P, T, Store) ->

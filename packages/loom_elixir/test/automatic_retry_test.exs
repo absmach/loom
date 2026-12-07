@@ -122,6 +122,65 @@ defmodule LoomAutomaticRetryTest do
     assert Enum.map(scheduled, & &1.data["next_attempt"]) == [2, 3]
   end
 
+  # A journaled step whose worker dies on its first attempts.
+  defmodule Dying do
+    @behaviour Loom.Operation
+    def execute(envelope, %{owner: owner} = options) do
+      {:ok, _} =
+        Loom.Journal.step(options, "paid", :billable, :null, fn ->
+          send(owner, {:paid, envelope.task_id})
+          {:ok, 1}
+        end)
+
+      if envelope.generation <= envelope.input["workflow"]["failures"], do: raise("worker lost")
+      Loom.Operation.result(envelope, :completed, %{}, receipt_ref: "receipt")
+    end
+  end
+
+  test "max_steps counts steps, not the attempts that repeat one" do
+    i = start(:read_only, :repeats)
+    tight = &put_in(&1.limits.max_steps, 2)
+
+    retried =
+      definition(%{max_attempts: 3, initial_delay_ms: 1, max_delay_ms: 10})
+      |> Loom.Workflow.operation("then", "fixture.flaky", "1", dependencies: ["call"])
+      |> tight.()
+
+    # "call" and "then" each fail twice.
+    run = submit(i, put_retry(retried, "then"), "retried", %{"mode" => "failed", "failures" => 2})
+    {:ok, snapshot} = Loom.Testing.await_status(i, @context, run, :completed)
+    assert Enum.map(snapshot.steps, & &1.attempt_count) == [3, 3]
+
+    j = start(:billable, :dying, %{module: Dying, journaled: true})
+
+    lost =
+      definition(nil)
+      |> Map.put(:steps, [])
+      |> Loom.Workflow.operation("call", "fixture.flaky", "1")
+      |> Loom.Workflow.operation("then", "fixture.flaky", "1", dependencies: ["call"])
+      |> tight.()
+
+    run = submit(j, lost, "lost", %{"failures" => 2})
+    {:ok, snapshot} = Loom.Testing.await_status(j, @context, run, :completed)
+    assert Enum.map(snapshot.steps, & &1.attempt_count) == [3, 3]
+    for _ <- 1..2, do: assert_receive({:paid, _})
+    refute_received {:paid, _}
+
+    # One step still starts at most max_attempts times.
+    run = submit(j, lost, "hopeless", %{"failures" => 9})
+    {:ok, snapshot} = Loom.Testing.await_status(j, @context, run, :failed)
+    assert hd(snapshot.steps).attempt_count == 3
+  end
+
+  defp put_retry(definition, id) do
+    policy = hd(definition.steps).retry
+
+    steps =
+      Enum.map(definition.steps, &if(&1.id == id, do: Map.put(&1, :retry, policy), else: &1))
+
+    %{definition | steps: steps}
+  end
+
   test "the run fails once the policy's attempts are exhausted" do
     i = start(:idempotent_mutation, :exhausted)
 
