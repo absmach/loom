@@ -3380,7 +3380,19 @@ defmodule LoomScenarioFuzzTest do
       snaps
       |> Enum.filter(&(&1.name == "fuzz-shared" and &1.status not in [:held | @terminal]))
       |> Enum.group_by(&account(state, &1.workflow_id))
-      |> Enum.each(fn {account, active} ->
+      |> Enum.each(fn {account, seen} ->
+        # Read one after another, the first can have ended before the last began. Those
+        # still active on a second read were so together.
+        active =
+          if length(seen) > max do
+            for %{workflow_id: id} <- seen,
+                {:ok, again} = Reads.get(state.i, state.ctx, id),
+                again.status not in [:held | @terminal],
+                do: again
+          else
+            []
+          end
+
         if length(active) > max,
           do:
             fail!(
@@ -4819,10 +4831,11 @@ defmodule LoomScenarioFuzzTest do
     end
   end
 
-  # Every way to read many runs agrees with each run read on its own. Nothing runs
-  # any more; in case something did end meanwhile, the runs must not have moved.
+  # Every way to read many runs agrees with each run read on its own. A run that an
+  # event or a schedule started late ends first (or is reported as one that never
+  # does). In case something still ended meanwhile, the runs must not have moved.
   defp check_reads(state) do
-    state = discover(state)
+    state = state |> discover() |> settle(1)
     runs = Map.new(snapshots(state), &{&1.workflow_id, &1})
     revisions = fn snaps -> Map.new(snaps, &{&1.workflow_id, &1.revision}) end
     before = :os.system_time(:millisecond) + 1

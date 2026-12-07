@@ -227,10 +227,7 @@ apply_command(Type, Service, Options, Context, Command) ->
             {ok, Project} ->
                 Manager = Service(),
                 case loom_project_sup_sup:project_pid(Manager, Project#project.id) of
-                    {ok, Sup} ->
-                        {loom_project_coordinator, Coordinator, _, _} = lists:keyfind(loom_project_coordinator, 1,
-                            supervisor:which_children(Sup)),
-                        gen_server:call(Coordinator, {workflow_command, Type, Context, Command}, 10000);
+                    {ok, Sup} -> ask(Sup, Type, Service, Options, Context, Command);
                     _ ->
                         %% Terminal workflows need no live coordinator, but
                         %% an identical command receipt remains queryable.
@@ -269,6 +266,22 @@ apply_command(Type, Service, Options, Context, Command) ->
             Error -> Error
         end
     end).
+
+%% The process of an ended run can end while it is asked (loom_run_keeper). What it did
+%% is in the store then, under the command's ID, and the run is asked again without it.
+ask(Sup, Type, Service, Options, Context, Command) ->
+    try
+        {_, Coordinator, _, _} = lists:keyfind(loom_project_coordinator, 1, supervisor:which_children(Sup)),
+        gen_server:call(Coordinator, {workflow_command, Type, Context, Command}, 10000)
+    catch exit:{Reason, {gen_server, call, _}} = Exit when Reason =:= noproc; Reason =:= shutdown; Reason =:= normal ->
+        case loom_store:get(loom_services:store(Options), projects, maps:get(workflow_id, Command)) of
+            {ok, #project{status = S}} when S =/= active, S =/= cancelling ->
+                %% Once its supervisor has stopped it, it is no longer found.
+                timer:sleep(10),
+                apply_command(Type, Service, Options, Context, Command);
+            _ -> exit(Exit)
+        end
+    end.
 
 %% Public lifecycle/durability boundary; internal callbacks retain exceptions.
 report_attempt(Instance, Context, Value) ->

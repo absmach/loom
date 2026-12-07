@@ -18,6 +18,11 @@ defmodule LoomRunProcessTest do
     end
   end
 
+  defmodule Plain do
+    @behaviour Loom.Operation
+    def execute(envelope, _), do: Loom.Operation.result(envelope, :completed, %{})
+  end
+
   @context %{
     schema_version: 1,
     scope: %{application: "sdk", tenant: "t", resource: "process"},
@@ -37,7 +42,8 @@ defmodule LoomRunProcessTest do
              options: %{},
              effect: :read_only,
              journaled: true
-           }
+           },
+           {"plain", "1"} => %{module: Plain, options: %{}, effect: :read_only}
          }}
       )
 
@@ -102,6 +108,75 @@ defmodule LoomRunProcessTest do
     capture_log(fn -> assert until(fn -> pid(manager, run) end, 10_000) end)
     assert until(fn -> match?({:ok, _}, go(i, run)) end)
     assert {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed)
+  end
+
+  test "a run that ended or is suspended keeps no process, and can go on without one",
+       %{i: i, manager: manager} do
+    active = waiting(i, "active")
+    ended = waiting(i, "ended")
+    {:ok, before} = Loom.get(i, @context, ended)
+
+    signal = %{
+      schema_version: 1,
+      command_id: "once",
+      workflow_id: ended,
+      expected_revision: before.revision,
+      step_id: "w",
+      signal_name: "go",
+      value: %{}
+    }
+
+    assert {:ok, reply} = Loom.signal(i, @context, signal)
+    {:ok, _} = Loom.Testing.await_status(i, @context, ended, :completed)
+
+    # An operation this instance does not run any more than it may: it suspends.
+    limit = fn max ->
+      {:ok, current} = Loom.outstanding_capacity(i, @context)
+
+      {:ok, _} =
+        Loom.set_outstanding_capacity(i, @context, %{
+          schema_version: 1,
+          command_id: "limit-#{max}",
+          expected_revision: current.revision,
+          max_outstanding: max,
+          reason: "test"
+        })
+    end
+
+    limit.(0)
+
+    d =
+      Loom.Workflow.new("held", definition_version: "1", policy_version: "1", limits: limits())
+      |> Loom.Workflow.operation("p", "plain", "1")
+      |> Map.put(:admission_policy, :suspend)
+
+    [resumed, cancelled] =
+      for id <- ["resumed", "cancelled"] do
+        {:ok, %{workflow_id: run}} =
+          Loom.submit(i, @context, Loom.Workflow.submission(d, id, id, %{}))
+
+        {:ok, _} = Loom.Testing.await_status(i, @context, run, :suspended)
+        run
+      end
+
+    for run <- [ended, resumed, cancelled],
+        do: assert(until(fn -> pid(manager, run) == nil end, 15_000))
+
+    assert pid(manager, active)
+
+    # The same command again, and another one.
+    assert {:ok, ^reply} = Loom.signal(i, @context, signal)
+
+    assert {:error, %{code: :workflow_not_active}} = go(i, ended)
+
+    limit.(5)
+    {:ok, run} = Loom.get(i, @context, resumed)
+    assert {:ok, _} = Loom.resume(i, @context, Loom.Workflow.resumption(run, "resume"))
+    {:ok, _} = Loom.Testing.await_status(i, @context, resumed, :completed)
+    {:ok, run} = Loom.get(i, @context, cancelled)
+    assert {:ok, _} = Loom.cancel(i, @context, Loom.Workflow.cancellation(run, "cancel", "test"))
+    {:ok, _} = Loom.Testing.await_status(i, @context, cancelled, :cancelled)
+    assert {:ok, _} = go(i, active)
   end
 
   test "a run whose process keeps crashing leaves the others alone", %{i: i, manager: manager} do
