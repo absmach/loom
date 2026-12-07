@@ -125,8 +125,8 @@ The included demo is a useful way to learn the controls. Its operations and usag
 
 ### Complete the sample
 
-1. Open Loom and confirm the intended demo workspace.
-2. Open **Runs** in the **Studio** workspace and choose **Start a sample run**. This creates actual demo workflow records in the local instance.
+1. Open Loom and sign in.
+2. On the local stack, open **Workflows** and start `sample`. In the example host, open **Runs** in the **Studio** workspace and choose **Start a sample run**. Either creates an actual run in the local instance.
 3. Open the new run. Watch the draft and review work advance through the graph. Steps waiting for a dependency are not broken.
 4. Select the draft step and inspect its input, output and available evidence. Notice the attempt identity and the workflow version.
 5. When the approval gate is waiting, read the candidate and its supporting checks. Choose **Approve step** if you want to accept that sample result.

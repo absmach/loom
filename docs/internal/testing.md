@@ -115,8 +115,8 @@ Python 3, rebar3 and Elixir/Mix. Fetch relevant dependencies first.
 | Changed boundary | Command |
 | --- | --- |
 | Application HTTP/client APIs, evidence and instance restart | `python3 scripts/check_postgres_server.py --output /tmp/loom-server-check` |
-| The folder server (`loom_service`), its tokens and crash recovery with Python workers | `python3 scripts/check_durable_server.py --output /tmp/loom-durable-check`; `--image NAME` tests a built Docker image |
-| The Compose stack, also with a mounted folder | `python3 scripts/compose.py up --workflows scripts/fixtures/durable_server/workflows`, then `python3 scripts/check_compose.py --restart` |
+| The folder server (`loom_service`), its tokens and crash recovery with Python workers | `python3 scripts/check_durable_server.py --output /tmp/loom-durable-check`; `--image NAME` tests a built Docker image, `--browser` also the dashboard in a browser |
+| The Compose stack | `python3 scripts/compose.py up`, then `python3 scripts/check_compose.py --restart` and `node scripts/check_compose_browser.cjs`; started with `--workflows scripts/fixtures/durable_server/workflows`, the first one checks a mounted folder instead |
 | Config, TLS, codec, core migrations | `python3 scripts/check_postgres_foundation.py --output /tmp/loom-foundation-check` |
 | Store CRUD, transactions, indexes, ownership | `python3 scripts/check_postgres_store.py --output /tmp/loom-store-check` |
 | Native workflow semantics, recovery, SDK parity | `python3 scripts/check_postgres_engine.py --output /tmp/loom-engine-check` |
@@ -164,7 +164,7 @@ expansion controls and polling persistence, partial-page disclosure,
 reload and mobile focus.
 
 The browser command above is a substantial host gate, not a quick CSS check. For
-manual inspection use the separately owned preview from [Getting started](../getting-started.md).
+manual inspection use the [native preview](development.md#native-dashboard-preview).
 Never point a destructive qualification script at that preview or a product database.
 
 For shell and styling changes, use the read-only responsive browser check against

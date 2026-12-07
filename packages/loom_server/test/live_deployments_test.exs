@@ -440,6 +440,46 @@ defmodule Loom.Server.LiveDeploymentsTest do
              submit(as.("app"), "research")
   end
 
+  test "old runs are archived to the directory the server is given", c do
+    directory = Path.join(Path.dirname(c.folder), "archive")
+
+    assert_raise ArgumentError, ~r/LOOM_ARCHIVE_DIR must be/, fn ->
+      Service.options!(Map.put(c.environment, "LOOM_ARCHIVE_DIR", directory))
+    end
+
+    File.mkdir!(directory)
+    as = serve(Map.put(c.environment, "LOOM_ARCHIVE_DIR", directory))
+    operator = as.("operator")
+    {:ok, %{"workflow_id" => id}} = submit(as.("app"), "research")
+
+    until(fn ->
+      {:ok, run} = Loom.Client.get(operator, id)
+      cancel = Loom.Client.Commands.cancel(run, "cancel", "done")
+      match?({:ok, _}, Loom.Client.cancel(operator, id, cancel))
+    end)
+
+    until(fn -> match?({:ok, %{"status" => "cancelled"}}, Loom.Client.get(operator, id)) end)
+    {:ok, policy} = Loom.Client.Lifecycle.policy_get(operator, %{})
+
+    set =
+      policy
+      |> Map.drop(["schema_version", "revision"])
+      |> Map.merge(%{
+        "command_id" => "young",
+        "expected_revision" => policy["revision"],
+        "min_age_ms" => 0
+      })
+
+    {:ok, _} = Loom.Client.Lifecycle.policy_set(operator, set)
+    assert {:ok, _} = Loom.Client.Retention.sweep(operator)
+
+    assert {:error, %{status: 409, response: %{"error" => %{"code" => "archived"}}}} =
+             Loom.Client.get(operator, id)
+
+    assert {:ok, _} = Loom.Client.Lifecycle.archive_read(operator, %{"workflow_id" => id})
+    assert [_ | _] = File.ls!(directory)
+  end
+
   test "workers are seen when they ask for work, and while they have some", c do
     as = serve(c.environment)
     worker = as.("worker")

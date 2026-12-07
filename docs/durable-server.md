@@ -5,8 +5,9 @@ workflows as JSON and workers in Python, JavaScript or Go; there is no Elixir to
 write. Runs survive crashes and restarts of the server, the workers and the database.
 
 It serves the same folder as the [local development server](getting-started.md#local-development-server),
-so what you built there runs here unchanged. To get the dashboard as well, mount the
-folder into the [Compose stack](#with-the-dashboard).
+so what you built there runs here unchanged. The API, the [MCP endpoint](#from-an-agent-or-a-script)
+for agents and the [dashboard](#the-dashboard) share one port. To try it all with one command,
+use the [Compose stack](#with-docker-compose).
 
 ## The folder
 
@@ -48,6 +49,7 @@ the loss of its worker.
 | `recovery` | What happens to a call the lost worker had begun and not recorded: `billable` is `retry` (default) or `suspend`; `uncertain` is `reconcile` (default) or `suspend`; `on_unresolved` is `surface` (default), `fail` or `suspend` |
 | `automatic_retry` | `true` lets a step's `retry` policy repeat a failed `billable` operation |
 | `journaled` | `false` for an operation that does not record its calls with `step`. If its worker is lost, the run stops for a person |
+| `description`, `input_schema`, `output_schema` | What the operation does and takes, for people and agents who write workflows. Validating a definition checks its steps against them. No run depends on them, so they may change |
 | `http` | A destination the server calls itself, with no worker: `base_url`, `allow`, `headers`, `idempotency_header`, `timeout_ms` and others |
 
 | For the whole server | Meaning |
@@ -135,6 +137,9 @@ in `packages/loom_server`.
 | `LOOM_WORKFLOWS` | The folder; `/workflows` in the image |
 | `LOOM_APP_TOKEN_FILE`, `LOOM_WORKER_TOKEN_FILE` | The two token files |
 | `LOOM_OPERATOR_TOKEN_FILE` | Optional third token: an application token that may also [deploy workflows](#from-an-agent-or-a-script), change limits, pause workflows, recover bad worker builds and correct accounting |
+| `LOOM_USERS_FILE` | Optional: [people and agents by name](#the-dashboard), and with it the dashboard |
+| `LOOM_PUBLIC_URL` | The address people open the dashboard at, behind a proxy |
+| `LOOM_APPLICATION_NAME`, `LOOM_ENVIRONMENT` | Shown in the dashboard, default `Loom` and `default` |
 | `LOOM_PG_HOST`, `LOOM_PG_DATABASE`, `LOOM_PG_USERNAME` | The database and the runtime role |
 | `LOOM_PG_PASSWORD_FILE` or `LOOM_PG_PASSWORD` | The runtime role's password |
 | `LOOM_PG_PORT`, `LOOM_PG_POOL_SIZE` | Default 5432 and 8 |
@@ -142,6 +147,7 @@ in `packages/loom_server`.
 | `LOOM_PG_CA_FILE` | The CA certificate, when it is not a public one |
 | `LOOM_HTTP_IP`, `LOOM_HTTP_PORT` | Listen address: 127.0.0.1 and 4117; 0.0.0.0 in the image |
 | `LOOM_INSTANCE_ID` | Names this server's runs in the database, default `loom`. Another ID starts empty |
+| `LOOM_ARCHIVE_DIR` | Optional: a directory for [archived runs](storage-lifecycle.md). Keep it as carefully as the database |
 | `LOOM_PG_ADMIN_USERNAME`, `LOOM_PG_ADMIN_PASSWORD_FILE` | Only for the migration |
 
 The server speaks plain HTTP. Put a TLS proxy in front of it before tokens cross a
@@ -155,6 +161,13 @@ network.
 | The server dies | Start it again (`--restart unless-stopped` does). Runs continue. Workers keep trying to reach it for as long as their lease lasts, so a call they finished meanwhile is recorded, not repeated. Set `lease_ms` longer than a restart takes |
 | The database restarts | The server stops with an error status, so that Docker, systemd or Kubernetes starts it again, and then continues as above |
 | A provider says "try again in 30 seconds" | That call waits at least that long, also across a restart; see [per-call retries](execution-primitives.md#per-call-retries) |
+
+A server keeps every run, up to 1,000,000; then it refuses new ones (`quota_exceeded`).
+Set `LOOM_ARCHIVE_DIR` and [archive old runs](storage-lifecycle.md#archive-verify-then-prune)
+to keep the database small; an operator can also set a lower limit. Archived runs still
+count toward the million, until their identities are
+[retired](service-operations.md#retire-identities-and-clean-archives). To page through many
+runs, use `GET /v1/runs?totals=false`.
 
 Run one server per instance ID. A second one refuses to start while the first holds
 the database; for automatic failover see [high availability](high-availability.md).
@@ -187,7 +200,9 @@ version; nothing restarts.
   serves what was deployed before; a new one, with nothing deployed, does not start.
 - **An operation's `effect`, `recovery`, `automatic_retry` and `journaled` never change**
   either, because running steps depend on them: use a new operation version. Its
-  `lease_ms` and an `http` destination may change.
+  `lease_ms`, its description and schemas, and an `http` destination may change.
+- **An emptied folder changes nothing.** The server takes it for a missing mount. A new server
+  may start with an empty folder.
 
 ### From an agent or a script
 
@@ -213,27 +228,49 @@ neither removes it nor is changed by it. New `http` destinations can only be set
 `operations.json`: an operator token must not be able to send the server's secrets to an
 address of its choosing.
 
-## With the dashboard
+## The dashboard
 
-The [Compose stack](getting-started.md) includes PostgreSQL and the dashboard. Give it
-your folder:
+Name the people who may use it in a file, and point `LOOM_USERS_FILE` at it:
+
+```text
+# name            role      token
+ana@example.com   operator  4b1c...
+release-agent     member    9f02...
+auditor           viewer    77de...
+```
+
+| Role | May |
+| --- | --- |
+| `viewer` | Read everything |
+| `member` | Also start, steer and cancel runs, decide approvals, and manage schedules and event triggers |
+| `operator` | Also deploy workflows, pause them, change limits, recover bad worker builds, and archive runs |
+
+The dashboard is then at the server's address, with the API. People sign in with their
+token, which also works for the API and MCP, so an agent can be a user too. What they do is
+recorded under their name. A token needs at least 32 characters: `openssl rand -hex 32`.
+Without `LOOM_USERS_FILE`, the server has no dashboard.
+
+The file is read on every use. A removed line ends that user's access and sessions at once;
+a line with a mistake lets nobody in, and the log names it. Mount the directory the file is
+in, not the file: Docker does not notice a replaced file.
+
+Behind a proxy, set `LOOM_PUBLIC_URL` to the address people open, such as
+`https://loom.example.com`. The dashboard then accepts live updates from that address only,
+and sends its cookies over HTTPS only.
+
+**Workers** shows every worker that asked for work in the last ten minutes. Workers that share a
+name show as one, so give each its own.
+
+## With Docker Compose
+
+The [Compose stack](getting-started.md) runs this server with PostgreSQL, a user and a sample
+worker. Give it your folder:
 
 ```sh
 python3 scripts/compose.py up --workflows ~/my-app/workflows
 ```
 
-At **http://localhost:4116/loom** the workflow list shows your workflows in place of the
-built-in samples, and **Runs** shows every run.
-Applications use the API at **http://localhost:4117** with the token in
-`.local/compose/app.token`, and workers use the one in `.local/compose/worker.token`.
-The folder is remembered. This stack reads it at start only: after changing it, run the
-command again, or restart with `docker compose --env-file .local/compose/compose.env restart loom`.
-Secrets that `operations.json` reads with `{"env": "NAME"}` go into
-`.local/compose/operations.env` as `NAME=value` lines.
-
-The stack's dashboard signs everyone in as a demo user, so it listens on this machine
-only. To put the dashboard in front of other people, [embed it](../packages/loom_dashboard/README.md)
-in an application with real sign-in.
+The folder is remembered, and changes to it are deployed as above.
 
 ## How this is checked
 

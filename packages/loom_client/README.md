@@ -216,7 +216,7 @@ Current operation guides: [runtime admission](../../docs/runtime-admission.md),
 [storage lifecycle](../../docs/storage-lifecycle.md),
 [service operations](../../docs/service-operations.md) and
 [coordinator HA](../../docs/high-availability.md). The current runtime requires
-PostgreSQL schema **20**; migrations are explicit administration.
+PostgreSQL schema **21**; migrations are explicit administration.
 
 ## Workflow authoring discovery
 

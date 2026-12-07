@@ -298,7 +298,7 @@ defmodule Loom.Server.Service do
           },
           executor_inventory: Loom.Server.SeenWorkers.inventory(Loom.Server.Service.Instance),
           authorization: %{module: Policy, options: %{scope: @scope}}
-        ),
+        ) ++ archive!(environment),
       children: [
         {Loom.Server.SeenWorkers,
          instance: Loom.Server.Service.Instance, context: context("viewer")},
@@ -442,6 +442,26 @@ defmodule Loom.Server.Service do
   end
 
   defp users!(_, _), do: nil
+
+  defp archive!(environment) do
+    case Map.get(environment, "LOOM_ARCHIVE_DIR", "") do
+      "" ->
+        []
+
+      directory ->
+        probe = Path.join(directory, ".loom-#{System.unique_integer([:positive])}")
+
+        with true <- Path.type(directory) == :absolute,
+             :ok <- File.write(probe, ""),
+             :ok <- File.rm(probe) do
+          [archive: %{module: :loom_archive_files, options: %{directory: directory}}]
+        else
+          _ ->
+            raise ArgumentError,
+                  "LOOM_ARCHIVE_DIR must be the absolute path of a directory the server can write to"
+        end
+    end
+  end
 
   # One token per line. The file is read again for every request.
   defp tokens(file) do

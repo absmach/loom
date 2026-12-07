@@ -22,9 +22,9 @@ cd loom
 python3 scripts/compose.py up
 ```
 
-Open **http://localhost:4116/loom** and choose **Start a sample run**. The authenticated
-API is on port 4117. See [Getting started](docs/getting-started.md) for state,
-credentials, upgrades and shutdown. This local profile uses demo authentication.
+It prints a token. Open **http://localhost:4117**, sign in with it, and start the workflow
+`sample`. The API and the MCP endpoint for agents are on the same port. See
+[Getting started](docs/getting-started.md) for state, credentials, upgrades and shutdown.
 
 ## Find the right guide
 

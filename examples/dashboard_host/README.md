@@ -38,7 +38,6 @@ separately provisioned host, supply these variables directly to its process.
 | `LOOM_RECEIPT_KEY_FILE` | Retained receipt/signing authority: 64 lowercase hexadecimal characters. Preserve across restarts and restores. |
 | `LOOM_SESSION_KEY_FILE` | Optional retained Phoenix session key. |
 | `LOOM_SERVICE_PORT` | Enables the application/worker service listener; requires `LOOM_APP_TOKEN_FILE` and `LOOM_WORKER_TOKEN_FILE`. Hides the ephemeral Sandbox workspace. |
-| `LOOM_WORKFLOWS` | With the service listener: a [folder of workflows](../../docs/durable-server.md#the-folder) to serve next to the samples. |
 | `LOOM_DEMO_SEED` | `true` explicitly seeds demonstration runs; default `false`. |
 | `LOOM_BUDGET_MICROUNITS` | Optional initial runtime budget. Persisted changes take precedence on restart. |
 | `LOOM_EVENT_HISTORY_LIMIT` | Optional event window for new runs; does not prune receipts or arbitrary history. |
@@ -50,7 +49,7 @@ backup and upgrade responsibilities.
 
 ## Database and effects
 
-Apply engine schema **20**, runtime grants and the host's business migrations
+Apply engine schema **21**, runtime grants and the host's business migrations
 explicitly before startup. Host schema **2** comprises
 [effects](priv/postgres/0001_host_effects.sql) and
 [administration](priv/postgres/0002_administration.sql). On a managed preview, stop

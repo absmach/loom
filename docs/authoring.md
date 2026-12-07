@@ -1,6 +1,8 @@
 # Author a Loom workflow
 
 Start here to create, deploy and diagnose a workflow through public contracts.
+An agent connected to a [durable server's MCP endpoint](durable-server.md#from-an-agent-or-a-script)
+needs none of the tools below: it can read the guide, check, deploy and run a workflow there.
 You need Elixir 1.17+, OTP 27+ and Python 3.9+ on the supported Linux host. Docker is needed only for the remote
 Compose development host. No model provider, UI action or production service is
 required. Current verification uses Elixir 1.20.2 / OTP 29.
@@ -42,15 +44,15 @@ acceptance. `inspect` reports the actual run status. Transport errors are unknow
 outcomes: replay **the identical command ID, host run ID, workflow version and input**.
 Do not create a fresh ID to retry a timed-out submission.
 
-## Run against the local Compose host
+## Run against the local Compose stack
 
 The [Compose stack](getting-started.md) provides PostgreSQL, the API/dashboard and an
 independent deterministic worker. These six `authoring.*` operation versions are
-already packaged. Register your workflow as trusted local host configuration:
+already packaged. Start the stack, then put your workflow into the folder it serves:
 
 ```sh
-python3 scripts/loom_dev.py register /tmp/my-workflow/workflow.json .local/compose/authoring
 python3 scripts/compose.py up
+python3 scripts/loom_dev.py register /tmp/my-workflow/workflow.json .local/compose/workflows
 export LOOM_TOKEN_FILE="$PWD/.local/compose/app.token"
 export LOOM_URL=http://127.0.0.1:4117
 python3 scripts/loom_dev.py discover --remote
@@ -61,19 +63,15 @@ python3 scripts/loom_dev.py inspect RUN_ID
 python3 scripts/loom_dev.py inspect RUN_ID --step STEP_ID --attempt ATTEMPT_ID
 ```
 
-On a fresh installation, run `python3 scripts/compose.py init` **before** registration
-so initial credential creation sees an empty state directory. On an already built
-stack, loading another definition only requires
-`docker compose --env-file .local/compose/compose.env restart loom`.
-The read-only mounted registration directory is read at host startup, up to 32 files.
-Do not modify those files while the host starts. The API never accepts uploaded
-executable code. `run` compares your local definition digest with the currently
+The server offers a new version within seconds, without a restart; a changed file under
+an existing name and version is refused. If you serve a folder of your own (`--workflows`),
+register into that one. Workflows can also be [deployed over the API](durable-server.md#from-an-agent-or-a-script).
+They are data: the server never accepts executable code. `run` compares your local definition digest with the currently
 visible registered version before submitting it.
 
-A remote document run waits for a real host-authorized approval. Review it in the
-existing dashboard, or use `Loom.Client.Commands.decide_gate`/`Loom.Client.decide_gate` with
-an approval receipt issued by your trusted host. The CLI does not invent approval
-receipts. The local fixture test remains entirely scriptable.
+A remote document run waits for an approval. Review it in the dashboard, or use
+`Loom.Client.Commands.decide_gate`/`Loom.Client.decide_gate` with a reference to the review
+behind the decision. The CLI does not approve anything by itself. The local fixture test remains entirely scriptable.
 
 ## Definitions in code
 
@@ -231,7 +229,7 @@ it does not assert that the current credential may execute every listed action.
 ```sh
 python3 scripts/loom_dev.py package workflow.json artifact.json --remote
 python3 scripts/loom_dev.py promote artifact.json
-# With an operator-configured activation command:
+# Also wait until the server offers it:
 python3 scripts/loom_dev.py deploy artifact.json
 ```
 
@@ -246,7 +244,7 @@ outside the agent's writable workspace. Example host-owned policy:
 {
   "schema_version": 1,
   "target": "owned-development",
-  "registry_directory": "/absolute/trusted/authoring",
+  "registry_directory": "/absolute/trusted/workflows",
   "approved": [{
     "artifact_digest": "DIGEST_FROM_PACKAGE",
     "receipt_ref": "HOST_REVIEW_REFERENCE",
@@ -263,15 +261,15 @@ and registry must be writable only by the trusted deployment operator; a filenam
 agent-authored review is not an authorization boundary. Use a separate deployment
 process/user when the author can execute local code or shell commands.
 
-For scripted activation, the operator may add `"activation_command":
-["/absolute/trusted/deploy-script"]` to the policy. This fixed command must return
-only after the service is ready and be safe to re-invoke after an ambiguous result.
-`deploy ARTIFACT` first rechecks promotion, runs this command if the exact version
-is not already visible, and reports `active` only after checking the live digest.
-Transport errors/timeouts remain unknown; inspect before repeating deployment.
+A durable server deploys what is staged in its folder by itself. `deploy ARTIFACT` rechecks
+promotion, stages the artifact and waits up to 15 seconds until the server offers exactly
+that digest; only then does it report `active`. For another host, the operator may add
+`"activation_command": ["/absolute/trusted/deploy-script"]` to the policy, which is run
+after staging. This fixed command must return only after the service is ready and be safe
+to run again after an ambiguous result. Transport errors/timeouts remain unknown; inspect before repeating deployment.
 
-A `staged` receipt is not activation. Use the host's deployment/restart procedure,
-then check discovery for the exact name/version/digest. `run` checks that binding again.
+A `staged` receipt is not activation. On a host that does not follow its folder, use its
+deployment procedure, then check discovery for the exact name/version/digest. `run` checks that binding again.
 Retain earlier registered versions while their runs or schedules need them. Staging
 a new version neither rewrites waiting runs nor replaces worker executables. Worker
 code changes still require a reviewed worker build and new operation version.
@@ -300,7 +298,7 @@ After fetching the dependencies of `loom_authoring`, `loom_server` and
 The runtime CLI itself needs only Python's standard library.
 
 ```sh
-docker build --target host -t loom-af1-host -f docker/Dockerfile .
+docker build --target server -t loom-af1-server -f docker/Dockerfile .
 docker build --target worker -t loom-af1-worker -f docker/Dockerfile .
 python3 scripts/check_authoring.py --output /tmp/a-new-af1-report
 ```

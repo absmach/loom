@@ -135,7 +135,8 @@ A new setting does not reset attempts, recover unknown effects or replenish budg
 The [example host runtime reference](../examples/dashboard_host/README.md#runtime-configuration)
 owns its database, secret-file, port, application/environment label, budget and
 fixture variables. These configure `examples/dashboard_host`, not the generic SDK.
-The [Compose quickstart](getting-started.md) explains the persisted local settings.
+The [durable server](durable-server.md#settings), which the [Compose stack](getting-started.md)
+runs, has its own.
 
 The native preview launcher supplies file-backed secrets, loopback database settings
 and `LOOM_DEMO_SEED=false`. It deliberately strips inherited `LOOM_*` variables;

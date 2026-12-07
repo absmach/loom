@@ -12,50 +12,56 @@ cd loom
 python3 scripts/compose.py up
 ```
 
-Open **http://localhost:4116/loom** and click **Start a sample run**. A separate
-worker executes draft and review. Open the waiting approval, approve it and confirm
-the action to complete the run. Both the dashboard and the authenticated API at
-**http://localhost:4117** observe the same durable coordinator.
+It prints the address and a token to sign in with. Open **http://localhost:4117**, sign
+in, and start the workflow `sample` from **Workflows**. A separate worker drafts and
+reviews a text; then the run waits for you. Open the approval, approve it, and the run
+completes. Applications, agents and workers use the same address, with their own tokens.
 
-The helper initializes local credentials once, builds two release images, runs an
-explicit migration job, and waits for PostgreSQL, Loom and the worker to be healthy.
-The sample is deterministic and makes no model calls. The dashboard uses the
-existing demo session: this profile is for local use and publishes ports only on
-loopback. It is not a public multi-user authentication setup.
+The helper creates local credentials once, builds two images, runs the migration as a
+separate job, and waits until PostgreSQL, Loom and the worker are healthy. The sample
+makes no model calls.
 
-To serve your own workflows instead of the sample, start it with
-`python3 scripts/compose.py up --workflows DIR`; see
-[run Loom for your workflows](durable-server.md#with-the-dashboard).
+The stack serves the workflow files in `.local/compose/workflows`: add your own there and
+the server offers them within seconds. To serve a folder of your own instead, start it with
+`python3 scripts/compose.py up --workflows DIR`. [Run Loom for your workflows](durable-server.md)
+explains the folder, users and tokens; the stack runs exactly that server.
 
 ## Services and state
 
 | Service | Responsibility | Retained state |
 | --- | --- | --- |
 | `postgres` | TLS database, separate migration/runtime roles | `loom-local_postgres` Docker volume |
-| `loom` | API and dashboard sharing one coordinator | PostgreSQL workflows, events and receipts |
+| `loom` | API, MCP endpoint and dashboard on one port | PostgreSQL: workflows, runs, events and receipts |
 | `worker` | Independent client-only sample operations | `.local/compose/worker` journal and effect receipts |
 | `migrate` | Explicit one-shot schema preparation | No continuously running migration process |
 
-Credentials, the dashboard receipt authority, session key and local TLS certificate
-are stored under `.local/compose`, which is ignored by Git and excluded from image
-builds. Keep this directory together with the database volume; regenerating its
+Credentials and the local TLS certificate are stored under `.local/compose`, which is
+ignored by Git and excluded from image builds. Keep this directory together with the database volume; regenerating its
 credentials is not a recovery procedure. The runtime container never receives the
 database migration password. PostgreSQL has no published host port.
 
-The local TLS certificate lasts one year. Renew it before expiry, retaining the
-other credentials, then recreate the containers to reload it. Application and worker
-tokens are distinct, mounted only where needed and read again on each API request.
-Recreate the containers after replacing mounted credential files.
+| File in `.local/compose` | Who uses it |
+| --- | --- |
+| `access/users` | People and agents, one `name role token` per line; the first is you, as operator. Changes apply at once |
+| `app.token` | Applications: start, read and steer runs |
+| `worker.token` | Workers |
+| `operator.token` | Scripts that deploy workflows or change limits |
+| `operations.env` | Secrets that `operations.json` reads with `{"env": "NAME"}`, as `NAME=value` lines |
 
-Choose unused ports before the first startup if needed:
+The local TLS certificate lasts one year. Renew it before expiry, retaining the
+other credentials, then recreate the containers to reload it, and also after
+replacing one of the token files.
+
+Choose another port before the first startup if 4117 is taken:
 
 ```sh
-LOOM_DASHBOARD_PORT=4216 LOOM_API_PORT=4217 python3 scripts/compose.py up
+LOOM_API_PORT=4217 python3 scripts/compose.py up
 ```
 
-The chosen ports and current user's UID/GID are retained in
+The port and current user's UID/GID are retained in
 `.local/compose/compose.env`. Edit that file while the stack is stopped to change
-ports later. This profile runs one worker; do not scale workers onto its shared
+the port later. The port is published on this machine only; to let others in, put a TLS
+proxy in front and see [the dashboard](durable-server.md#the-dashboard). This profile runs one worker; do not scale workers onto its shared
 journal directory.
 
 ### Application and environment labels
@@ -69,7 +75,7 @@ LOOM_APPLICATION_NAME=My application
 LOOM_ENVIRONMENT=Development
 ```
 
-Recreate the dashboard host to apply them:
+Recreate the server to apply them:
 
 ```sh
 docker compose --env-file .local/compose/compose.env up -d --no-deps --wait loom
@@ -103,7 +109,7 @@ docker compose --env-file .local/compose/compose.env up -d --wait loom worker
 docker compose --env-file .local/compose/compose.env down
 ```
 
-The current runtime requires schema **20** (timezone scheduling arrived in schema 15).
+The current runtime requires schema **21** (timezone scheduling arrived in schema 15).
 Stop every old coordinator before migration; old binaries reject a newer schema. Existing schedules keep their UTC
 behavior, and new timezone schedules retain their reviewed timezone rules.
 See [timezone scheduling](scheduling.md) for the calendar and upgrade contract.
@@ -115,8 +121,11 @@ If startup fails, inspect `logs`; restore missing credentials instead of replaci
 them. On coordinator/storage ownership loss the host exits with an error and Docker
 starts it again until it has the database back. No automatic failover is configured.
 
-A stack created before this version needs `python3 scripts/compose.py init` once, for
-the files it now mounts. To start existing images again without building:
+A stack created before v0.3.2 ran the dashboard's example host. Run
+`python3 scripts/compose.py up` once: it adds the new files and copies the workflows you
+registered. The dashboard is now on the API's port, with sign-in, and its run list starts
+empty: the new server keeps its runs under another instance ID, and the old runs stay in
+the database. To start existing images again without building:
 
 ```sh
 docker compose --env-file .local/compose/compose.env up -d --no-build --wait loom worker
@@ -130,7 +139,7 @@ python3 scripts/check_compose.py --restart
 
 This submits an automatically completing two-step sample through the public API,
 checks application/worker credential separation, waits for the independent worker,
-and opens the run in the dashboard. It stops the API and checks that worker health
+signs in to the dashboard and opens the run there. It stops the API and checks that worker health
 detects the outage, then recreates only this Compose project's
 containers, then verifies the original workflow, attempts, events, command replay
 and worker receipts. It leaves the stack running and writes
@@ -138,8 +147,8 @@ and worker receipts. It leaves the stack running and writes
 the local stack. The interactive sample retains its human approval step.
 
 For the optional browser regression (Node and the dashboard's Playwright development
-dependencies required), run `node scripts/check_compose_browser.cjs`. It starts the
-interactive sample, approves it through the UI and checks completion after reload.
+dependencies required), run `node scripts/check_compose_browser.cjs`. It signs in, starts
+the interactive sample, approves it through the UI and checks completion after reload.
 `CHROMIUM_PATH` can select an installed Chromium binary.
 
 Credential initialization can be checked without Docker with
@@ -191,12 +200,11 @@ mix loom.serve --workflows ../../my-app/workflows --skip-time
 
 ## Authoring development workflows
 
-The Compose host and independent worker include the six deterministic `authoring.*`
-operations. Initialize the stack, then export definitions with
-`python3 scripts/loom_dev.py register WORKFLOW.json .local/compose/authoring`.
-The directory is mounted read-only and loaded at host startup. Restart the host to
-load a new version; rebuild the worker when changing reviewed operation code.
-No runtime executable upload is exposed. See [Authoring](authoring.md) for the full
+The stack and its worker include six deterministic `authoring.*` operations. Copy a checked
+definition into the served folder with
+`python3 scripts/loom_dev.py register WORKFLOW.json .local/compose/workflows`; the server
+offers it within seconds. Rebuild the worker when you change operation code: workflows are
+data, and no code is uploaded to the server. See [Authoring](authoring.md) for the full
 scaffold, fixture, registration and API journey.
 
 ## Next steps
