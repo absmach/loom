@@ -10,6 +10,10 @@ defmodule Loom.Server.LiveFolder do
   with such a folder serves what was deployed before, and refuses to start when that
   is nothing.
 
+  A folder may be empty, when everything is deployed over the API. Once it has held
+  workflows, an empty folder is taken for a mistake, such as a wrong mount, and
+  changes nothing.
+
   The settings for the whole server in `operations.json` (`rate_limits`,
   `circuit_breakers`, `lease_ms`, `max_outstanding`, `restart_recovery`) are read at
   start only; `restart_needed` names those that changed since.
@@ -118,7 +122,7 @@ defmodule Loom.Server.LiveFolder do
   defp contents(files), do: Map.new(files, fn {file, {_, _, hash}} -> {file, hash} end)
 
   defp deploy(state) do
-    folder = Folder.load!(state.directory)
+    folder = Folder.load!(state.directory, empty: not holds_any?(state))
 
     result =
       Loom.Deployments.deploy(
@@ -150,6 +154,13 @@ defmodule Loom.Server.LiveFolder do
     end
   rescue
     error in [ArgumentError, File.Error] -> refuse(state, [Exception.message(error)])
+  end
+
+  defp holds_any?(state) do
+    case Loom.Deployments.list(state.instance, state.context) do
+      {:ok, %{workflows: workflows}} -> Enum.any?(workflows, &(@source in &1.sources))
+      _ -> true
+    end
   end
 
   defp refuse(state, messages) do

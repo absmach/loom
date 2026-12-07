@@ -211,10 +211,19 @@ valid_operation({{Name, Version}, #{module := Module, options := Options, effect
             %% A remote operation's own lease (loom_remote:lease_ms/2).
             (not maps:is_key(lease_ms, Entry) orelse
                 (maps:get(dispatch, Entry, execute) =:= remote andalso valid_lease(maps:get(lease_ms, Entry)))) andalso
-            lists:all(fun(K) -> lists:member(K, [module, options, effect, dispatch, reserve_microunits, pool, automatic_retry, journaled, recovery, lease_ms]) end, maps:keys(Entry)) andalso
+            lists:all(fun(K) -> lists:member(K, [module, options, effect, dispatch, reserve_microunits, pool, automatic_retry, journaled, recovery, lease_ms, contract]) end, maps:keys(Entry)) andalso
+            valid_contract(maps:get(contract, Entry, #{})) andalso
             lists:member(maps:get(dispatch, Entry, execute), [execute, submit, remote]) andalso
             lists:member(Effect, [read_only, billable, idempotent_mutation, uncertain_mutation]);
 valid_operation(_) -> false.
+%% What an operation does, takes and returns, for whoever writes workflows. It is
+%% shown and checked while authoring (Loom.Authoring.Schema); no run depends on it.
+valid_contract(C) when is_map(C) ->
+    maps:keys(maps:without([<<"description">>, <<"input_schema">>, <<"output_schema">>], C)) =:= [] andalso
+        (case C of #{<<"description">> := D} -> is_binary(D) andalso byte_size(D) =< 512; _ -> true end) andalso
+        lists:all(fun(K) -> is_map(maps:get(K, C, #{})) end, [<<"input_schema">>, <<"output_schema">>]) andalso
+        erlang:external_size(C) =< 16384;
+valid_contract(_) -> false.
 valid_recovery(R) when is_map(R) ->
     lists:all(fun({billable, V}) -> lists:member(V, [retry, suspend]);
                  ({uncertain, V}) -> lists:member(V, [suspend, reconcile]);

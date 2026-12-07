@@ -10,7 +10,7 @@
 %%   versions. A version nobody holds is retired: it starts no new runs.
 %% - Operations stay when a version is retired, so its runs can finish, and a failed
 %%   one can be retried. What a run pins of them (loom_continuation:binding/1) never
-%%   changes; the rest, such as a lease or an address, a later deployment may change.
+%%   changes; the rest, such as a lease, address or contract, a later deployment may change.
 %%
 %% One deployment is one transaction. The instance reads what is deployed from its
 %% own table, which is written after the commit and loaded again at start, so a crash
@@ -363,6 +363,6 @@ result(Options, Command, R) -> R#{schema_version => 1, instance_id => maps:get(i
     source => maps:get(source, Command), dry_run => maps:get(dry_run, Command, false)}.
 view({N, V}, M) -> (maps:with([sources, deployed_by, deployed_at_unix_ms, retired_at_unix_ms], M))#{
     name => N, version => V, definition_digest => maps:get(digest, M)}.
-operation({N, V}, E) -> (maps:with([effect, lease_ms, recovery, automatic_retry], E))#{operation => N, version => V,
+operation({N, V}, E) -> (maps:with([effect, lease_ms, recovery, automatic_retry, contract], E))#{operation => N, version => V,
     journaled => maps:get(journaled, E, false),
     runs_on => case maps:get(dispatch, E, execute) of remote -> workers; _ -> server end}.

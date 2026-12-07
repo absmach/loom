@@ -37,7 +37,10 @@ defmodule Loom.Server.Folder do
     operation.
   - `journaled`: `false` for an operation whose effects do not go through `step`; a
     lost worker then suspends the run.
-  - `http`: instead of the above, a built-in HTTP destination (`Loom.HTTP`) the
+  - `description`, `input_schema`, `output_schema`: what it does, takes and returns,
+    for whoever writes workflows, a person or an agent. A workflow can be checked
+    against them before it is deployed. No run depends on them, so they may change.
+  - `http`: instead of the settings above (not the descriptions), a built-in HTTP destination (`Loom.HTTP`) the
     server calls itself.
 
   For the whole server:
@@ -185,20 +188,52 @@ defmodule Loom.Server.Folder do
 
   @doc "The registrations of the operation entries of `operations.json` (`\"name@version\"`)."
   def configured(settings) do
-    Map.new(settings, fn {key, entry} ->
+    Map.new(settings, fn {key, full} ->
       operation =
         case Regex.run(~r/\A(.+)@([^@]+)\z/, key) do
           [_, name, version] -> {name, version}
           _ -> invalid(key, "is not an operation (name@version)")
         end
 
-      case entry do
-        %{"http" => http} when map_size(entry) == 1 -> {operation, http(key, http)}
-        %{"http" => _} -> invalid(key, "takes no other setting next to http")
-        %{} -> {operation, remote(key, entry)}
-        _ -> invalid(key, "must be an object")
-      end
+      if not is_map(full), do: invalid(key, "must be an object")
+      {contract, entry} = Map.split(full, ~w(description input_schema output_schema))
+
+      registration =
+        case entry do
+          %{"http" => http} when map_size(entry) == 1 -> http(key, http)
+          %{"http" => _} -> invalid(key, "takes no other setting next to http")
+          _ -> remote(key, entry)
+        end
+
+      {operation, contract(key, contract, registration)}
     end)
+  end
+
+  defp contract(_, contract, registration) when contract == %{}, do: registration
+
+  defp contract(key, contract, registration) do
+    for {field, value} <- contract do
+      cond do
+        field == "description" ->
+          if not (is_binary(value) and byte_size(value) <= 512),
+            do: invalid("#{key}: description", "must be a text of at most 512 bytes")
+
+        not Loom.Authoring.Schema.valid_contract?(value) ->
+          invalid(
+            "#{key}: #{field}",
+            "must be a JSON Schema that uses only type, properties, required, " <>
+              "additionalProperties, items, enum, minLength, maxLength, minimum, maximum and maxItems"
+          )
+
+        true ->
+          :ok
+      end
+    end
+
+    if byte_size(Jason.encode!(contract)) > 8192,
+      do: invalid(key, "has descriptions of more than 8,192 bytes")
+
+    Map.put(registration, :contract, contract)
   end
 
   defp remote(key, entry) do

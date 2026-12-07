@@ -98,7 +98,8 @@ defmodule Loom.Server.MCP.Authoring do
       guide = %{
         guide: @guide,
         example: @example,
-        operations: Enum.map(operations, &Map.take(&1, [:operation, :version, :effect]))
+        operations:
+          Enum.map(operations, &Map.take(&1, [:operation, :version, :effect, :contract]))
       }
 
       {:ok,
@@ -176,7 +177,7 @@ defmodule Loom.Server.MCP.Authoring do
               "operations" => %{
                 "type" => "object",
                 "description" =>
-                  ~s(Settings of new operations by "name@version", such as {"agent.ask@1": {"effect": "billable"}}.)
+                  ~s(Settings of new operations by "name@version", such as {"agent.ask@1": {"effect": "billable", "description": "Answers a question."}}; input_schema and output_schema describe what it takes and returns.)
               },
               "dry_run" => %{"type" => "boolean"}
             },

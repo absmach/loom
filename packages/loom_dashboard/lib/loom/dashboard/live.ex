@@ -1971,6 +1971,7 @@ defmodule Loom.Dashboard.Live do
                 :sessions -> "Session data unavailable"
                 :schedules -> "Schedule data unavailable"
                 :attention -> "Attention inbox unavailable"
+                :storage -> "Storage unavailable"
                 _ -> "Run data unavailable"
               end}
             </h1><p>

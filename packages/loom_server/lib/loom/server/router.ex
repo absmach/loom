@@ -413,6 +413,7 @@ defmodule Loom.Server.Router do
       with :ok <- Loom.Server.Push.permit(p, action, body),
            do: Loom.Server.Workers.request(config.instance, p, action, body)
 
+    Loom.Server.SeenWorkers.note(config.instance, p.context, action, body, reply)
     result(conn, reply)
   end
 

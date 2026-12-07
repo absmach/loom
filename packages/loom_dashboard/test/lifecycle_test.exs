@@ -22,7 +22,7 @@ defmodule Loom.Dashboard.LifecycleTest do
     assert loaded.assigns.lifecycle.recovery == %{state: :unavailable}
     revoked = Lifecycle.load(loaded, %{allowed: false})
     assert revoked.assigns.lifecycle == nil
-    assert revoked.assigns.error == %{code: :forbidden}
+    assert revoked.assigns.error == :forbidden
   end
 
   test "missing usage stays unknown while empty archive and import lists explain their state" do

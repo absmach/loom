@@ -196,7 +196,7 @@ defmodule Loom.Server.Service do
     def allowed?("app", action), do: action in @app
     def allowed?("operator", action), do: action in @app or action in @operator
     # The server itself, deploying its folder. No token is of this kind.
-    def allowed?("folder", action), do: action == :manage_deployments
+    def allowed?("folder", action), do: action in [:manage_deployments, :observe_deployments]
     def allowed?(_, _), do: false
 
     @impl true
@@ -229,7 +229,7 @@ defmodule Loom.Server.Service do
           })
 
         options
-        |> Keyword.put(:children, children)
+        |> Keyword.update!(:children, &(&1 ++ children))
         |> put_in([:server, :browser], plug)
       else
         options
@@ -296,8 +296,14 @@ defmodule Loom.Server.Service do
               environment: text!(environment, "LOOM_ENVIRONMENT", "default")
             }
           },
+          executor_inventory: Loom.Server.SeenWorkers.inventory(Loom.Server.Service.Instance),
           authorization: %{module: Policy, options: %{scope: @scope}}
         ),
+      children: [
+        {Loom.Server.SeenWorkers,
+         instance: Loom.Server.Service.Instance, context: context("viewer")},
+        %{id: :limits, start: {__MODULE__, :raise_limits, [Loom.Server.Service.Instance]}}
+      ],
       folder: [directory: directory, settings: settings, context: context("folder")],
       server: [
         workflows: %{},
@@ -309,6 +315,39 @@ defmodule Loom.Server.Service do
         ]
       ]
     ]
+  end
+
+  # The engine's default, 10,000 kept runs, suits a host that archives them. A server
+  # must not stop taking runs one day: it keeps as many as the engine can, until an
+  # operator sets a limit (`policy_set`, docs/storage-lifecycle.md).
+  @kept_runs 1_000_000
+
+  @doc false
+  def raise_limits(instance) do
+    context = context("operator", "loom")
+
+    result =
+      with {:ok, %{revision: 0} = policy} <- Loom.Lifecycle.policy_get(instance, context, %{}) do
+        Loom.Lifecycle.policy_set(
+          instance,
+          context,
+          policy
+          |> Map.take([:min_age_ms, :max_history_rows, :max_lifecycle_rows])
+          |> Map.merge(%{
+            command_id: "loom-server-limits",
+            expected_revision: 0,
+            max_workflows: @kept_runs,
+            max_hot_workflows: @kept_runs
+          })
+        )
+      end
+
+    with {:error, reason} <- result do
+      require Logger
+      Logger.error("The limit of kept runs could not be raised: #{inspect(reason)}")
+    end
+
+    :ignore
   end
 
   @doc """

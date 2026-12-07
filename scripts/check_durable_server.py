@@ -3,14 +3,18 @@
 container, with Python workers, and kill things in the middle of runs.
 
 Each scenario checks that its runs complete and that no call runs again once its result
-was recorded. Needs Docker, Elixir and the loom_server dependencies. --image NAME tests
+was recorded. Needs Docker, Elixir and the loom_service dependencies. --image NAME tests
 a built Docker image (docker/Dockerfile, target server) instead of the release.
+--browser also uses its dashboard in Chromium (CHROMIUM_PATH), with Playwright from
+`npm ci` in packages/loom_dashboard.
 """
 import argparse
+import http.cookiejar
 import json
 import os
 from pathlib import Path
 import random
+import re
 import secrets
 import signal
 import socket
@@ -18,6 +22,9 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "packages/loom_service"
@@ -61,12 +68,18 @@ class Check:
             (self.workflows / file.name).write_bytes(file.read_bytes())
         self.tokens = {kind: self.secret(kind + ".token", secrets.token_hex(24) + "\n")
                        for kind in ("app", "worker", "operator")}
+        # Of the folder `access`, so that a container sees a changed file.
+        self.people = {name: (role, secrets.token_hex(24)) for name, role in
+                       (("vera", "viewer"), ("milo", "member"), ("ana", "operator"))}
+        (output / "access").mkdir()
+        self.users = self.secret("access/users", "".join(
+            f"{name} {role} {token}\n" for name, (role, token) in self.people.items()))
         self.env = {
             "PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "LANG": "C.UTF-8",
             "ERL_FLAGS": "+S 2:2 +A 1", "LOOM_WORKFLOWS": str(self.workflows),
             "LOOM_APP_TOKEN_FILE": str(self.tokens["app"]),
             "LOOM_WORKER_TOKEN_FILE": str(self.tokens["worker"]),
-            "LOOM_OPERATOR_TOKEN_FILE": str(self.tokens["operator"]),
+            "LOOM_OPERATOR_TOKEN_FILE": str(self.tokens["operator"]), "LOOM_USERS_FILE": str(self.users),
             "LOOM_PG_HOST": "127.0.0.1", "LOOM_PG_PORT": str(self.pg_port), "LOOM_PG_DATABASE": "loom",
             "LOOM_PG_USERNAME": "loom_runtime", "LOOM_PG_TLS": "local",
             "LOOM_PG_PASSWORD_FILE": str(self.secret("runtime.password", self.runtime + "\n")),
@@ -481,7 +494,82 @@ class Check:
         print(f"    a deployment takes {takes * 1000:.0f} ms; after a kill "
               + ", ".join(f"{outcomes.count(o)} {o}" for o in ("absent", "kept")), flush=True)
 
-    SCENARIOS = [plain, tokens_rotated, mistakes_named, second_server_refused, server_killed_during_a_call,
+    def person(self, name):
+        token = self.people[name][1]
+        return Client(self.client.url, lambda: token, timeout=5)
+
+    def people_use_the_dashboard(self):
+        """People sign in with their own token, stay signed in when the server is killed, and
+        are out when their line is gone. What they do is recorded under their name."""
+        def browser():
+            return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+        def load(opener, path, form=None):
+            data = urllib.parse.urlencode(form).encode() if form else None
+            try:
+                with opener.open(self.client.url + path, data, timeout=10) as page:
+                    return page.status, page.url.removeprefix(self.client.url), page.read().decode()
+            except urllib.error.HTTPError as error:
+                with error:
+                    return error.code, path, error.read().decode()
+
+        def sign_in(opener, token):
+            _, at, page = load(opener, "/loom")
+            assert at.startswith("/sign-in"), at
+            csrf = re.search(r'name="csrf-token" content="([^"]+)"', page).group(1)
+            return load(opener, "/sign-in", {"_csrf_token": csrf, "to": "/loom", "token": token})
+
+        stranger, vera = browser(), browser()
+        status, _, page = sign_in(stranger, "x" * 48)
+        assert status == 401 and "No user has this token" in page, (status, page)
+        status, at, _ = sign_in(vera, self.people["vera"][1])
+        assert (status, at) == (200, "/loom"), (status, at)
+
+        try:
+            self.person("vera").submit("by-vera", "research", "1", {"name": "by-vera"})
+            raise AssertionError("a viewer started a run")
+        except LoomError as error:
+            assert error.status == 403, error
+        run = self.person("milo").submit("by-milo", "research", "1", {"name": "by-milo"})
+        self.completed(run)
+        status, _, page = load(vera, "/loom/runs/" + run)
+        assert status == 200 and run in page and "milo" in page, page
+
+        self.kill_server()
+        self.start_server()
+        assert load(vera, "/loom/runs/" + run)[:2] == (200, "/loom/runs/" + run)
+        lines = self.users.read_text()
+        try:
+            self.users.write_text("".join(line for line in lines.splitlines(True) if not line.startswith("vera ")))
+            assert load(vera, "/loom/runs/" + run)[1].startswith("/sign-in")
+        finally:
+            self.users.write_text(lines)
+
+    def dashboard_in_a_browser(self):
+        restart = self.output / "restart"
+        screens = self.output / "screens"
+        screens.mkdir()
+        self.kill_workers()  # The run must wait until someone cancels it.
+        env = dict(os.environ, RESTART=str(restart))
+        with open(self.output / "browser.log", "w") as log:
+            browser = subprocess.Popen(["node", str(ROOT / "scripts/check_durable_dashboard.cjs"), self.client.url,
+                                        str(self.users), str(screens)], env=env, stdout=log, stderr=log)
+        try:
+            deadline = time.monotonic() + 300
+            while browser.poll() is None:
+                assert time.monotonic() < deadline, "the browser check takes too long; see browser.log"
+                if restart.exists():
+                    self.kill_server()
+                    self.start_server()
+                    restart.unlink()
+                time.sleep(0.05)
+        finally:
+            if browser.poll() is None:
+                browser.kill()
+        assert browser.returncode == 0, (self.output / "browser.log").read_text()
+        self.start_worker()
+
+    SCENARIOS = [plain, people_use_the_dashboard, dashboard_in_a_browser, tokens_rotated, mistakes_named, second_server_refused, server_killed_during_a_call,
                  call_finished_while_the_server_was_down, worker_killed_during_a_call, both_killed_during_a_call, server_killed_while_a_call_waits,
                  worker_killed_while_a_call_waits, stopped_and_started, database_restarted_during_a_call,
                  workflow_version_added, version_removed_while_in_use, mistake_in_the_folder, deployed_over_the_api,
@@ -499,12 +587,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="New directory for logs and the report")
     parser.add_argument("--image", help="Test this Docker image instead of building the release")
+    parser.add_argument("--browser", action="store_true", help="Also use the dashboard in a browser")
     parser.add_argument("--only", action="append", help="Run only this scenario (repeatable)")
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, mode=0o700)
     if not args.image:
-        env = dict(os.environ, MIX_ENV="prod", MIX_DEPS_PATH=str(ROOT / "packages/loom_server/deps"))
+        env = dict(os.environ, MIX_ENV="prod")
         with open(output / "build.log", "w") as log:
             subprocess.run(["mix", "release", "--overwrite"], cwd=PACKAGE, env=env, check=True, stdout=log,
                            stderr=subprocess.STDOUT)
@@ -519,6 +608,8 @@ def main():
         check.start_worker()
         for scenario in Check.SCENARIOS:
             if args.only and scenario.__name__ not in args.only:
+                continue
+            if scenario is Check.dashboard_in_a_browser and not args.browser:
                 continue
             print("START", scenario.__name__, flush=True)
             began = time.monotonic()

@@ -65,7 +65,7 @@ defmodule Loom.Server.Authoring do
         Enum.map(operations, fn entry ->
           Map.merge(entry, %{
             kind: "operation",
-            contract: Map.get(contracts, {entry.operation, entry.version})
+            contract: Map.get(contracts, {entry.operation, entry.version}) || entry[:contract]
           })
         end)
 

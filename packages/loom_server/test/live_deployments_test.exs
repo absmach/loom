@@ -67,6 +67,7 @@ defmodule Loom.Server.LiveDeploymentsTest do
     options = Service.options!(environment)
     id = "live-#{System.unique_integer([:positive])}"
     start_supervised!({Loom, Keyword.merge(options[:instance], storage: :ets, id: id)})
+    for child <- options[:children], do: {:ok, _} = start_supervised(child)
     folder = [instance: @instance, interval_ms: 20] ++ options[:folder]
     start_supervised!({LiveFolder, folder})
     server = start_supervised!({Loom.Server, [instance: @instance] ++ options[:server]})
@@ -195,6 +196,24 @@ defmodule Loom.Server.LiveDeploymentsTest do
       assert message =~ "broken.json"
       assert Service.explain(reason, c.environment) =~ "cannot be deployed: broken.json"
     end)
+  end
+
+  test "a folder may start empty, but is not emptied by a wrong mount", c do
+    for file <- Path.wildcard(Path.join(c.folder, "*")), do: File.rm!(file)
+    as = serve(c.environment)
+    assert %{"problems" => []} = folder_status(as.("app"), "deployed")
+
+    # An agent deploys here, and the folder gets its first workflow later.
+    body = %{"workflows" => [definition("by-agent")]}
+    assert {:ok, _} = Loom.Client.Deployments.deploy(as.("operator"), body)
+    write(c.folder, "first")
+    until(fn -> match?({:ok, _}, submit(as.("app"), "first")) end)
+
+    File.rm!(Path.join(c.folder, "first.json"))
+    assert %{"problems" => [problem]} = folder_status(as.("app"), "refused")
+    assert problem =~ "no workflow definitions"
+    assert {:ok, _} = submit(as.("app"), "first")
+    assert {:ok, _} = submit(as.("app"), "by-agent")
   end
 
   test "an agent deploys a workflow over the API and runs it", c do
@@ -335,6 +354,153 @@ defmodule Loom.Server.LiveDeploymentsTest do
     {:ok, _} = W.start(worker, id)
     done = %{"outcome" => "completed", "output" => %{}, "receipt_ref" => "r"}
     {:ok, _} = W.complete(worker, Map.merge(id, done))
+  end
+
+  test "an operation's description reaches whoever writes workflows, and may change", c do
+    described = fn text ->
+      %{
+        "agent.ask@1" => %{
+          "effect" => "billable",
+          "description" => text,
+          "input_schema" => %{
+            "type" => "object",
+            "properties" => %{"question" => %{"type" => "string"}},
+            "required" => ["question"]
+          }
+        }
+      }
+    end
+
+    File.write!(Path.join(c.folder, "operations.json"), Jason.encode!(described.("Answers.")))
+    as = serve(c.environment)
+
+    contract = fn ->
+      {:ok, %{"entries" => entries}} = Loom.Client.authoring_catalogue(as.("app"), limit: 20)
+      Enum.find_value(entries, &(&1["operation"] == "agent.ask" && &1["contract"]))
+    end
+
+    assert %{"description" => "Answers.", "input_schema" => %{"required" => ["question"]}} =
+             contract.()
+
+    guide = mcp(as.("app"), "tools/call", %{"name" => "loom_workflow_guide", "arguments" => %{}})
+    assert inspect(guide, limit: :infinity, printable_limit: :infinity) =~ "Answers."
+
+    # A definition is checked against it before it is deployed.
+    asks = definition("asks", operation: "agent.ask")
+    assert {:ok, %{"valid" => false} = report} = Loom.Client.validate_definition(as.("app"), asks)
+    assert [%{"code" => "input_required"}] = report["diagnostics"]
+
+    # It is no part of what runs rely on.
+    body = %{"operations" => described.("Answers a question.")}
+
+    assert {:ok, %{"operations" => [changed]}} =
+             Loom.Client.Deployments.deploy(as.("operator"), body)
+
+    assert changed["contract"]["description"] == "Answers a question."
+    assert contract.()["description"] == "Answers a question."
+
+    for {entry, message} <- [
+          {%{"description" => 5}, "agent.ask@1: description must be a text"},
+          {%{"input_schema" => %{"type" => "object", "oneOf" => []}},
+           "agent.ask@1: input_schema must be a JSON Schema"},
+          {%{
+             "description" => "x",
+             "input_schema" => %{"type" => "string", "enum" => [String.duplicate("x", 9000)]}
+           }, "more than 8,192 bytes"}
+        ] do
+      body = %{"operations" => %{"agent.ask@1" => entry}}
+
+      assert {:error, %{status: status} = error} =
+               Loom.Client.Deployments.deploy(as.("operator"), body)
+
+      assert status in 400..499
+      assert inspect(error) =~ message
+    end
+  end
+
+  test "the server keeps more runs than the engine's default, until an operator sets a limit",
+       c do
+    as = serve(c.environment)
+    limits = fn -> Loom.Client.Lifecycle.policy_get(as.("operator"), %{}) end
+
+    assert {:ok, %{"max_hot_workflows" => 1_000_000, "max_workflows" => 1_000_000} = policy} =
+             limits.()
+
+    set =
+      policy
+      |> Map.drop(["schema_version", "revision"])
+      |> Map.merge(%{"command_id" => "ours", "expected_revision" => 1, "max_hot_workflows" => 1})
+
+    assert {:ok, %{"revision" => 2}} = Loom.Client.Lifecycle.policy_set(as.("operator"), set)
+    assert :ignore = Service.raise_limits(@instance)
+    assert {:ok, %{"revision" => 2, "max_hot_workflows" => 1}} = limits.()
+    assert {:ok, _} = submit(as.("app"), "research")
+
+    assert {:error, %{status: 429, response: %{"error" => %{"code" => "quota_exceeded"}}}} =
+             submit(as.("app"), "research")
+  end
+
+  test "workers are seen when they ask for work, and while they have some", c do
+    as = serve(c.environment)
+    worker = as.("worker")
+    post = &Loom.Client.Transport.request(worker, :post, "/v1/worker/" <> &1, &2)
+
+    seen = fn ->
+      {:ok, %{"status" => "available", "executors" => rows}} =
+        Loom.Client.executors(as.("app"))
+
+      Map.new(rows, &{&1["name"], &1})
+    end
+
+    assert seen.() == %{}
+    operations = [%{"operation" => "agent.ask", "version" => "1"}]
+
+    ask = fn name, more ->
+      Map.merge(%{"operations" => operations, "worker_instance" => name}, more)
+    end
+
+    assert {:ok, _} =
+             post.("discover", ask.("a", %{"labels" => %{"gpu" => "yes"}, "build_id" => "7"}))
+
+    assert {:ok, _} = post.("discover", ask.("b", %{}))
+
+    assert %{"a" => a, "b" => %{"active" => 0, "capabilities" => []}} = seen.()
+    assert %{"active" => 0, "health" => "healthy", "freshness" => "fresh"} = a
+    assert a["capabilities"] == ["gpu=yes", "build 7"]
+    assert a["eligible_operations"] == [%{"name" => "agent.ask", "version" => "1"}]
+
+    {:ok, %{"workflow_id" => run}} = submit(as.("app"), "research")
+
+    [%{"attempt_id" => attempt}] =
+      until(fn ->
+        {:ok, %{"attempts" => found}} = post.("discover", ask.("a", %{}))
+        found != [] && found
+      end)
+
+    held = %{"workflow_id" => run, "attempt_id" => attempt, "claim_id" => "c"}
+    assert {:ok, _} = post.("claim", Map.put(held, "worker_instance", "a"))
+    assert {:ok, _} = post.("start", held)
+    assert %{"a" => %{"active" => 1}, "b" => %{"active" => 0}} = seen.()
+
+    # What is kept in memory is back with the next request of a busy worker.
+    :ok = stop_supervised(Loom.Server.SeenWorkers)
+
+    assert {:ok, %{"status" => "unavailable"}} =
+             Loom.Client.executors(as.("app"))
+
+    assert {:ok, _} = post.("heartbeat", Map.put(held, "sequence", 1))
+    start_supervised!(hd(Service.options!(c.environment)[:children]))
+    assert seen.() == %{}
+    assert {:ok, _} = post.("heartbeat", Map.put(held, "sequence", 2))
+    assert %{"a" => %{"active" => 1}} = seen.()
+
+    done = %{"outcome" => "completed", "output" => %{}, "receipt_ref" => "r"}
+    assert {:ok, _} = post.("complete", Map.merge(held, done))
+    assert %{"a" => %{"active" => 0}} = seen.()
+
+    # A refused request says nothing about a worker.
+    assert {:error, _} = post.("discover", %{"worker_instance" => "c", "operations" => []})
+    refute Map.has_key?(seen.(), "c")
   end
 
   test "a refused deployment over the API says what to correct", c do

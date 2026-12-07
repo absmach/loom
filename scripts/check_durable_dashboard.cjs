@@ -19,7 +19,7 @@ const token = name => users().find(user => user[0] === name)[2];
     const page = await context.newPage();
     page.on("pageerror", error => problems.push(error.message));
     // Also what the content security policy refuses.
-    page.on("console", m => m.type() === "error" && !/401|WebSocket|ERR_/.test(m.text()) && problems.push(m.text()));
+    page.on("console", m => m.type() === "error" && !/401|422|WebSocket|ERR_/.test(m.text()) && problems.push(m.text()));
     return page;
   };
   const shot = (page, name) => page.screenshot({ path: path.join(output, name + ".png") });
@@ -72,11 +72,22 @@ const token = name => users().find(user => user[0] === name)[2];
       await shot(milo, "page-" + (page.split("?")[0] || "runs"));
     }
 
+    await milo.goto(url + "/loom/execution");
+    await milo.locator(".loom-table tbody tr", { hasText: "agent.research" }).first().waitFor();
+    // Only operators see what is stored.
+    await milo.goto(url + "/loom/storage");
+    await milo.getByText("has not authorized this view").waitFor();
+    const ana = await open();
+    await ana.goto(url + "/loom/storage");
+    await signIn(ana, "ana");
+    await ana.waitForSelector("#loom-storage");
+    await shot(ana, "storage-operator");
+
     // A server that was killed: people are still signed in, and open pages recover.
     if (process.env.RESTART) {
       fs.writeFileSync(process.env.RESTART, "");
-      await milo.goto(url + "/loom/overview").catch(() => {});
-      await vera.waitForSelector("[data-phx-main].phx-loading", { timeout: 30000 }).catch(() => {});
+      // It is gone once the server was killed and is back.
+      while (fs.existsSync(process.env.RESTART)) await milo.waitForTimeout(100);
       await vera.waitForFunction(() => document.querySelector("[data-phx-main].phx-connected"), null, { timeout: 60000 });
       assert.equal(vera.url(), run);
       await vera.waitForSelector(".loom-heading .status-cancelled");

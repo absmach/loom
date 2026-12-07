@@ -24,7 +24,7 @@ defmodule Loom.Dashboard.Lifecycle do
         assign(socket,
           lifecycle: nil,
           operations: nil,
-          error: error,
+          error: Map.get(error, :code, :unavailable),
           run: nil,
           page_title: "Loom · Storage"
         )
