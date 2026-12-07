@@ -187,7 +187,7 @@ projection_for(P, Options, Target) ->
 projection_for(P, Options, Target, Attempts, Tasks) ->
     W = loom_workflow:metadata(P),
     Pending = [T || T <- Tasks, T#task.status =/= completed, T#task.status =/= skipped],
-    Counted = [E || E <- Attempts, E#execution.status =/= yielded],
+    Counted = counted(Attempts),
     Operations = [T || T <- Pending, T#task.worker_type =:= operation],
     C = maps:get(continuation, W, #{}), Limits = maps:get(limits, maps:get(definition, W)),
     AdmissionCheck = case Target of none -> loom_admission_hold:check(P, Options); _ -> ready end,
@@ -238,22 +238,25 @@ tasks(P, Store) -> loom_store:workflow_records(Store, tasks, P#project.id).
 attempts(P, Store) -> loom_store:workflow_records(Store, executions, P#project.id).
 count(T, Attempts) -> length([E || E <- Attempts, E#execution.task_id =:= T#task.id]).
 
-%% Counts every persisted admission, including denied and undispatched attempts.
 %% Called inside the enqueue transaction; no volatile counter can reset limits.
-%% A yield (a journaled sleep or wait) is not a retry: it is excluded from the
-%% step and attempt limits, bounded separately, and still advances the number.
 admission(P, T, Store) ->
     W = loom_workflow:metadata(P), Limits = maps:get(limits, maps:get(definition, W)),
-    All = attempts(P, Store), Attempts = [E || E <- All, E#execution.status =/= yielded],
+    All = attempts(P, Store), Attempts = counted(All),
     case {length(Attempts) < maps:get(max_steps, Limits), count(T, Attempts) < maps:get(max_attempts, Limits)} of
         {false, _} -> {error, step_limit_reached};
         {_, false} -> {error, attempt_limit_reached};
         _ -> {ok, count(T, All) + 1}
     end.
 
-%% Attempts of one step that count toward its limits (yields excluded).
-attempts_used(P, T, Store) ->
-    count(T, [E || E <- attempts(P, Store), E#execution.status =/= yielded]).
+%% Attempts of one step that count toward its limits.
+attempts_used(P, T, Store) -> count(T, counted(attempts(P, Store))).
+
+%% The attempts the step and attempt limits count. Neither a yield (a journaled
+%% sleep or wait, bounded separately) nor an attempt the budget or a capacity limit
+%% denied (it never ran; resumes bound it) is a try of the step: a held run with
+%% max_attempts 1 can be resumed. Both still advance the attempt number.
+counted(Attempts) ->
+    [E || E <- Attempts, E#execution.status =/= yielded, E#execution.status =/= denied].
 err(Code) -> loom_workflow:error_result(Code).
 
 request_event(resume) -> workflow_resume_requested;

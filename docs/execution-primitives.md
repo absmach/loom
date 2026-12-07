@@ -948,7 +948,9 @@ The handler run's input is `%{"failed_run" => %{"workflow_id", "name", "host_run
 delivered at least once by the notification service, with an identity derived from
 the failed run, so a crash never loses it and redelivery never starts a second
 handler. It starts as the failed run's owner under current submit authority, whether
-or not the host configured notifications. Handlers cannot declare their own
+or not the host configured notifications. A handler denied by the budget or a
+capacity limit is suspended for an operator to resume, not failed, unless its
+definition sets `admission_policy`. Handlers cannot declare their own
 `on_failure`; cancelled and suspended runs do not start one. To undo each completed
 step in reverse order, declare [sagas](#sagas-undo-completed-work) instead.
 

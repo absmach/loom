@@ -116,7 +116,9 @@ call(Adapter, Package, AdapterOptions, Timeout) ->
     end.
 
 %% Start the failed run's `on_failure` handler as its owner, with an identity
-%% derived from the failed run, so redelivery never starts a second handler.
+%% derived from the failed run, so redelivery never starts a second handler. One
+%% denied by the budget or a capacity limit is suspended for an operator, as an
+%% undo is (loom_saga), unless its definition chose: failing would lose it.
 failure_handler(#notification{project_id = Id}, Options) ->
     Store = loom_services:store(Options),
     case loom_store:get(Store, projects, Id) of
@@ -130,7 +132,7 @@ failure_handler(#notification{project_id = Id}, Options) ->
             CommandId = <<"on-failure-", (binary:encode_hex(crypto:hash(sha256, term_to_binary(Id)), lowercase))/binary>>,
             Definition = maps:get(definition, W),
             Command = #{schema_version => 1, command_id => CommandId, host_run_id => CommandId,
-                definition => maps:get(on_failure, Definition),
+                definition => maps:merge(#{admission_policy => suspend}, maps:get(on_failure, Definition)),
                 input => #{<<"failed_run">> => #{<<"workflow_id">> => Id, <<"name">> => maps:get(name, Definition),
                     <<"host_run_id">> => maps:get(host_run_id, maps:get(submission, W)),
                     <<"input">> => maps:get(input, maps:get(submission, W)), <<"failed_steps">> => Failed,

@@ -1493,8 +1493,8 @@ A denied attempt has not dispatched. `run.admission_hold` supplies the recorded 
 and current limit probe; `run.continuation` supplies actual resume eligibility.
 Changing limits does not resume a hold. Explicit resume checks current authority,
 revision, original limits and all prior outcomes, then performs fresh admission.
-Denied attempts consume the original attempt allowance; rejected resume checks do
-not. A suspended run may also be cancelled through `Loom.cancel/3` when its
+Denied attempts never ran and do not count toward `max_attempts` or `max_steps`; a
+run can be resumed 32 times. A suspended run may also be cancelled through `Loom.cancel/3` when its
 `admission_hold` projection says `cancellable`, including after a service restart.
 All attempts must be settled, runtime bindings stopped, and orchestrated child
 obligations resolved. Unresolved external effects must first be reconciled.

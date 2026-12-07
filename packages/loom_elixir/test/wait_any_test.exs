@@ -55,7 +55,7 @@ defmodule LoomWaitAnyTest do
     @behaviour Loom.Operation
     def execute(envelope, %{owner: owner} = options) do
       input = envelope.input["workflow"]
-      {:ok, _} = Loom.Journal.spawn(options, "kid", input["child"], %{})
+      {:ok, kid} = Loom.Journal.spawn(options, "kid", input["child"], %{})
       if input["settle"], do: :ok = Loom.Journal.sleep(options, "settle", 400)
       key = input["key"] || "kid"
 
@@ -66,6 +66,8 @@ defmodule LoomWaitAnyTest do
              60_000
            ) do
         {:ok, name, value} ->
+          if input["tell"], do: send(owner, {:child, kid.workflow_id, value["workflow_id"]})
+
           Loom.Operation.result(envelope, :completed, %{
             "name" => name,
             "status" => value["status"] || "signal"
@@ -256,6 +258,30 @@ defmodule LoomWaitAnyTest do
   test "a child run finishing wins its branch", %{i: i} do
     run = race(i, "child-wins", %{"child" => "quick"})
     assert output(i, run) == %{"name" => "done", "status" => "completed"}
+  end
+
+  # A rewind starts the step's children again, so the wait is answered by the new
+  # run's own child, not by the original's recorded one.
+  test "a rewound run waits for its own child", %{i: i} do
+    run = race(i, "child-rewound", %{"child" => "quick", "tell" => true})
+    assert_receive {:child, spawned, answered}, 5_000
+    assert answered == spawned
+    assert output(i, run)["name"] == "done"
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 5_000)
+
+    {:ok, %{workflow_id: again}} =
+      Loom.rewind(i, @context, %{
+        schema_version: 1,
+        command_id: "rewind-child",
+        workflow_id: run,
+        step_id: "agent",
+        journal: :reuse
+      })
+
+    assert_receive {:child, respawned, answered}, 5_000
+    assert respawned != spawned
+    assert answered == respawned
+    assert output(i, again) == %{"name" => "done", "status" => "completed"}
   end
 
   test "a child that finished before the wait wins at once", %{i: i} do
