@@ -53,10 +53,12 @@ offer(Instance, Options, Context, Request, Id, Key, Digest, Deadline, Tries) ->
         case loom_store:get(Store, capacity_controls, Key) of
             {ok, #capacity_control{data = #{digest := Digest, key := WaitKey} = R}}
                     when WaitKey =/= null, not is_map_key(status, R) ->
-                %% Recorded for the wait it was delivered to, unless its delivery
-                %% was cut short (a restart, a lost reply). Delivering it again
-                %% answers as the first time.
-                case answered(Store, R) of true -> recorded; false -> {deliver, WaitKey} end;
+                %% Recorded for a wait, but not (yet) known to be delivered to it: its
+                %% delivery goes on elsewhere or was cut short (a restart, a lost
+                %% reply). Another request may have been the one that wait took, and
+                %% the response is then not for this one. Deliver it again: the run
+                %% answers a signal it accepted as the first time.
+                {deliver, WaitKey};
             {ok, #capacity_control{data = #{digest := Digest}}} -> recorded;
             {ok, _} -> err(idempotency_conflict);
             {error, not_found} ->
@@ -75,26 +77,32 @@ offer(Instance, Options, Context, Request, Id, Key, Digest, Deadline, Tries) ->
         queued -> await(Store, Key, Id, Deadline);
         {deliver, WaitKey} ->
             case deliver(Options, Context, Request, Id, WaitKey) of
-                ok -> await(Store, Key, Id, Deadline);
+                ok ->
+                    ok = settle(Store, Key, WaitKey, fun(R) -> put(Store, Key, R#{status => delivered}) end),
+                    await(Store, Key, Id, Deadline);
                 %% The wait ended first (another delivery, a timeout): queue it
                 %% for the step's next wait instead.
                 {error, #{code := request_not_accepted}} ->
-                    ok = loom_store:delete(Store, capacity_controls, Key),
+                    ok = settle(Store, Key, WaitKey, fun(_) -> loom_store:delete(Store, capacity_controls, Key) end),
                     offer(Instance, Options, Context, Request, Id, Key, Digest, Deadline, Tries - 1);
                 %% Whether it was delivered is unknown: kept for a retry to settle.
                 {error, #{durability := unknown}} = Unknown -> Unknown;
                 Error ->
-                    ok = loom_store:delete(Store, capacity_controls, Key),
+                    ok = settle(Store, Key, WaitKey, fun(_) -> loom_store:delete(Store, capacity_controls, Key) end),
                     Error
             end;
         Error -> Error
     end.
 
-answered(Store, #{workflow_id := W, task_id := T, key := WaitKey}) ->
-    case loom_store:get(Store, journal_entries, {W, T, WaitKey}) of
-        {ok, #journal_entry{data = #{response := _}}} -> true;
-        _ -> false
-    end.
+%% Change the record of this delivery, unless the same request sent twice at once
+%% settled it first and may have queued it since.
+settle(Store, Key, WaitKey, Change) ->
+    loom_store:transaction(Store, fun() ->
+        case loom_store:get(Store, capacity_controls, Key) of
+            {ok, #capacity_control{data = #{key := WaitKey} = R}} when not is_map_key(status, R) -> Change(R);
+            _ -> ok
+        end
+    end).
 
 %% The step must be an operation: waiting in code for this name now (deliver),
 %% or not finished (queue for its next wait). Reserved wait names (the inbox,
@@ -192,6 +200,9 @@ deliver(Options, Context, #{workflow_id := W, step_id := Step, name := Name, val
     {loom_service, Registry, _} = maps:get(job_sup, Options),
     case loom_control:deliver(signal, Registry, Options, Context, Signal) of
         {ok, _} -> ok;
+        %% Accepted before an upgrade, which recorded the same signal differently:
+        %% the request itself is known to be the same.
+        {error, #{code := idempotency_conflict}} -> ok;
         {error, #{code := Code}} when Code =:= signal_not_waiting; Code =:= wait_expired; Code =:= stale_revision ->
             err(request_not_accepted);
         Error -> Error

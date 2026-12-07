@@ -5,6 +5,9 @@ defmodule LoomEventWaitTest do
 
   defmodule Policy do
     @behaviour Loom.Authorization
+    def authorize(:signal, _, %{workflow_id: run}, _),
+      do: if(:persistent_term.get(__MODULE__, nil) == run, do: :deny, else: :allow)
+
     def authorize(_, _, _, _), do: :allow
   end
 
@@ -499,11 +502,57 @@ defmodule LoomEventWaitTest do
 
   # Over the limit, recording a watch drops those no longer needed: not that of a
   # wait whose run is suspended, which goes on when the run resumes.
+  test "an event too large for the run is reported, and the step waits on", %{i: i} do
+    run = run!(i, checkout(), "large", %{"order" => "o-large"})
+    await_step(i, run, :waiting_signal)
+    payload = %{"order" => "o-large", "note" => String.duplicate("x", 5_000)}
+
+    assert %{resumed: [], refused: [%{workflow_id: ^run, code: :output_limit_exceeded}]} =
+             publish(i, "evt-large", "payment.completed", payload)
+
+    assert %{resumed: [^run], refused: []} =
+             publish(i, "evt-small", "payment.completed", %{"order" => "o-large"})
+
+    {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed)
+    assert hd(done.steps).output == %{"payment" => %{"order" => "o-large"}}
+  end
+
+  test "an event the run's policy forbids is reported, and the step waits on", %{i: i} do
+    run = run!(i, checkout(), "denied", %{"order" => "o-denied"})
+    await_step(i, run, :waiting_signal)
+    on_exit(fn -> :persistent_term.erase(Policy) end)
+    :persistent_term.put(Policy, run)
+
+    assert %{resumed: [], refused: [%{workflow_id: ^run, code: :forbidden}]} =
+             publish(i, "evt-denied", "payment.completed", %{"order" => "o-denied"})
+
+    :persistent_term.erase(Policy)
+
+    assert %{resumed: [^run], refused: []} =
+             publish(i, "evt-allowed", "payment.completed", %{"order" => "o-denied"})
+  end
+
   test "a suspended run's wait keeps its watch when others are dropped", %{i: i} do
     definition =
-      checkout() |> Loom.Workflow.operation("unknown", "shop.unknown", "1", input: %{})
+      checkout()
+      |> Loom.Workflow.wait("go", "go", 60_000)
+      |> Loom.Workflow.operation("unknown", "shop.unknown", "1", dependencies: ["go"])
 
+    definition = %{definition | limits: %{definition.limits | max_steps: 4}}
     run = run!(i, definition, "kept", %{"order" => "K-1"})
+    waiting = await_step(i, run, :waiting_signal)
+
+    {:ok, _} =
+      Loom.signal(i, @context, %{
+        schema_version: 1,
+        command_id: "go",
+        workflow_id: run,
+        expected_revision: waiting.revision,
+        step_id: "go",
+        signal_name: "go",
+        value: %{}
+      })
+
     {:ok, _} = Loom.Testing.await_status(i, @context, run, :suspended, timeout: 10_000)
     {:ok, {:capacity_control, id, %{watches: watches} = data}} = watches(i)
     assert [{:wait, ^run, _, "paid"} = kept] = Map.keys(watches)

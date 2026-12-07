@@ -149,6 +149,51 @@ defmodule LoomRequestTest do
     assert results == %{"q1" => %{"q" => "first"}, "q2" => %{"q" => "second"}}
   end
 
+  # What a restart leaves of a request recorded for the step's wait but never
+  # delivered to it.
+  defp cut_short(i, run, id, question, wait) do
+    {:ok, digest} =
+      :loom_protocol.digest(:workflow_request, %{
+        schema_version: 1,
+        request_id: id,
+        workflow_id: run,
+        step_id: "assist",
+        name: "question",
+        value: %{"q" => question},
+        timeout_ms: 1
+      })
+
+    store = :loom_services.store(:loom_instance.options(i))
+    [task] = :loom_store.workflow_records(store, :tasks, run)
+    key = {:workflow_request, @context.scope, id}
+    data = %{version: 1, digest: digest, workflow_id: run, task_id: elem(task, 1), key: wait}
+    :ok = :loom_store.put(store, :capacity_controls, {:capacity_control, key, data})
+  end
+
+  test "a request whose delivery was cut short is delivered when retried", %{i: i} do
+    run = submit(i, "cut", "answer")
+    await_waiting(i, run, "question")
+    cut_short(i, run, "cut-1", "hello", "q1")
+    assert {:ok, %{response: %{"answer" => "HELLO"}}} = ask(i, run, "cut-1", "hello")
+  end
+
+  test "a retried request never gets the response to another one", %{i: i} do
+    run = submit(i, "other", "answer")
+    await_waiting(i, run, "question")
+    cut_short(i, run, "mine", "mine", "q1")
+    assert {:ok, %{response: %{"answer" => "THEIRS"}}} = ask(i, run, "theirs", "theirs")
+    assert {:ok, %{response: %{"answer" => "MINE"}}} = ask(i, run, "mine", "mine")
+    assert {:ok, %{response: %{"answer" => "THEIRS"}}} = ask(i, run, "theirs", "theirs")
+  end
+
+  test "a request sent twice at once is delivered once", %{i: i} do
+    run = submit(i, "twice", "answer")
+    await_waiting(i, run, "question")
+    same = for _ <- 1..4, do: Task.async(fn -> ask(i, run, "same", "one") end)
+    for t <- same, do: assert({:ok, %{response: %{"answer" => "ONE"}}} = Task.await(t, 6_000))
+    assert {:ok, %{response: %{"answer" => "TWO"}}} = ask(i, run, "next", "two")
+  end
+
   test "a queued request the wait's schema refuses is answered with the mismatch", %{i: i} do
     run = submit(i, "schema", "schema")
     bad = Task.async(fn -> ask(i, run, "bad", 7) end)

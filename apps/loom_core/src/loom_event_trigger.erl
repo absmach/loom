@@ -119,10 +119,8 @@ publish(Instance, Context, Event) ->
                                     _ -> loom_event_batch:add(Registry, Options, Scope, T, Event)
                                 end || T <- Matching],
                         %% Running workflows waiting for this event, or cancelled by it.
-                        #{resumed := Resumed, cancelled := Cancelled} =
-                            loom_event_wait:dispatch(Instance, Options, Scope, Event),
-                        {ok, #{schema_version => 1, event_id => maps:get(event_id, Event), type => Type, runs => Runs,
-                            resumed => Resumed, cancelled => Cancelled}};
+                        Delivered = loom_event_wait:dispatch(Instance, Options, Scope, Event),
+                        {ok, Delivered#{schema_version => 1, event_id => maps:get(event_id, Event), type => Type, runs => Runs}};
                     false -> err(event_match_limit_exceeded)
                 end;
             Error -> Error

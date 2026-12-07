@@ -148,7 +148,9 @@ defmodule Loom do
   `%{"event" => %{"id", "type", "payload"}, "trigger_id" => id, "params" => input}`.
   Publishing the same `event_id` again returns the same runs; at most 32 triggers
   may match. Returns `runs`, each with `trigger_id`, `status` (`:accepted` or
-  `:rejected` with `reason`) and `workflow_id`.
+  `:rejected` with `reason`) and `workflow_id`; the IDs of the active runs it
+  `resumed` and `cancelled`; and in `refused` each run that waited for it but could
+  not take it, with `workflow_id` and `code` (for example `:output_limit_exceeded`).
   """
   @spec publish_event(instance(), context(), map()) :: result()
   def publish_event(instance, context, event),

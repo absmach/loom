@@ -791,8 +791,12 @@ optional `filter` [conditions](../../docs/execution-primitives.md#conditions) ma
 the payload. Only events
 published after the wait or run was recorded count, and each event acts on a run at
 most once. An event that arrives while the run is suspended is kept for the step,
-which takes it once the run resumes. `publish_event/3` reports the runs it resumed and cancelled in `resumed`
-and `cancelled`; delivery acts as the run's own context, under its current authority.
+which takes it once the run resumes. `publish_event/3` reports the runs it resumed and
+cancelled in `resumed` and `cancelled`; delivery acts as the run's own context, under its
+current authority. A matching run that could not take the event is in `refused` with a
+`code`: `output_limit_exceeded` when the event is larger than the run's
+`max_output_bytes`, `forbidden` when its policy denies it. That run goes on waiting for
+another event.
 A scope holds at most 1,000 waiting watches per event type.
 
 To wait for whichever comes first, an event, a signal, the next message or a

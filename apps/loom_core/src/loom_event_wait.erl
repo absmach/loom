@@ -8,7 +8,8 @@
 %% An event that matched a watch is delivered, or its run or wait ended first. When
 %% it cannot be delivered yet (the run is suspended or restarting, its step is still
 %% pausing), it is held on the watch and delivered again once a second
-%% (redeliver/2), also after a restart.
+%% (redeliver/2), also after a restart. One the run can never take (too large for
+%% it, or its policy forbids it) is reported to the publisher, and the watch stays.
 -module(loom_event_wait).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([watch_wait/5, watch_cancel/2, dispatch/4, redeliver/2, signal_name/1, take_held/3, held_event/4, unwatch/3]).
@@ -43,7 +44,7 @@ watch_cancel(Store, #project{id = Id} = P) ->
     end, lists:enumerate(maps:get(cancel_on, maps:get(definition, W), []))).
 
 %% Deliver a published event to every matching watch in its scope. Returns the
-%% runs resumed and cancelled now. A watch is removed once delivered, or when its
+%% runs resumed and cancelled now, and those that could not take it. A watch is removed once delivered, or when its
 %% run no longer waits for it.
 dispatch(_, Options, Scope, #{event_id := EventId, type := Type, payload := Payload}) ->
     Store = loom_services:store(Options),
@@ -51,7 +52,8 @@ dispatch(_, Options, Scope, #{event_id := EventId, type := Type, payload := Payl
     %% A held event already answers its watch: the first matching event wins.
     Results = [{maps:get(workflow_id, Watch), deliver(Options, Store, Scope, Type, Id, Watch, Event)}
         || {Id, Watch} <- maps:to_list(watches(Store, Scope, Type)), not is_map_key(held, Watch), matches(Watch, Payload)],
-    #{resumed => [W || {W, resumed} <- Results], cancelled => [W || {W, cancelled} <- Results]}.
+    #{resumed => [W || {W, resumed} <- Results], cancelled => [W || {W, cancelled} <- Results],
+        refused => [#{workflow_id => W, code => Code} || {W, {refused, Code}} <- Results]}.
 
 %% Once a second (loom_instance_recovery): deliver held events again.
 redeliver(_, Options) ->
@@ -86,15 +88,18 @@ matches(#{kind := cancel, match := Match} = Watch, Payload) ->
 
 %% Act as the run's own context, with a command ID derived from the event, so a
 %% republished event or a lost reply never acts twice. `seen`: the step already
-%% took this event at an earlier wait; its watch goes on waiting for another.
+%% took this event at an earlier wait; its watch goes on waiting for another, as it
+%% does when the run could not take this one.
 deliver(Options, Store, Scope, Type, Id, #{kind := Kind} = Watch, Event) ->
     Result = case Kind of
         wait -> deliver_wait(Options, Store, Scope, Type, Id, Watch, Event, 3);
         cancel -> deliver_cancel(Options, Store, Scope, Type, Id, Event)
     end,
-    case lists:member(Result, [held, seen]) of
-        true -> ok;
-        false -> remove(Store, Scope, Type, Id)
+    case Result of
+        held -> ok;
+        seen -> release(Store, Scope, Type, Id);
+        {refused, _} -> release(Store, Scope, Type, Id);
+        _ -> remove(Store, Scope, Type, Id)
     end,
     Result.
 
@@ -106,9 +111,11 @@ call(Type, Options, P, Command) ->
     {loom_service, Registry, _} = maps:get(job_sup, Options),
     loom_control:deliver(Type, Registry, Options, maps:get(context, loom_workflow:metadata(P)), Command).
 
-%% Refused for good: no later try could be accepted.
-refused(Code) -> lists:member(Code, [forbidden, not_found, archived, idempotency_conflict,
-    output_limit_exceeded, wait_expired]).
+%% What a refused command means: the run cannot take this event, is no longer there
+%% for any, or may take it later.
+refusal(Code) when Code =:= forbidden; Code =:= output_limit_exceeded; Code =:= idempotency_conflict -> {refused, Code};
+refusal(Code) when Code =:= not_found; Code =:= archived; Code =:= wait_expired -> gone;
+refusal(_) -> later.
 
 %% A suspended run with an effect still unknown refuses a cancel, as it does an
 %% operator's. It is asked again once that is settled, not once a second: each
@@ -126,7 +133,10 @@ deliver_cancel(Options, Store, Scope, Type, {cancel, W, _} = Id, Event) ->
                     case call(cancel, Options, P, Command) of
                         {ok, _} -> cancelled;
                         {error, #{code := Code}} ->
-                            case refused(Code) of true -> gone; false -> hold(Store, Scope, Type, Id, Event) end
+                            case refusal(Code) of
+                                later -> hold(Store, Scope, Type, Id, Event);
+                                Refusal -> Refusal
+                            end
                     end
             end;
         _ -> gone
@@ -143,8 +153,11 @@ deliver_wait(Options, Store, Scope, Type, {wait, W, T, Key} = Id, #{step_id := S
             case call(signal, Options, P, Command) of
                 {ok, _} -> resumed;
                 {error, #{code := Code}} ->
-                    case refused(Code) orelse hold(Store, Scope, Type, Id, Event) of
-                        true -> gone;
+                    Outcome = case refusal(Code) of
+                        later -> hold(Store, Scope, Type, Id, Event);
+                        Refusal -> Refusal
+                    end,
+                    case Outcome of
                         held when Tries > 1 ->
                             %% Paused since: deliver it now rather than at the next tick.
                             case loom_store:get(Store, tasks, T) of
@@ -152,7 +165,7 @@ deliver_wait(Options, Store, Scope, Type, {wait, W, T, Key} = Id, #{step_id := S
                                     deliver_wait(Options, Store, Scope, Type, Id, Watch, Event, Tries - 1);
                                 _ -> held
                             end;
-                        Held -> Held
+                        _ -> Outcome
                     end
             end;
         Other -> Other
@@ -165,15 +178,21 @@ at_wait(Store, {wait, W, T, Key}, Event) ->
         {{ok, P}, {ok, Task}} ->
             case open_wait(Store, P, Task) of
                 Key ->
-                    case {ending(P), taken(loom_store:journal_entries(Store, W, T), Event)} of
-                        {true, _} -> gone;
-                        {false, true} -> seen;
-                        {false, false} -> {ok, P}
+                    %% The size is checked here too: a held event is taken as it is.
+                    case {ending(P), taken(loom_store:journal_entries(Store, W, T), Event), fits(P, Event)} of
+                        {true, _, _} -> gone;
+                        {false, true, _} -> seen;
+                        {false, false, false} -> {refused, output_limit_exceeded};
+                        {false, false, true} -> {ok, P}
                     end;
                 _ -> gone
             end;
         _ -> gone
     end.
+
+fits(P, Event) ->
+    iolist_size(json:encode(Event)) =<
+        maps:get(max_output_bytes, maps:get(limits, maps:get(definition, loom_workflow:metadata(P)))).
 
 %% The key of the wait the step is at. One an operator ended (resolve_step) is at
 %% none, though its entry stays open. Stopping a run to suspend it ends its steps
@@ -221,6 +240,16 @@ hold(Store, Scope, Type, Id, Event) ->
                 end,
                 held;
             error -> gone
+        end
+    end).
+
+%% Keep the watch for another event.
+release(Store, Scope, Type, Id) ->
+    loom_store:transaction(Store, fun() ->
+        Watches = watches(Store, Scope, Type),
+        case Watches of
+            #{Id := #{held := _} = Watch} -> save(Store, Scope, Type, Watches#{Id => maps:remove(held, Watch)});
+            _ -> ok
         end
     end).
 
