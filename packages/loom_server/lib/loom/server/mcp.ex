@@ -12,10 +12,15 @@ defmodule Loom.Server.MCP do
   so long work never blocks the agent. Run identities derive from the MCP session
   and request ID, so a retried request does not start a second run.
 
+  On a server that takes deployments there are also tools to write, deploy and run
+  workflows: `Loom.Server.MCP.Authoring`.
+
   Submission is the normal one: native authorization, input validation against
   `input_schema` (reported as a tool error the model can correct), flow control
   and limits all apply.
   """
+
+  alias Loom.Server.MCP.Authoring
 
   @versions ~w(2025-11-25 2025-06-18 2025-03-26)
   @wait_ms 20_000
@@ -63,7 +68,10 @@ defmodule Loom.Server.MCP do
   def handle(_, _, _, request), do: error(Map.get(request, "id"), -32600, "invalid request")
 
   defp list(config, principal, id, params) do
-    tools = [get_run_tool() | Enum.map(workflows(config, principal), &tool/1)]
+    tools =
+      [get_run_tool() | Authoring.tools(config, principal)] ++
+        Enum.map(workflows(config, principal), &tool/1)
+
     offset = cursor(params["cursor"])
     page = Enum.slice(tools, offset, @page)
 
@@ -146,27 +154,51 @@ defmodule Loom.Server.MCP do
   end
 
   defp call(config, principal, session, id, %{"name" => name} = params) do
-    case Enum.find(workflows(config, principal), fn {tool, _, _} -> tool == name end) do
-      nil ->
-        error(id, -32602, "unknown tool #{name}")
+    args = Map.get(params, "arguments", %{})
 
-      {_, _, definition} ->
-        input = Map.get(params, "arguments", %{})
-        command_id = command_id(principal, session, id, name)
+    cond do
+      Authoring.tool?(config, name) ->
+        case is_map(args) && Authoring.call(config, principal, name, args) do
+          {:run, key, input} ->
+            case Loom.Server.Catalogue.fetch(config, principal, key) do
+              {:ok, definition} -> start(config, principal, session, id, name, definition, input)
+              {:error, code} -> reply(id, tool_error(explain(code, %{})))
+            end
 
-        with {:ok, native} <- Loom.Server.Command.input(input),
-             command = Loom.Workflow.submission(definition, command_id, command_id, native),
-             {:ok, %{workflow_id: run}} <-
-               Loom.submit(config.instance, principal.context, command) do
-          reply(id, outcome(config, principal, run, @wait_ms))
-        else
-          {:error, %{code: code} = detail} -> reply(id, tool_error(explain(code, detail)))
-          _ -> reply(id, tool_error("the arguments are not valid JSON input"))
+          {:ok, value} ->
+            value = Loom.Server.Router.json_value(value)
+            text = %{type: "text", text: Jason.encode!(value)}
+            reply(id, %{content: [text], structuredContent: value, isError: false})
+
+          {:error, detail} ->
+            reply(id, tool_error(explain(detail.code, detail)))
+
+          false ->
+            reply(id, tool_error("the arguments must be an object"))
         end
+
+      found = Enum.find(workflows(config, principal), fn {tool, _, _} -> tool == name end) ->
+        start(config, principal, session, id, name, elem(found, 2), args)
+
+      true ->
+        error(id, -32602, "unknown tool #{name}")
     end
   end
 
   defp call(_, _, _, id, _), do: error(id, -32602, "tools/call needs a tool name")
+
+  defp start(config, principal, session, id, name, definition, input) do
+    command_id = command_id(principal, session, id, name)
+
+    with {:ok, native} <- Loom.Server.Command.input(input),
+         command = Loom.Workflow.submission(definition, command_id, command_id, native),
+         {:ok, %{workflow_id: run}} <- Loom.submit(config.instance, principal.context, command) do
+      reply(id, outcome(config, principal, run, @wait_ms))
+    else
+      {:error, %{code: code} = detail} -> reply(id, tool_error(explain(code, detail)))
+      _ -> reply(id, tool_error("the arguments are not valid JSON input"))
+    end
+  end
 
   defp wait(%{"wait_seconds" => s}) when is_integer(s) and s >= 0, do: min(s * 1000, @max_wait_ms)
   defp wait(_), do: @wait_ms
@@ -251,6 +283,15 @@ defmodule Loom.Server.MCP do
   defp explain(:invalid_input, detail),
     do:
       "Invalid input at #{inspect(Map.get(detail, :path, []))}: #{inspect(Map.get(detail, :reason))}"
+
+  # Every problem, so the model can correct them in one go.
+  defp explain(:deployment_refused, %{problems: problems}),
+    do:
+      "Nothing was deployed. Correct these problems: " <>
+        Jason.encode!(Loom.Server.Router.json_value(problems))
+
+  defp explain(:unknown_workflow, _),
+    do: "There is no active workflow with this name and version."
 
   defp explain(code, _), do: "Loom refused the request: #{code}"
 

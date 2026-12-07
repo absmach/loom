@@ -240,6 +240,103 @@ defmodule Loom.Server.LiveDeploymentsTest do
     assert caps["deployment_methods"] == ["list", "get", "deploy", "retire"]
   end
 
+  defp mcp(client, method, params) do
+    body =
+      Jason.encode!(%{"jsonrpc" => "2.0", "id" => 1, "method" => method, "params" => params})
+
+    {:ok, {{_, 200, _}, _, reply}} =
+      :httpc.request(
+        :post,
+        {~c"#{client.url}/v1/mcp",
+         [
+           {~c"authorization", ~c"Bearer #{client.token}"},
+           {~c"accept", ~c"application/json, text/event-stream"}
+         ], ~c"application/json", body},
+        [timeout: 30_000],
+        body_format: :binary
+      )
+
+    Jason.decode!(reply)["result"]
+  end
+
+  defp tool(client, name, arguments),
+    do: mcp(client, "tools/call", %{"name" => name, "arguments" => arguments})
+
+  test "an agent writes, deploys and runs a workflow over MCP", c do
+    as = serve(c.environment)
+    tools = fn who -> Enum.map(mcp(as.(who), "tools/list", %{})["tools"], & &1["name"]) end
+    assert tools.("app") == ~w(loom_get_run loom_workflow_guide loom_run_workflow research)
+
+    assert tools.("operator") ==
+             ~w(loom_get_run loom_workflow_guide loom_run_workflow loom_deploy_workflow loom_retire_workflow research)
+
+    operator = as.("operator")
+    %{"structuredContent" => guide} = tool(operator, "loom_workflow_guide", %{})
+
+    assert [%{"operation" => "agent.ask", "version" => "1"}] =
+             Enum.map(guide["operations"], &Map.delete(&1, "effect"))
+
+    refute Map.has_key?(guide, "schema")
+    %{"structuredContent" => full} = tool(operator, "loom_workflow_guide", %{"schema" => true})
+    assert %{"properties" => %{"steps" => _}} = full["schema"]
+
+    # The guide's own example deploys as it is, and a mistake in it is explained.
+    example = %{guide["example"] | "name" => "example"}
+
+    assert %{"isError" => true, "content" => [%{"text" => text}]} =
+             tool(operator, "loom_deploy_workflow", %{
+               "definition" => Map.delete(example, "limits")
+             })
+
+    assert text =~ "Nothing was deployed" and text =~ "limits"
+    deploy = &tool(&1, "loom_deploy_workflow", %{"definition" => example, "dry_run" => &2})
+    assert %{"isError" => false} = deploy.(operator, true)
+    refute "example" in tools.("app")
+    assert %{"isError" => true} = deploy.(as.("app"), false)
+
+    assert %{"isError" => false, "structuredContent" => %{"deployed" => [_]}} =
+             deploy.(operator, false)
+
+    assert "example" in tools.("app")
+
+    # A run of it, done by a worker meanwhile.
+    write = definition("written", operation: "agent.write")
+    tool(operator, "loom_deploy_workflow", %{"definition" => write})
+    worker = Task.async(fn -> work(as.("worker"), "agent.write") end)
+
+    assert %{"isError" => false, "structuredContent" => %{"status" => "completed"}} =
+             tool(as.("app"), "loom_run_workflow", %{"workflow" => "written", "version" => "1"})
+
+    Task.await(worker)
+    gone = %{"workflow" => "written", "version" => "1"}
+    assert %{"isError" => true} = tool(as.("app"), "loom_retire_workflow", gone)
+    assert %{"isError" => false} = tool(operator, "loom_retire_workflow", gone)
+
+    assert %{"isError" => true, "content" => [%{"text" => text}]} =
+             tool(operator, "loom_run_workflow", gone)
+
+    assert text =~ "no active workflow"
+
+    for args <- [%{}, [], "x"],
+        do: assert(%{"isError" => true} = tool(operator, "loom_run_workflow", args))
+  end
+
+  defp work(worker, operation) do
+    alias Loom.Client.Worker, as: W
+
+    filters = %{
+      "operations" => [%{"operation" => operation, "version" => "1"}],
+      "wait_ms" => 10_000
+    }
+
+    {:ok, %{"attempts" => [attempt]}} = W.discover(worker, filters)
+    id = Map.take(attempt, ~w(workflow_id attempt_id)) |> Map.put("claim_id", "c")
+    {:ok, _} = W.claim(worker, id)
+    {:ok, _} = W.start(worker, id)
+    done = %{"outcome" => "completed", "output" => %{}, "receipt_ref" => "r"}
+    {:ok, _} = W.complete(worker, Map.merge(id, done))
+  end
+
   test "a refused deployment over the API says what to correct", c do
     as = serve(c.environment)
 
