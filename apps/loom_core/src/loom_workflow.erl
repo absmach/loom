@@ -353,14 +353,19 @@ snapshot(Project, Options) ->
             {ok, CircuitWait} -> Limited00#{circuit_open => CircuitWait};
             error -> Limited00
         end,
+        %% Or for room under the instance's limits (loom_admission_queue).
+        Limited1 = case maps:find(Id, maps:get(capacity_waits, W, #{})) of
+            {ok, CapacityWait} when Status =:= ready -> Limited0#{waiting_for_capacity => CapacityWait};
+            _ -> Limited0
+        end,
         %% A step completed from the cross-run cache names the run it came from.
         Limited = case maps:find(Id, TaskMap) of
             {ok, #task{execution_history = History}} ->
                 case [C || #{cache_hit := C} <- History] of
-                    [] -> Limited0;
-                    Hits -> Limited0#{cached_from => maps:with([workflow_id, step_id], lists:last(Hits))}
+                    [] -> Limited1;
+                    Hits -> Limited1#{cached_from => maps:with([workflow_id, step_id], lists:last(Hits))}
                 end;
-            error -> Limited0
+            error -> Limited1
         end,
         Projected = maps:merge(maps:merge(Limited, loom_progress_guard:step_projection(Project, S, Attempts, Store)), project_value(output, Out, OutputBudget)),
         case Status of

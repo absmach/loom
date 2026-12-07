@@ -7,7 +7,7 @@
 %% periodically, so a lost or missing notification (another node outside the
 %% cluster, a requeue path that does not notify) costs latency, never work.
 -module(loom_remote_wake).
--export([child_spec/0, notify/2, wait/3, watch/2, changed/1, pause/1, follow/1, runs_changed/1]).
+-export([child_spec/0, notify/2, wait/3, watch/3, changed/1, pause/1, follow/1, runs_changed/1]).
 
 -define(GROUP, ?MODULE).
 -define(RECHECK_MS, 1000).
@@ -53,13 +53,14 @@ flush() ->
 
 %% The process waiting on one remote attempt (loom_remote:await/2) runs `Fun`
 %% in that attempt's group, so a worker's report wakes it (pause/1) instead of
-%% its next poll finding it. Polls remain the fallback, as for discovery.
-watch(AttemptId, Fun) ->
-    Joined = whereis(?GROUP) =/= undefined,
-    case Joined of true -> ok = pg:join(?GROUP, {attempt, AttemptId}, self()); false -> ok end,
+%% its next poll finding it, and in its run's, so the run's end does. Polls remain
+%% the fallback, as for discovery.
+watch(AttemptId, RunId, Fun) ->
+    Groups = case whereis(?GROUP) of undefined -> []; _ -> [{attempt, AttemptId}, {run, RunId}] end,
+    [ok = pg:join(?GROUP, G, self()) || G <- Groups],
     try Fun()
     after
-        case Joined of true -> pg:leave(?GROUP, {attempt, AttemptId}, self()); false -> ok end,
+        [pg:leave(?GROUP, G, self()) || G <- Groups],
         flush_changed()
     end.
 
@@ -72,12 +73,12 @@ changed(AttemptId) ->
 
 %% Wait up to `Ms` for a change: `woken` or `timeout`.
 pause(Ms) ->
-    receive {?MODULE, changed} -> flush_changed(), woken
+    receive {?MODULE, Change} when Change =:= changed; Change =:= run_changed -> flush_changed(), woken
     after Ms -> timeout
     end.
 
 flush_changed() ->
-    receive {?MODULE, changed} -> flush_changed() after 0 -> ok end.
+    receive {?MODULE, Change} when Change =:= changed; Change =:= run_changed -> flush_changed() after 0 -> ok end.
 
 %% A run's coordinator follows its own run: a change of that run, or of a run
 %% it waits on (a child, a map item, a service call), wakes its child poll

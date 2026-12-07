@@ -55,7 +55,7 @@ the loss of its worker.
 | `rate_limits` | [Shared rate limits](execution-primitives.md#shared-rate-limits) by name: `limit`, `period_ms`, and optionally `partition` and `max_keys` |
 | `circuit_breakers` | [Circuit breakers](execution-primitives.md#circuit-breakers) by name, all fields optional |
 | `lease_ms` | The lease of operations that set none, default 30,000 |
-| `max_outstanding` | Steps offered to or held by workers at once, 1 to 1,024, default 64 |
+| `max_outstanding` | Steps offered to or held by workers at once, 1 to 1,024, default 256. Further steps wait, those of higher priority and of older runs first |
 | `restart_recovery` | After the server restarts: `automatic` (default) resumes every run that can resume safely; `explicit` suspends all active runs for a person |
 
 The server follows the folder: see [deploy a change](#deploy-a-change). The settings for

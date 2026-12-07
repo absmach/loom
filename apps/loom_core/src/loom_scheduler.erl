@@ -5,8 +5,9 @@
 -behaviour(gen_server).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([start_link/3, status/1, cancel/4, init/1, handle_call/3, handle_cast/2, handle_info/2]).
-%% `throttled`: steps waiting for their rate limits, with the retry timer.
--record(state, {project_sup, project, coordinator, options, pending = #{}, workers = #{}, throttled = #{}}).
+%% `throttled`: steps waiting for their rate limits, with the retry timer, or for room
+%% (loom_admission_queue). `asked`: the step told that there is room now.
+-record(state, {project_sup, project, coordinator, options, pending = #{}, workers = #{}, throttled = #{}, asked = none}).
 start_link(Sup, P, O) -> gen_server:start_link(?MODULE, {Sup, P, O}, [{hibernate_after, 1000}]).
 status(P) -> gen_server:call(P, status).
 cancel(P, Id, Actor, Reason) -> gen_server:call(P, {cancel, Id, Actor, Reason}).
@@ -24,6 +25,9 @@ handle_info(bootstrap, S) ->
     {noreply, attach(S#state{coordinator = Owner})};
 handle_info({task_status, Id, ready}, S) -> {noreply, request(Id, S)};
 handle_info({rate_retry, Id}, S) -> {noreply, request(Id, throttled(maps:remove(Id, S#state.throttled), S))};
+handle_info({room, Id}, S) ->
+    Next = request(Id, throttled(maps:remove(Id, S#state.throttled), S#state{asked = Id})),
+    {noreply, Next#state{asked = none}};
 %% Limiters changed: every waiting step asks again now.
 handle_info(rate_limits_changed, S) ->
     maps:foreach(fun(_, Timer) -> loom_clock:cancel(Timer) end, S#state.throttled),
@@ -69,6 +73,10 @@ request(Id, S) ->
                         %% Its rate limits have no room yet: ask again once they refill.
                         {rate_limited, At} ->
                             throttled((S#state.throttled)#{Id => loom_clock:send_at(At, self(), {rate_retry, Id})}, S);
+                        %% No room: the queue says when to ask again.
+                        {no_room, P} ->
+                            ok = loom_admission_queue:wait(S#state.options, P, T, registration(T, S)),
+                            throttled((S#state.throttled)#{Id => room}, S);
                         {denied, EId} ->
                             settle(#{execution_id => EId, task_pid => Pid}, denied, #{}, operation_denied, S), S;
                         inactive -> S
@@ -139,30 +147,49 @@ enqueue_open(P, T, Plan, S) ->
         {ok, Number} ->
             case loom_progress_guard:admit(P, T, store(S), Plan) of
                 {ok, Repair} ->
-                    %% An open circuit breaker holds the step before it
-                    %% takes any rate-limit units.
-                    case loom_circuit_breaker:admit(S#state.options, P, T, store(S)) of
-                        ok ->
-                            Closed = cleared(P, T, circuit_waits),
-                            case loom_rate_limit:admit(S#state.options, Closed, T, store(S)) of
-                                ok -> enqueue_admitted(cleared(Closed, T, rate_waits), T, Number, Repair, S);
-                                {wait, At, Names} ->
-                                    loom_circuit_breaker:release(S#state.options, P, T, store(S)),
-                                    held(P, Closed, T, At, Names, rate_waits, S);
-                                {error, _} -> {limit, rate_limiter_not_configured}
-                            end;
-                        {wait, At, Names} -> held(P, P, T, At, Names, circuit_waits, S);
-                        {fail, _} -> {limit, circuit_open};
-                        {error, _} -> {limit, circuit_breaker_not_configured}
+                    %% Room comes first: a step that waits for it takes no
+                    %% rate-limit units and no probe of a circuit breaker.
+                    case loom_admission_queue:room(S#state.options, P, registration(T, S), S#state.asked =:= T#task.id, store(S)) of
+                        ok -> enqueue_room(P, cleared(P, T, capacity_waits), T, Number, Repair, S);
+                        {wait, Reason} -> no_room(P, T, Reason, S)
                     end;
                 Other -> Other
             end
+    end.
+enqueue_room(Original, P, T, Number, Repair, S) ->
+    %% An open circuit breaker holds the step before it
+    %% takes any rate-limit units.
+    case loom_circuit_breaker:admit(S#state.options, P, T, store(S)) of
+        ok ->
+            Closed = cleared(P, T, circuit_waits),
+            case loom_rate_limit:admit(S#state.options, Closed, T, store(S)) of
+                ok -> enqueue_admitted(cleared(Closed, T, rate_waits), T, Number, Repair, S);
+                {wait, At, Names} ->
+                    loom_circuit_breaker:release(S#state.options, P, T, store(S)),
+                    held(Original, Closed, T, At, Names, rate_waits, S);
+                {error, _} -> {limit, rate_limiter_not_configured}
+            end;
+        {wait, At, Names} -> held(Original, P, T, At, Names, circuit_waits, S);
+        {fail, _} -> {limit, circuit_open};
+        {error, _} -> {limit, circuit_breaker_not_configured}
+    end.
+%% One event when a step begins to wait, not one each time it asks.
+no_room(P, T, Reason, S) ->
+    W = loom_workflow:metadata(P), Waits = maps:get(capacity_waits, W, #{}),
+    case maps:is_key(T#task.id, Waits) of
+        true -> {no_room, P};
+        false ->
+            Wait = #{since_unix_ms => loom_clock:now_ms(), reason => Reason},
+            Next = P#project{planning_context = #{workflow => W#{capacity_waits => Waits#{T#task.id => Wait}}}},
+            loom_workflow:save(Next, maps:get(statuses, W), S#state.options, operation_waiting_for_capacity,
+                #{<<"task_id">> => T#task.id, <<"reason">> => atom_to_binary(Reason)}),
+            {no_room, Next}
     end.
 enqueue_admitted(P, T, Number, Repair, S) ->
     EId = loom_store:next_id(store(S), "execution"),
     Now = loom_clock:now_ms(),
     Registration=registration(T,S),
-    Admission = loom_remote:admit(S#state.options,Registration,
+    Admission = loom_remote:admit(S#state.options,Registration,P,
         loom_operation_capacity:admit(store(S), loom_outstanding_control:limit(S#state.options))),
     {Granted, Budget} = case maps:get(reserved, Admission) of
         false -> {false, #{}};
@@ -455,8 +482,12 @@ activity(S) ->
         _ -> ended
     end.
 store(S) -> loom_services:store(S#state.options).
-capacity(_, release, [remote]) -> ok;
-capacity(S, Method, Args) -> loom_services:capacity_call(maps:get(capacity_manager, S#state.options), Method, Args).
+%% Every attempt that ends gives its place back here.
+capacity(S, release, Args) ->
+    loom_admission_queue:freed(S#state.options),
+    case Args of [remote] -> ok; _ -> capacity_call(S, release, Args) end;
+capacity(S, Method, Args) -> capacity_call(S, Method, Args).
+capacity_call(S, Method, Args) -> loom_services:capacity_call(maps:get(capacity_manager, S#state.options), Method, Args).
 sibling(S, Name) -> {Name, Pid, _, _} = lists:keyfind(Name, 1, supervisor:which_children(S#state.project_sup)), Pid.
 
 registration(T,S)->

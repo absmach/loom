@@ -2,7 +2,7 @@
 -module(loom_remote).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([rank/1, placement/5]).
--export([request/4, initialize/2, await/2, inspect/2, report/2, request_cancel/2, merge/2, projection/1, discover/3, admit/3, mark/2, observable/3, unstarted_cancellation/1, park/2, unpark/2, hold/2, stop_unstarted/1]).
+-export([request/4, initialize/2, await/2, inspect/2, report/2, request_cancel/2, merge/2, projection/1, discover/3, admit/4, max_outstanding/2, nested/1, mark/2, observable/3, unstarted_cancellation/1, park/2, unpark/2, hold/2, stop_unstarted/1]).
 initialize(#{dispatch := remote}, R) -> R#{remote_worker => #{state => queued, cancel_requested => false}};
 initialize(_, R) -> R.
 request(Instance, Action, Context, Command) ->
@@ -258,7 +258,7 @@ lease_ms(O, #execution{result = #{intent := #{operation := Name, operation_versi
     maps:get(lease_ms, loom_operations:find({Name, Version}, O, #{}), Default).
 now_ms() -> loom_clock:now_ms().
 await(O, I) ->
-    loom_remote_wake:watch(maps:get(attempt_id, I), fun() -> await(O, I, 100) end).
+    loom_remote_wake:watch(maps:get(attempt_id, I), maps:get(workflow_id, I), fun() -> await(O, I, 100) end).
 await(O, I, Delay) ->
     Store = loom_services:store(O),
     {E, P} = loom_store:read_transaction(Store, fun() ->
@@ -288,13 +288,21 @@ await(O, I, Delay) ->
             end,
             await(O, I, 100);
         {_, false, _} -> uncertain(I);
-        _ -> await_change(O, I, Delay)
+        _ -> await_change(O, I, Delay, R)
     end.
-await_change(O, I, Delay) ->
-    case loom_remote_wake:pause(Delay) of
-        woken -> await(O, I, 100);
-        timeout -> await(O, I, min(Delay * 2, 1000))
-    end.
+%% Offered, but no worker has it: only a request, which wakes this process, a run that
+%% stops, which does too, or the deadline changes that. There can be a thousand such
+%% attempts, so they read their rows rarely. A claimed attempt is read every second.
+await_change(O, I, Delay, #{state := State}) when State =:= queued; State =:= paused ->
+    Timer = loom_clock:send_at(maps:get(deadline_unix_ms, I), self(), {loom_remote_wake, changed}),
+    Woken = loom_remote_wake:pause(Delay),
+    loom_clock:cancel(Timer),
+    again(O, I, Woken, min(Delay * 2, 30000));
+await_change(O, I, Delay, _) ->
+    Now = min(Delay, 1000),
+    again(O, I, loom_remote_wake:pause(Now), min(Now * 2, 1000)).
+again(O, I, woken, _) -> await(O, I, 100);
+again(O, I, timeout, Next) -> await(O, I, Next).
 paused(P) -> maps:is_key(pause, loom_workflow:metadata(P)).
 
 %% A paused run offers no remote attempt. Pausing parks every attempt no worker
@@ -489,8 +497,14 @@ observable(P,E,R) ->
 
 mark(#{dispatch:=remote}=Reg,R)->loom_pool:mark(Reg,R#{remote_worker=>#{state=>admitted,cancel_requested=>false}});
 mark(_,R)->R.
-admit(O,Registration,Admission) ->
-    Max=maps:get(max_outstanding,maps:get(remote,O,#{}),64),
+%% A run that another run waits for has the engine's own bound (loom_admission_queue).
+max_outstanding(#{when_full := wait}, true) -> 1024;
+max_outstanding(O, _) -> maps:get(max_outstanding,maps:get(remote,O,#{}),64).
+nested(P) ->
+    W=loom_workflow:metadata(P),
+    maps:is_key(orchestrated_parent,W) orelse maps:is_key(called_by,W).
+admit(O,Registration,P,Admission) ->
+    Max=max_outstanding(O,nested(P)),
     case maps:get(dispatch,Registration,execute)=:=remote andalso
         loom_store:remote_held_count(loom_services:store(O))>=Max of
         true->Admission#{reserved=>false,reason=>remote_limit_reached,limit=>Max};

@@ -45,7 +45,7 @@ probe(P, TaskId, Options) ->
     case loom_operations:find(Key, Options) =/= error of
         false -> incompatible_resume_contract;
         true ->
-            case loom_remote:admit(Options,element(2,loom_operations:find(Key,Options)),
+            case loom_remote:admit(Options,element(2,loom_operations:find(Key,Options)),P,
                 loom_operation_capacity:admit(Store, loom_outstanding_control:limit(Options))) of
                 #{reserved := false} = Admission -> maps:get(reason, Admission, outstanding_limit_reached);
                 _ ->

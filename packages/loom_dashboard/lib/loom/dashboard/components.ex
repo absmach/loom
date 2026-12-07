@@ -3366,6 +3366,9 @@ defmodule Loom.Dashboard.Components do
       when is_list(limiters),
       do: "Waiting for shared rate limits to refill: #{Enum.join(limiters, ", ")}"
 
+  def event_description(%{type: "operation_waiting_for_capacity"}),
+    do: "Waiting until fewer operations are outstanding"
+
   def event_description(%{type: "operation_circuit_open", data: %{"circuit_breakers" => names}})
       when is_list(names),
       do: "Waiting for an open circuit breaker: #{Enum.join(names, ", ")}"

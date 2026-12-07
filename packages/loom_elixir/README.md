@@ -639,7 +639,13 @@ Set `capacity: %{max_workers: 4, max_outstanding: 20}` on the instance to bound
 outstanding attempts independently of local worker slots. `max_outstanding` defaults
 to `:infinity`; zero closes new operation admission. Queued and unresolved dispatched
 attempts hold capacity across PostgreSQL restart. At the limit, the new attempt is denied
-before dispatch and its step fails; no automatic retry is performed. Confirmed terminal
+before dispatch and its step fails (or, with `admission_policy: :suspend`, its run
+suspends); no automatic retry is performed. With `when_full: :wait` it waits instead: the
+step stays `ready` with no attempt, shows `waiting_for_capacity: %{since_unix_ms, reason}`,
+and is admitted once there is room, those of higher priority and of older runs first. This
+covers `remote.max_outstanding` too, which a run that another run waits for may then
+exceed, up to 1,024, so that callers cannot block the runs they wait for. The
+[durable server](../../docs/durable-server.md) waits. Confirmed terminal
 settlement releases capacity. Retry-safe but unresolved attempts retain their slot.
 
 Attempt summaries and `Loom.attempt/5` expose `capacity.status` (`:held`, `:released`,

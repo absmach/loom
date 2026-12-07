@@ -738,6 +738,15 @@ defmodule LoomScenarioFuzzTest do
     # What a step denied by the budget or a capacity limit does: fail, or
     # suspend its run for an operator to continue.
     Process.put(:fuzz_admission, Enum.random([:fail, :suspend]))
+    # Or, in every other seed, a step beyond a capacity limit waits for room.
+    when_full =
+      case System.get_env("LOOM_FUZZ_WHEN_FULL") do
+        nil -> if rem(seed, 2) == 0, do: :wait, else: :refuse
+        "wait" -> :wait
+        "refuse" -> :refuse
+      end
+
+    Process.put(:fuzz_when_full, when_full)
 
     spec = [
       id: Loom.PostgresTestStorage.id(),
@@ -745,7 +754,12 @@ defmodule LoomScenarioFuzzTest do
       authorization: %{module: Policy, options: %{}},
       fault_injection: true,
       restart_recovery: recovery,
-      capacity: %{max_workers: 8},
+      # A tight limit where steps wait, so that most scenarios have some waiting.
+      capacity: %{
+        max_workers: 8,
+        when_full: when_full,
+        max_outstanding: if(when_full == :wait, do: 2, else: :infinity)
+      },
       rate_limits: %{"fuzz-rate" => %{limit: 3, period_ms: 1_000}},
       circuit_breakers: %{
         "fuzz-dep" => %{
@@ -864,7 +878,7 @@ defmodule LoomScenarioFuzzTest do
       metadata: %{},
       # Every budget and outstanding-capacity limit in force at some point.
       budgets: MapSet.new([:null]),
-      outstanding: MapSet.new([:null]),
+      outstanding: MapSet.new([:null, 2]),
       max_rate: 3,
       submissions: [],
       decisions: [],
@@ -4775,6 +4789,10 @@ defmodule LoomScenarioFuzzTest do
               "#{inspect(budget)}: attempt #{a.status} events #{run_events(state, snap)} step #{inspect(Map.take(step, [:status, :kind, :operation]))} " <>
               "attempt #{inspect(Map.drop(a, [:budget, :capacity]), limit: 40)}"
           )
+
+      if capacity[:status] == :denied and capacity[:reason] != :budget_denied and
+           Process.get(:fuzz_when_full) == :wait,
+         do: fail!(state, "#{where} was refused, not kept waiting: #{inspect(capacity)}")
 
       if capacity[:status] == :held,
         do:

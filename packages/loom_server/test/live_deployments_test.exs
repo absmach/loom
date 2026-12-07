@@ -567,4 +567,22 @@ defmodule Loom.Server.LiveDeploymentsTest do
     assert {:error, %{status: 404}} = Loom.Client.Deployments.deploy(client, body)
     assert {:ok, %{"deployment_methods" => []}} = Loom.Client.capabilities(client)
   end
+
+  test "more runs than the server offers at once wait for a worker", c do
+    client = serve(c.environment).("app")
+    for _ <- 1..300, do: {:ok, _} = submit(client, "research")
+
+    {:ok, %{"aggregate" => %{"by_status" => statuses}}} = Loom.Client.list(client, limit: 1)
+    assert %{"running" => 300, "failed" => 0} = statuses
+
+    waiting = fn ->
+      {:ok, %{"workflows" => [%{"workflow_id" => id}]}} =
+        Loom.Client.list(client, limit: 1, totals: false)
+
+      {:ok, %{"steps" => [step]}} = Loom.Client.get(client, id)
+      step["waiting_for_capacity"]
+    end
+
+    assert %{"since_unix_ms" => _} = until(waiting)
+  end
 end

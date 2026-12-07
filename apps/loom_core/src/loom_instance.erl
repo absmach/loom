@@ -56,6 +56,8 @@ init_store(Options) ->
                 event_history_limit => maps:get(event_history_limit, Options, undefined),
                 notification_types => maps:get(types, maps:get(notification, Options, #{}), []),
                 operation_limit => maps:get(max_outstanding, maps:get(capacity, Options, #{}), infinity),
+                when_full => maps:get(when_full, maps:get(capacity, Options, #{}), refuse),
+                admission_queue => loom_admission_queue:new(Registry),
                 activity => maps:get(activity, Options, undefined),
                 executor_inventory => maps:get(executor_inventory, Options, undefined),
                 service_resources => maps:get(service_resources, Options, undefined),
@@ -77,6 +79,7 @@ init_store(Options) ->
                     (maps:get(capacity, Options, #{}))#{store => Store, instance_id => maps:get(id, Options),
                         budget_microunits => maps:get(budget_microunits, Options, undefined),
                         authorization => maps:get(authorization, Options, undefined)}], worker),
+                child(Registry, loom_admission_queue, [ProjectOptions], worker),
                 child(Registry, loom_project_sup_sup, [unregistered], supervisor),
                 child(Registry, loom_job_sup, [unregistered], supervisor),
                 child(Registry, loom_reconciler, [Registry, ProjectOptions], worker),
@@ -164,9 +167,10 @@ valid_storage(Storage) -> Storage =:= ets.
 
 valid_capacity(C) when is_map(C) ->
     Max = maps:get(max_workers, C, 4), Budgets = maps:get(project_budgets, C, #{}),
-    lists:all(fun(K) -> lists:member(K, [max_workers, max_outstanding, global_budget, project_budgets]) end, maps:keys(C))
+    lists:all(fun(K) -> lists:member(K, [max_workers, max_outstanding, when_full, global_budget, project_budgets]) end, maps:keys(C))
         andalso is_integer(Max) andalso Max > 0 andalso Max =< 1024
         andalso valid_outstanding(maps:get(max_outstanding, C, infinity))
+        andalso lists:member(maps:get(when_full, C, refuse), [wait, refuse])
         andalso valid_budget(maps:get(global_budget, C, infinity))
         andalso is_map(Budgets) andalso lists:all(fun valid_budget/1, maps:values(Budgets));
 valid_capacity(_) -> false.

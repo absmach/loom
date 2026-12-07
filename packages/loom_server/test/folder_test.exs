@@ -59,7 +59,7 @@ defmodule Loom.Server.FolderTest do
     # An undo a worker registers with a call is named by no definition.
     write(dir, "operations.json", %{"release@2" => %{}})
 
-    assert %{workflows: workflows, instance: [operations: operations]} = Folder.load!(dir)
+    assert %{workflows: workflows, instance: [{:operations, operations} | _]} = Folder.load!(dir)
     assert Map.keys(workflows) == [{"w", "1"}]
 
     assert Enum.sort(Map.keys(operations)) ==
@@ -164,7 +164,7 @@ defmodule Loom.Server.FolderTest do
   test "a missing folder, no definitions, a bad one and a duplicate are refused", %{tmp_dir: dir} do
     assert_raise ArgumentError, ~r/no workflows folder/, fn -> Folder.load!(dir <> "/none") end
     assert_raise ArgumentError, ~r/no workflow definitions/, fn -> Folder.load!(dir) end
-    assert %{workflows: w, instance: [operations: o]} = Folder.load!(dir, empty: true)
+    assert %{workflows: w, instance: [{:operations, o} | _]} = Folder.load!(dir, empty: true)
     assert w == %{} and o == %{}
 
     write(dir, "a.json", definition("same", [step("a", "a")]))

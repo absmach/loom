@@ -49,7 +49,9 @@ defmodule Loom.Server.Folder do
     `circuit_breakers` (`failure_threshold`, `window_ms`, `open_ms`, `max_open_ms`,
     `probes`, `probe_timeout_ms`, `when_open`), by name.
   - `lease_ms` (default 30,000): the lease of operations that set none.
-  - `max_outstanding` (1–1,024, default 64): remote steps offered or running at once.
+  - `max_outstanding` (1–1,024, default 256): remote steps offered or running at once.
+    Further steps wait, those of higher priority and of older runs first. A run that
+    another run waits for may exceed it.
   - `restart_recovery`: after the server restarts, `automatic` (default) resumes the
     runs that can resume safely; `explicit` suspends every active run for a person.
 
@@ -342,7 +344,8 @@ defmodule Loom.Server.Folder do
           invalid(key, "is not a setting (an operation is written name@version)")
       end)
 
-    if remote == %{}, do: options, else: [remote: remote] ++ options
+    # A server queues what it cannot offer yet; an embedded engine refuses it by default.
+    [remote: Map.put_new(remote, :max_outstanding, 256), capacity: %{when_full: :wait}] ++ options
   end
 
   # Named limiters or breakers: each entry is checked alone, so the error names it.

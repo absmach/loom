@@ -46,7 +46,8 @@ Saturation returns `pool_waiting` / HTTP 429 from **claim**, leaving the workflo
 queued. The supervised worker retries the same claim ID. An absent configuration or
 an unconfigured account cannot claim. Existing workflow, budget, deadline and
 outstanding-attempt limits still apply. In particular, the separate remote
-`max_outstanding` ceiling bounds admission into the queue; it is not a pool slot.
+`max_outstanding` ceiling bounds admission into the queue; it is not a pool slot. A step
+beyond it is denied, or waits for room with `capacity: %{when_full: :wait}`.
 
 Smooth weighted round robin credits commit with the winning claim. Eligibility
 requires a current authorized claim request within five seconds, an unexpired queued

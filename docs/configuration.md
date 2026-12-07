@@ -109,9 +109,9 @@ command contracts. Common options are:
 | `storage` | `{:postgres, pool}` or explicit ephemeral `:ets`. |
 | `operations` | Map from `{operation_name, version}` to trusted module, options and effect class. |
 | `authorization` | Host policy module/options; missing or failed authorization denies. |
-| `capacity` | Local worker and outstanding-operation admission configuration. |
 | `budget_microunits` | Enable durable verified-budget admission; this is not token pricing. |
 | `event_history_limit` | Optional event window pinned for new workflows. |
+| `capacity` | `max_workers` (local steps at once, default 4), `max_outstanding` (default unlimited) and `when_full`: `:refuse` (default) denies a step beyond a limit of outstanding operations, `:wait` queues it. See [outstanding operation capacity](../packages/loom_elixir/README.md#outstanding-operation-capacity). |
 | `activity` | Host redactor and bounded activity configuration. |
 | `telemetry` | Enable bounded local API telemetry; reads need separate authority. |
 | `notification` | Durable workflow notifications: `types`, host `adapter` (a `Loom.Notifier`), `adapter_options`, and optional `max_attempts`, `retry_delay_ms`, `timeout_ms`, `poll_ms`. Nothing is recorded unless `types` is set. |
