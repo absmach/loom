@@ -2,7 +2,9 @@ defmodule Loom.Server.Service do
   @moduledoc """
   The durable server for a folder of workflows: PostgreSQL, the real clock and real
   credentials, with no Elixir to write. It serves the same folder as the development
-  server (`Loom.Server.Folder`); runs survive crashes and restarts.
+  server (`Loom.Server.Folder`); runs survive crashes and restarts. A change of the
+  folder is deployed while the server runs (`Loom.Server.LiveFolder`), and an operator
+  token can deploy workflows over the API (`Loom.Server.Deployments`).
 
   It is configured by environment variables:
 
@@ -11,7 +13,7 @@ defmodule Loom.Server.Service do
   | `LOOM_WORKFLOWS` | The workflows folder |
   | `LOOM_APP_TOKEN_FILE` | File with the token applications use |
   | `LOOM_WORKER_TOKEN_FILE` | File with the token workers use |
-  | `LOOM_OPERATOR_TOKEN_FILE` | Optional: file with a token that may also change limits, pause workflows and correct accounting |
+  | `LOOM_OPERATOR_TOKEN_FILE` | Optional: file with a token that may also deploy workflows, change limits, pause workflows and correct accounting |
   | `LOOM_PG_HOST`, `LOOM_PG_DATABASE`, `LOOM_PG_USERNAME` | The database and the runtime role |
   | `LOOM_PG_PASSWORD_FILE` | File with the runtime role's password (or `LOOM_PG_PASSWORD`) |
   | `LOOM_PG_PORT`, `LOOM_PG_POOL_SIZE` | Defaults 5432 and 8 |
@@ -110,6 +112,7 @@ defmodule Loom.Server.Service do
       :observe_capacity,
       :observe_circuit_breakers,
       :observe_definition_pause,
+      :observe_deployments,
       :observe_executor,
       :observe_executors,
       :observe_operation,
@@ -161,6 +164,7 @@ defmodule Loom.Server.Service do
       :manage_rate_limits,
       :manage_circuit_breakers,
       :manage_definition_pause,
+      :manage_deployments,
       :manage_worker_build,
       :manage_pool,
       :manage_budget,
@@ -178,6 +182,8 @@ defmodule Loom.Server.Service do
     def allowed?("worker", action), do: action in @worker
     def allowed?("app", action), do: action in @app
     def allowed?("operator", action), do: action in @app or action in @operator
+    # The server itself, deploying its folder. No token is of this kind.
+    def allowed?("folder", action), do: action == :manage_deployments
     def allowed?(_, _), do: false
 
     @impl true
@@ -210,6 +216,9 @@ defmodule Loom.Server.Service do
       mentions?(reason, [:instance_owned]) ->
         "another server is running instance #{environment["LOOM_INSTANCE_ID"] || "loom"} on the database #{database}"
 
+      refused = find(reason, :workflows_refused) ->
+        "the workflows folder cannot be deployed: " <> refused
+
       mentions?(reason, [:eaddrinuse]) ->
         "port #{environment["LOOM_HTTP_PORT"] || 4117} is in use"
 
@@ -218,6 +227,11 @@ defmodule Loom.Server.Service do
     end
   end
 
+  defp find({tag, value}, tag) when is_binary(value), do: value
+  defp find(term, tag) when is_tuple(term), do: find(Tuple.to_list(term), tag)
+  defp find([head | tail], tag), do: find(head, tag) || find(tail, tag)
+  defp find(_, _), do: nil
+
   defp mentions?(term, atoms) when is_atom(term), do: term in atoms
   defp mentions?(term, atoms) when is_tuple(term), do: mentions?(Tuple.to_list(term), atoms)
   defp mentions?([head | tail], atoms), do: mentions?(head, atoms) or mentions?(tail, atoms)
@@ -225,22 +239,24 @@ defmodule Loom.Server.Service do
 
   @doc "The `Loom.Server.Host` options `environment` describes; raises an `ArgumentError` naming what is wrong."
   def options!(environment \\ System.get_env()) do
-    folder = Loom.Server.Folder.load!(fetch!(environment, "LOOM_WORKFLOWS"))
-    workflows = Map.keys(folder.workflows)
+    directory = fetch!(environment, "LOOM_WORKFLOWS")
+    {settings, instance} = Loom.Server.Folder.server!(directory)
     files = token_files!(environment)
 
     [
       pool_name: Loom.Server.Service.Pool,
       postgres: runtime!(environment),
       instance:
-        Keyword.merge(folder.instance,
+        Keyword.merge(instance,
           id: Map.get(environment, "LOOM_INSTANCE_ID", "loom"),
           name: Loom.Server.Service.Instance,
           authorization: %{module: Policy, options: %{scope: @scope}}
         ),
+      folder: [directory: directory, settings: settings, context: context("folder")],
       server: [
-        workflows: folder.workflows,
-        authenticate: &authenticate(&1, files, workflows),
+        workflows: %{},
+        deployments: true,
+        authenticate: &authenticate(&1, files),
         http: [
           ip: ip!(environment),
           port: integer!(environment, "LOOM_HTTP_PORT", 4117, 0..65_535)
@@ -271,16 +287,14 @@ defmodule Loom.Server.Service do
     end
   end
 
-  defp authenticate(token, files, workflows) do
+  defp context(kind),
+    do: %{schema_version: 1, scope: @scope, actor: %{id: kind, authority_ref: kind}}
+
+  defp authenticate(token, files) do
     Enum.find_value(files, :error, fn {kind, file} ->
       with {:ok, tokens} <- tokens(file),
            true <- Enum.reduce(tokens, false, &(Plug.Crypto.secure_compare(&1, token) or &2)) do
-        {:ok,
-         %{
-           context: %{schema_version: 1, scope: @scope, actor: %{id: kind, authority_ref: kind}},
-           roles: @roles[kind],
-           workflows: workflows
-         }}
+        {:ok, %{context: context(kind), roles: @roles[kind], workflows: :all}}
       else
         _ -> nil
       end

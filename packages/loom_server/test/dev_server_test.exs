@@ -45,13 +45,13 @@ defmodule Loom.Server.DevServerTest do
     File.write!(Path.join(dir, "nightly.json"), Jason.encode!(workflow))
     File.write!(Path.join(dir, "operations.json"), ~s({"agent.plan@1": {"effect": "billable"}}))
 
-    [_instance, server] =
+    [_instance, _folder, server] =
       for child <- Loom.Server.Dev.children(workflows: dir, port: 0, name: __MODULE__.Instance),
           do: start_supervised!(child)
 
     {:ok, {_, port}} = ThousandIsland.listener_info(server)
     url = "http://127.0.0.1:#{port}"
-    %{app: %{url: url, token: "dev"}, worker: %{url: url, token: "dev-worker"}}
+    %{app: %{url: url, token: "dev"}, worker: %{url: url, token: "dev-worker"}, dir: dir}
   end
 
   defp work(worker, operation) do
@@ -157,5 +157,20 @@ defmodule Loom.Server.DevServerTest do
 
     assert {:ok, %{"faults" => []}} = Loom.Client.Dev.clear_faults(c.app)
     assert {:ok, %{"faults" => []}} = Loom.Client.Dev.faults(c.app)
+  end
+
+  test "an edited file is served without a restart, also under the same version", c do
+    file = Path.join(c.dir, "nightly.json")
+    edited = file |> File.read!() |> Jason.decode!() |> put_in(["limits", "max_steps"], 5)
+    File.write!(file, Jason.encode!(edited))
+    File.write!(Path.join(c.dir, "second.json"), Jason.encode!(%{edited | "name" => "second"}))
+
+    assert Enum.find_value(1..500, fn _ ->
+             match?({:ok, _}, Loom.Client.Deployments.get(c.app, "second", "1")) ||
+               (Process.sleep(20) && nil)
+           end)
+
+    assert {:ok, %{"definition" => %{"limits" => %{"max_steps" => 5}}}} =
+             Loom.Client.Deployments.get(c.app, "nightly", "1")
   end
 end

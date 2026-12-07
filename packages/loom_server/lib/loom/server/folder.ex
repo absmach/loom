@@ -81,20 +81,40 @@ defmodule Loom.Server.Folder do
   end
 
   @doc """
-  The folder as `%{workflows: definitions_by_name_and_version, instance: options}`:
-  `workflows` for `Loom.Server`, and the `Loom` options the folder decides
-  (`operations`, and `rate_limits`, `circuit_breakers`, `remote` and
-  `restart_recovery` when set). `empty: true` accepts a folder without definitions.
+  The folder as a map:
+
+  - `workflows`: the definitions by name and version
+  - `configured`: the operations `operations.json` sets, for `Loom.Deployments`
+  - `settings`: what `operations.json` sets for the whole server, as written
+  - `instance`: the `Loom` options of a host that serves the folder as it is now:
+    every operation, and `rate_limits`, `circuit_breakers`, `remote` and
+    `restart_recovery` when set
+
+  `empty: true` accepts a folder without definitions.
   """
   def load!(directory, options \\ []) do
     workflows = workflows!(directory, Keyword.get(options, :empty, false))
-    {operations, settings} = Map.split_with(settings!(directory), fn {k, _} -> k =~ "@" end)
+    {operations, settings} = settings!(directory)
 
     %{
       workflows: workflows,
+      configured: configured(operations),
+      settings: settings,
       instance: [operations: operations(workflows, operations)] ++ instance(settings)
     }
   end
+
+  @doc """
+  Only what `operations.json` sets for the whole server: `{settings, options}`, as
+  written and as `Loom` options.
+  """
+  def server!(directory) do
+    {_, settings} = settings!(directory)
+    {settings, instance(settings)}
+  end
+
+  @doc "How an operation runs that a definition names and nothing configures."
+  def default, do: remote("default", %{})
 
   defp workflows!(directory, empty) do
     unless File.dir?(directory), do: raise(ArgumentError, "no workflows folder at #{directory}")
@@ -134,9 +154,9 @@ defmodule Loom.Server.Folder do
   defp settings!(directory) do
     with {:ok, json} <- File.read(Path.join(directory, "operations.json")),
          {:ok, settings} when is_map(settings) <- Jason.decode(json) do
-      settings
+      Map.split_with(settings, fn {key, _} -> key =~ "@" end)
     else
-      {:error, :enoent} -> %{}
+      {:error, :enoent} -> {%{}, %{}}
       {:ok, _} -> invalid("the file", "must hold a JSON object")
       {:error, %Jason.DecodeError{} = e} -> invalid("the file", Exception.message(e))
       {:error, reason} -> invalid("the file", "cannot be read (#{inspect(reason)})")
@@ -148,27 +168,32 @@ defmodule Loom.Server.Folder do
   operation entries of `operations.json`) configures.
   """
   def operations(workflows, settings \\ %{}) do
-    named = for {_, definition} <- workflows, operation <- named(definition), do: operation
+    named =
+      for {_, definition} <- workflows,
+          operation <- Loom.Deployments.operations(definition),
+          into: %{},
+          do: {operation, default()}
 
     # An undo a worker registers with a call is named by no definition.
-    configured =
-      for key <- Map.keys(settings) do
+    Map.merge(named, configured(settings))
+  end
+
+  @doc "The registrations of the operation entries of `operations.json` (`\"name@version\"`)."
+  def configured(settings) do
+    Map.new(settings, fn {key, entry} ->
+      operation =
         case Regex.run(~r/\A(.+)@([^@]+)\z/, key) do
           [_, name, version] -> {name, version}
           _ -> invalid(key, "is not an operation (name@version)")
         end
-      end
 
-    for {name, version} = operation <- Enum.uniq(named ++ configured), into: %{} do
-      key = "#{name}@#{version}"
-
-      case Map.get(settings, key, %{}) do
-        %{"http" => http} = entry when map_size(entry) == 1 -> {operation, http(key, http)}
+      case entry do
+        %{"http" => http} when map_size(entry) == 1 -> {operation, http(key, http)}
         %{"http" => _} -> invalid(key, "takes no other setting next to http")
-        %{} = entry -> {operation, remote(key, entry)}
+        %{} -> {operation, remote(key, entry)}
         _ -> invalid(key, "must be an object")
       end
-    end
+    end)
   end
 
   defp remote(key, entry) do
@@ -325,36 +350,4 @@ defmodule Loom.Server.Folder do
   defp lease(path, _), do: invalid(path, "must be 3000 to 600000")
 
   defp invalid(what, problem), do: raise(ArgumentError, "operations.json: #{what} #{problem}")
-
-  # Operation steps and their undo, loop phases, failure handlers, and the
-  # definitions of child, map and spawn steps.
-  defp named(%{steps: steps} = definition) do
-    own =
-      Enum.flat_map(steps, fn step ->
-        references =
-          case step do
-            %{kind: :operation} -> [step, Map.get(step, :compensate)]
-            %{kind: :loop, generate: g, verify: v} -> [g, v]
-            _ -> []
-          end
-
-        nested =
-          [Map.get(step, :definition)] ++
-            Enum.map(
-              get_in(step, [Access.key(:spawn, %{}), Access.key(:definitions, [])]),
-              & &1.definition
-            )
-
-        for(%{operation: o, operation_version: v} <- references, do: {o, v}) ++
-          Enum.flat_map(Enum.reject(nested, &is_nil/1), &named/1)
-      end)
-
-    handler =
-      case Map.get(definition, :on_failure) do
-        nil -> []
-        handler -> named(handler)
-      end
-
-    Enum.uniq(own ++ handler)
-  end
 end

@@ -70,9 +70,7 @@ defmodule Loom.Server.Authoring do
         end)
 
       workflows =
-        for key <- Enum.sort(Enum.uniq(principal.workflows)),
-            definition = config.workflows[key],
-            definition != nil,
+        for {_, definition} <- Loom.Server.Catalogue.all(config, principal),
             Authoring.visible_workflow?(config.instance, principal.context, definition) do
           {:ok, digest} = Loom.Workflow.digest(definition)
 
@@ -101,7 +99,7 @@ defmodule Loom.Server.Authoring do
     case String.split(cursor, ":") do
       [^digest, number] ->
         case Integer.parse(number) do
-          {offset, ""} when offset >= 0 and offset <= 512 -> {:ok, offset}
+          {offset, ""} when offset >= 0 -> {:ok, offset}
           _ -> {:error, %{code: :stale_cursor}}
         end
 

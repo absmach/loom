@@ -218,15 +218,9 @@ defmodule Loom.Server.Command do
   end
 
   def definition(config, principal, workflow, version) do
-    key = {workflow, version}
-
-    if key in principal.workflows do
-      case Map.fetch(config.workflows, key) do
-        {:ok, definition} -> {:ok, definition}
-        :error -> error(:unknown_workflow)
-      end
-    else
-      error(:forbidden)
+    case Loom.Server.Catalogue.fetch(config, principal, {workflow, version}) do
+      {:ok, definition} -> {:ok, definition}
+      {:error, code} -> error(code)
     end
   end
 

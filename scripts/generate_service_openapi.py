@@ -372,6 +372,32 @@ def generate():
         add("lifecycle_" + action, "post", "/v1/lifecycle/" + action, body=obj(fields), role=role)
         paths["/v1/lifecycle/" + action]["post"]["x-client-module"] = "Loom.Client.Lifecycle"
 
+    # Where the host takes deployments (Loom.Server.Deployments); 404 elsewhere.
+    version_key = array(ID, 2, 2)
+    operation_settings = obj({
+        "effect": enum("read_only", "billable", "idempotent_mutation", "uncertain_mutation"),
+        "lease_ms": integer(3000, 600000), "automatic_retry": BOOL, "journaled": BOOL,
+        "recovery": obj({"billable": enum("retry", "suspend"), "uncertain": enum("suspend", "reconcile"),
+                         "on_unresolved": enum("suspend", "fail", "surface")}, ["billable", "uncertain", "on_unresolved"])},
+        ["effect", "lease_ms", "automatic_retry", "journaled", "recovery"])
+    every = ["workflows", "operations", "dry_run"]
+    add("deployment_list", "get", "/v1/deployments")
+    add("deployment_get", "get", "/v1/deployments/{name}/{version}")
+    add("deployment_deploy", "post", "/v1/deployments", role="operator", body=obj({
+        "workflows": array({"$ref": "#/components/schemas/WorkflowDefinition"}, 0, 100),
+        "operations": {"type": "object", "additionalProperties": operation_settings,
+                       "description": "How workers' operations run, by name@version. One that a workflow names and nothing configures gets the defaults."},
+        "dry_run": BOOL}, every))
+    add("deployment_retire", "post", "/v1/deployments/retire", role="operator", body=obj({
+        "workflows": array(version_key, 0, 1000), "operations": array(version_key, 0, 1000), "dry_run": BOOL}, every))
+    for path, method, summary in [
+            ("/v1/deployments", "get", "List the deployed workflow versions and operations"),
+            ("/v1/deployments/{name}/{version}", "get", "Read a deployed workflow version with its definition"),
+            ("/v1/deployments", "post", "Deploy workflow versions to the running server. A version never changes: changed content needs a new definition_version. A refusal changes nothing and lists every problem"),
+            ("/v1/deployments/retire", "post", "Stop new runs of workflow versions ([name, version] pairs) deployed over the API. Their runs go on")]:
+        paths[path][method].update({"x-client-module": "Loom.Client.Deployments", "summary": summary})
+    paths["/v1/deployments"]["post"]["requestBody"]["x-max-bytes"] = 1048576
+
     worker_identity = {"workflow_id": ID, "attempt_id": ID, "claim_id": ID}
     for action in ["get", "configure"]:
         fields = {"pool": ID}

@@ -21935,6 +21935,615 @@
         "x-client-module": "Loom.Client.Lifecycle"
       }
     },
+    "/v1/deployments": {
+      "get": {
+        "operationId": "deployment_list",
+        "summary": "List the deployed workflow versions and operations",
+        "parameters": [],
+        "x-reject-unknown-query-fields": true,
+        "x-service-role": "authenticated application/operator principal (worker-only credentials excluded)",
+        "x-native-authorization": "Required in addition to service roles, including replay",
+        "responses": {
+          "200": {
+            "description": "Success or recorded command receipt; acceptance is not completion.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Projection"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-client-module": "Loom.Client.Deployments"
+      },
+      "post": {
+        "operationId": "deployment_deploy",
+        "summary": "Deploy workflow versions to the running server. A version never changes: changed content needs a new definition_version. A refusal changes nothing and lists every problem",
+        "parameters": [],
+        "x-reject-unknown-query-fields": true,
+        "x-service-role": "operator",
+        "x-native-authorization": "Required in addition to service roles, including replay",
+        "responses": {
+          "200": {
+            "description": "Success or recorded command receipt; acceptance is not completion.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Projection"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "workflows": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/WorkflowDefinition"
+                    },
+                    "minItems": 0,
+                    "maxItems": 100
+                  },
+                  "operations": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "effect": {
+                          "type": "string",
+                          "enum": [
+                            "read_only",
+                            "billable",
+                            "idempotent_mutation",
+                            "uncertain_mutation"
+                          ]
+                        },
+                        "lease_ms": {
+                          "type": "integer",
+                          "minimum": 3000,
+                          "maximum": 600000
+                        },
+                        "automatic_retry": {
+                          "type": "boolean"
+                        },
+                        "journaled": {
+                          "type": "boolean"
+                        },
+                        "recovery": {
+                          "type": "object",
+                          "properties": {
+                            "billable": {
+                              "type": "string",
+                              "enum": [
+                                "retry",
+                                "suspend"
+                              ]
+                            },
+                            "uncertain": {
+                              "type": "string",
+                              "enum": [
+                                "suspend",
+                                "reconcile"
+                              ]
+                            },
+                            "on_unresolved": {
+                              "type": "string",
+                              "enum": [
+                                "suspend",
+                                "fail",
+                                "surface"
+                              ]
+                            }
+                          },
+                          "required": [],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    },
+                    "description": "How workers' operations run, by name@version. One that a workflow names and nothing configures gets the defaults."
+                  },
+                  "dry_run": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          },
+          "x-max-bytes": 1048576
+        },
+        "x-client-module": "Loom.Client.Deployments"
+      }
+    },
+    "/v1/deployments/{name}/{version}": {
+      "get": {
+        "operationId": "deployment_get",
+        "summary": "Read a deployed workflow version with its definition",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "x-max-utf8-bytes": 256
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "x-max-utf8-bytes": 256
+            }
+          }
+        ],
+        "x-reject-unknown-query-fields": true,
+        "x-service-role": "authenticated application/operator principal (worker-only credentials excluded)",
+        "x-native-authorization": "Required in addition to service roles, including replay",
+        "responses": {
+          "200": {
+            "description": "Success or recorded command receipt; acceptance is not completion.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Projection"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-client-module": "Loom.Client.Deployments"
+      }
+    },
+    "/v1/deployments/retire": {
+      "post": {
+        "operationId": "deployment_retire",
+        "summary": "Stop new runs of workflow versions ([name, version] pairs) deployed over the API. Their runs go on",
+        "parameters": [],
+        "x-reject-unknown-query-fields": true,
+        "x-service-role": "operator",
+        "x-native-authorization": "Required in addition to service roles, including replay",
+        "responses": {
+          "200": {
+            "description": "Success or recorded command receipt; acceptance is not completion.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Projection"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "See HTTP v1 error contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "workflows": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "x-max-utf8-bytes": 256
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    "minItems": 0,
+                    "maxItems": 1000
+                  },
+                  "operations": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256,
+                        "x-max-utf8-bytes": 256
+                      },
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    "minItems": 0,
+                    "maxItems": 1000
+                  },
+                  "dry_run": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          },
+          "x-max-bytes": 131072
+        },
+        "x-client-module": "Loom.Client.Deployments"
+      }
+    },
     "/v1/pools/get": {
       "post": {
         "operationId": "pool_get",

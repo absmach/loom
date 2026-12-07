@@ -13,6 +13,7 @@ defmodule Loom.Server.Router do
   }
 
   @body_limit 131_072
+  @deployment_limit 1_048_576
   @cancel ~w(command_id expected_revision reason)
   @decision ~w(command_id expected_revision gate_id candidate_digest evidence_digest policy_version decision receipt_ref)
   @fields %{
@@ -228,7 +229,8 @@ defmodule Loom.Server.Router do
     with ["Bearer " <> token] when byte_size(token) in 1..4096 <-
            get_req_header(conn, "authorization"),
          {:ok, %{context: context, workflows: workflows} = principal}
-         when is_map(context) and is_list(workflows) <- credential(config, token),
+         when is_map(context) and (is_list(workflows) or workflows == :all) <-
+           credential(config, token),
          true <- Access.valid?(principal) do
       {:ok, principal}
     else
@@ -252,8 +254,10 @@ defmodule Loom.Server.Router do
   defp body(%{method: "POST"} = conn) do
     with [content_type] <- get_req_header(conn, "content-type"),
          "application/json" <- content_type |> String.split(";") |> hd() |> String.trim() do
-      case read_body(conn, length: @body_limit, read_length: @body_limit, read_timeout: 5_000) do
-        {:ok, bytes, conn} when byte_size(bytes) <= @body_limit ->
+      limit = body_limit(conn)
+
+      case read_body(conn, length: limit, read_length: limit, read_timeout: 5_000) do
+        {:ok, bytes, conn} when byte_size(bytes) <= limit ->
           case Jason.decode(bytes) do
             {:ok, value} when is_map(value) -> {:ok, conn, value}
             _ -> {:error, :invalid_request}
@@ -274,6 +278,10 @@ defmodule Loom.Server.Router do
   end
 
   defp body(conn), do: {:ok, conn, %{}}
+
+  # A deployment holds several definitions, each as large as another request's body.
+  defp body_limit(%{path_info: ["v1", "deployments"]}), do: @deployment_limit
+  defp body_limit(_), do: @body_limit
 
   defp dispatch(%{method: "GET", path_info: ["v1", "authoring", "schema"]} = conn, _config, _p, _) do
     query(conn, :none, fn _ ->
@@ -302,6 +310,35 @@ defmodule Loom.Server.Router do
          body
        ) do
     result(conn, Loom.Server.Authoring.validate(config, p, body))
+  end
+
+  # Deployments, only where the host turned them on (Loom.Server.Deployments).
+  defp dispatch(
+         %{path_info: ["v1", "deployments" | rest], method: method} = conn,
+         %{deployments: true} = config,
+         p,
+         body
+       ) do
+    alias Loom.Server.Deployments
+
+    case {method, rest} do
+      {"GET", []} ->
+        query(conn, :none, fn _ -> Deployments.list(config, p) end)
+
+      {"GET", [name, version]} ->
+        query(conn, :none, fn _ -> Deployments.get(config, p, name, version) end)
+
+      {"POST", []} ->
+        with(:ok <- Access.check(p, :deploy), do: Deployments.deploy(config, p, body))
+        |> then(&result(conn, &1))
+
+      {"POST", ["retire"]} ->
+        with(:ok <- Access.check(p, :retire), do: Deployments.retire(config, p, body))
+        |> then(&result(conn, &1))
+
+      _ ->
+        error(conn, :not_found)
+    end
   end
 
   # Virtual time, only on a development server (Loom.Server.Dev).
@@ -483,8 +520,10 @@ defmodule Loom.Server.Router do
     )
   end
 
-  defp dispatch(%{method: "GET", path_info: ["v1", "capabilities"]} = conn, _, p, _) do
-    query(conn, :none, fn _ -> {:ok, Access.capabilities(p)} end)
+  defp dispatch(%{method: "GET", path_info: ["v1", "capabilities"]} = conn, config, p, _) do
+    query(conn, :none, fn _ ->
+      {:ok, Access.capabilities(p, Map.get(config, :deployments) == true)}
+    end)
   end
 
   defp dispatch(%{method: method, path_info: ["v1", "admin", resource]} = conn, config, p, body)
@@ -1376,9 +1415,8 @@ defmodule Loom.Server.Router do
              "delay_ms",
              "breakpoints"
            ]),
-         key = {body["workflow"], body["version"]},
-         true <- key in p.workflows,
-         {:ok, definition} <- Map.fetch(config.workflows, key),
+         {:ok, definition} <-
+           Loom.Server.Catalogue.fetch(config, p, {body["workflow"], body["version"]}),
          :ok <- definition_digest(body, definition),
          {:ok, input} <- Command.input(body["input"]),
          {:ok, session} <- session(body),
@@ -1612,6 +1650,7 @@ defmodule Loom.Server.Router do
                :runtime_conflict,
                :schedule_overlap,
                :definition_paused,
+               :deployment_refused,
                :circuit_open,
                :bad_build_is_current,
                :bad_build_is_ramping,
@@ -1662,6 +1701,9 @@ defmodule Loom.Server.Router do
     public =
       Map.take(detail, [:oldest_cursor, :latest_cursor, :steps, :retry_after_ms])
       |> Map.put(:code, code)
+      |> then(
+        &if(code == :deployment_refused, do: Map.put(&1, :problems, detail.problems), else: &1)
+      )
 
     conn =
       case detail do

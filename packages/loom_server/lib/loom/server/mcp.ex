@@ -86,15 +86,13 @@ defmodule Loom.Server.MCP do
 
   # The credential's workflows, with stable tool names.
   defp workflows(config, principal) do
-    known = for key <- principal.workflows, Map.has_key?(config.workflows, key), do: key
-    counts = Enum.frequencies_by(known, &elem(&1, 0))
+    known = Loom.Server.Catalogue.all(config, principal)
+    counts = Enum.frequencies_by(known, fn {{name, _}, _} -> name end)
 
-    known
-    |> Enum.sort()
-    |> Enum.map(fn {name, version} = key ->
+    Enum.map(known, fn {{name, version} = key, definition} ->
       base = sanitize(name)
       tool = if counts[name] > 1, do: "#{base}_v#{sanitize(version)}", else: base
-      {String.slice(tool, 0, 64), key, Map.fetch!(config.workflows, key)}
+      {String.slice(tool, 0, 64), key, definition}
     end)
   end
 

@@ -3,7 +3,7 @@ defmodule Loom.Server.ServiceTest do
   # scripts/check_durable_server.py runs the release on PostgreSQL and kills it.
   use ExUnit.Case, async: false
   alias Loom.Client.Worker, as: W
-  alias Loom.Server.Service
+  alias Loom.Server.{LiveFolder, Service}
 
   @moduletag :tmp_dir
 
@@ -75,6 +75,7 @@ defmodule Loom.Server.ServiceTest do
     name = options[:instance][:name]
     id = "service-#{System.unique_integer([:positive])}"
     start_supervised!({Loom, Keyword.merge(options[:instance], storage: :ets, id: id)})
+    start_supervised!({LiveFolder, [instance: name, interval_ms: 20] ++ options[:folder]})
     server = start_supervised!({Loom.Server, [instance: name] ++ options[:server]})
     {:ok, {_, port}} = ThousandIsland.listener_info(server)
     fn name -> %{url: "http://127.0.0.1:#{port}", token: token(name)} end
@@ -161,9 +162,10 @@ defmodule Loom.Server.ServiceTest do
           execute: ["app", "operator"],
           manage_schedules: ["app", "operator"],
           manage_rate_limits: ["operator"],
+          manage_deployments: ["operator", "folder"],
           lifecycle_admin: ["operator"]
         ],
-        kind <- ["app", "worker", "operator", "other"] do
+        kind <- ["app", "worker", "operator", "folder", "other"] do
       assert {action, kind, ask.(kind, action, scope)} ==
                {action, kind, if(kind in allowed, do: :allow, else: :deny)}
 

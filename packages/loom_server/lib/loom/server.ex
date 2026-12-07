@@ -2,9 +2,11 @@ defmodule Loom.Server do
   @moduledoc """
   HTTP boundary for an independently supervised Loom instance.
 
-  Supply `:instance`, immutable `:workflows` keyed by `{name, version}`, and an
+  Supply `:instance`, the host's `:workflows` keyed by `{name, version}`, and an
   `:authenticate` function. The function receives a bearer token and returns
-  `{:ok, %{context: trusted_context, workflows: [{name, version}]}}` or `:error`.
+  `{:ok, %{context: trusted_context, workflows: [{name, version}]}}` or `:error`;
+  `workflows: :all` is every version, also those deployed to the instance later
+  (`Loom.Deployments`).
   It must resolve current authority; tokens and request fields are never contexts.
   Native instance authorization remains mandatory for every operation.
 
@@ -12,6 +14,9 @@ defmodule Loom.Server do
   authenticated private ingress before exposing bearer credentials to a network.
   This listener owns no storage or migrations. Use `Loom.Server.Host` to supervise
   a PostgreSQL runtime, instance and listener together; worker lifecycle lives in the engine.
+
+  `deployments: true` lets operators deploy workflows over the API; see
+  `Loom.Server.Deployments`.
 
   `:push` endpoints let Loom invoke HTTPS functions for remote operations; see
   `Loom.Server.Push`. `:webhooks` sources accept signed third-party webhooks as

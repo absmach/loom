@@ -15,6 +15,8 @@ defmodule Loom.Server.Access do
     telemetry: :operator,
     definition_pause: :operator,
     set_definition_pause: :operator,
+    deploy: :operator,
+    retire: :operator,
     worker_build: :operator,
     set_worker_build: :operator,
     worker_build_result: :operator,
@@ -109,7 +111,8 @@ defmodule Loom.Server.Access do
       )
   end
 
-  def capabilities(principal) do
+  @doc "What a credential can call. `deployments`: whether the server takes deployments."
+  def capabilities(principal, deployments \\ false) do
     methods =
       ~w(activity aggregate answer attempt attempts attention backfill_schedule budget budget_result bulk_cancel bulk_preview bulk_result bulk_retry bulk_select cancel cancel_effect cancel_retry capacity capacity_result child_runs circuit_breaker_result circuit_breakers clear_step_cache complete_waitpoint correct_usage create_event_trigger create_read_token create_schedule decide_gate definition_pause delete_memory event_feed event_trigger event_triggers events executors fork get get_memory history journal list list_memory measurements message_with_start outstanding_capacity outstanding_capacity_result pause publish_event put_memory query rate_limit_result rate_limits reconcile recover_build replay replay_check replay_step report_attempt reschedule_timer resolve_step resources resume retry rewind schedule schedule_history schedule_result schedule_retry scheduled_runs schedules score_run score_summary send_message send_request sessions set_breakpoints set_budget set_capacity set_circuit_breaker set_definition_pause set_event_trigger set_outstanding_capacity set_rate_limit set_schedule set_worker_build signal spans stream submit submit_child submit_many subscribe subscribe_activity telemetry trigger_schedule unpause update_metadata worker_build worker_build_result)a
       |> Enum.filter(&allowed?(principal, &1))
@@ -124,6 +127,13 @@ defmodule Loom.Server.Access do
         if(worker?(principal),
           do:
             ~w(runtime_prepare runtime_bound runtime_stopped runtime_status reserve_usage capture_usage usage_status presence discover pending claim start heartbeat complete status journal_begin journal_commit stream_emit metadata queries query_answer),
+          else: []
+        ),
+      deployment_methods:
+        if(deployments and not worker?(principal),
+          do:
+            ["list", "get"] ++
+              for(m <- [:deploy, :retire], allowed?(principal, m), do: to_string(m)),
           else: []
         ),
       fleet_methods: if(worker?(principal), do: [], else: ["inventory"]),

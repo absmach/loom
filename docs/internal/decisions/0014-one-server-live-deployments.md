@@ -27,11 +27,18 @@ declared HTTP destination, never code.
 - The folder is one way to deploy. The server deploys it at start and whenever it
   changes. A folder with a mistake changes nothing, and the mistake is reported.
 - The API is the other way, so an agent can validate, deploy and run a workflow without
-  access to the server's files. It needs the operator token.
+  access to the server's files. It needs the operator token. It cannot add HTTP
+  destinations: which addresses the server calls, and with which of its secrets, stays
+  with whoever controls its files.
+- Each source holds what it deployed. The folder retires only its own versions, and the
+  API cannot retire those of the folder.
 - A deployed version never changes. Other content under the same name and version is
   refused: deploy a new version.
-- Retiring a version, or removing its file, stops new runs of it. Its operations stay
-  registered until its last unfinished run has ended.
+- Retiring a version, or removing its file, stops new runs of it. Its operations stay,
+  so its runs finish and a failed one can still be retried later. An operator can remove
+  an operation that no active version names.
+- A server that starts with a mistake in its folder serves what was deployed before:
+  after a crash, a typo must not keep unfinished runs from going on.
 
 **Permissions are granted, not withheld.** Each kind of token has a list of the actions
 it may do. A test fails when the engine asks about an action no list mentions.

@@ -16,6 +16,7 @@ defmodule Loom.Server.ContractTest do
             "Loom.Client.Worker",
             "Loom.Client.Leases",
             "Loom.Client.Pools",
+            "Loom.Client.Deployments",
             "Loom.Client.Lifecycle",
             "Loom.Client.Service",
             "Loom.Client.Dev",
@@ -59,6 +60,18 @@ defmodule Loom.Server.ContractTest do
       for {f, _} <- Loom.Client.Pools.__info__(:functions), do: "pool_" <> to_string(f)
 
     assert Enum.sort(pool_operations) == Enum.sort(pool_client)
+
+    deployment_operations =
+      for {_, path} <- spec["paths"],
+          {_, op} <- path,
+          op["x-client-module"] == "Loom.Client.Deployments",
+          do: op["operationId"]
+
+    assert Enum.sort(deployment_operations) ==
+             Enum.sort(
+               for {f, _} <- Loom.Client.Deployments.__info__(:functions),
+                   do: "deployment_" <> to_string(f)
+             )
 
     lifecycle_operations =
       for {_, path} <- spec["paths"],
@@ -146,10 +159,12 @@ defmodule Loom.Server.ContractTest do
         # submit_many carries a command_id in every item;
         # bulk_preview is a read whose selection is too large for a query string;
         # replay_check is a read whose journal request is too large for a query string;
+        # a deployment is keyed by its content: the same one again changes nothing;
         # dev time controls move a local virtual clock and deduplicate nothing.
         unless operation["x-client-module"] in [
                  "Loom.Client.Worker",
                  "Loom.Client.Lifecycle",
+                 "Loom.Client.Deployments",
                  "Loom.Client.Dev"
                ] or
                  operation["operationId"] in [

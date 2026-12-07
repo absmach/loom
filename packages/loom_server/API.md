@@ -474,7 +474,7 @@ still checked, including on exact replay and receipt reads.
 | Role | Additional routes it permits |
 | --- | --- |
 | `application` | No extra sensitive routes; ordinary scoped routes rely on native policy |
-| `operator` | Capacity, outstanding-capacity and instance telemetry |
+| `operator` | Deployments, capacity, outstanding-capacity and instance telemetry |
 | `accounting` | Instance budget settings and verified usage corrections |
 | `reporter` | Host-reported attempt evidence |
 
@@ -557,6 +557,42 @@ summary, and `?worker_build=` filters `GET /v1/runs`). Workers send `build_id`
 with `discover` and `claim`; a pinned run's attempts are offered to, and claimable
 by, only workers of its build (otherwise 409 `placement_mismatch`). Unpinned runs,
 and definitions with `versioning: auto_upgrade`, follow the current build.
+
+### Deployments
+
+On a server that takes them (`deployments: true`; the durable server and
+`mix loom.serve` do, others answer 404), workflows are deployed while it runs. The
+client functions are in `Loom.Client.Deployments`.
+
+| Client call | Route | Body |
+| --- | --- | --- |
+| `list(client)` | `GET /v1/deployments` | none; `workflows`, `retired` (the last 1,000), `operations`, `revision`, and `folder`: `status` (`deployed` or `refused`), `problems`, `restart_needed` |
+| `get(client, name, version)` | `GET /v1/deployments/:name/:version` | none; the version with its `definition`, also when retired |
+| `deploy(client, command)` | `POST /v1/deployments` | `workflows` (up to 100 definitions), `operations` (settings by `name@version`, as in `operations.json`, without `http`), `dry_run`; up to 1 MiB |
+| `retire(client, command)` | `POST /v1/deployments/retire` | `workflows` and `operations` as `[name, version]` pairs, `dry_run` |
+
+`deploy` and `retire` need the `operator` role and native `manage_deployments`; reading
+needs `observe_deployments`. They carry no `command_id`: the same deployment again
+changes nothing. A deployment is all or nothing. Refused, it answers 409
+`deployment_refused` with `problems`, every one of them:
+
+| `problem` | Meaning |
+| --- | --- |
+| `invalid_definition` | The definition is not valid; `detail` says where |
+| `version_changed` | This name and version was deployed with other content: use a new `definition_version` |
+| `duplicate_version` | The request has the version twice |
+| `operation_changed` | The operation was deployed with other `fields` that runs rely on: use a new operation version |
+| `invalid_setting` | A setting of an operation is unknown or out of range; `message` names it |
+| `http_needs_operations_json` | The server's own HTTP destinations are set in its files only |
+| `configured_by_host` | The operation belongs to the host's configuration |
+| `held_by_other_source` | Retire: the version is (also) in the server's folder; remove its file |
+| `operation_in_use` | Retire: an active version names the operation |
+| `not_deployed` | Retire: there is no such version or operation |
+| `too_many_workflows`, `too_many_operations` | Over 1,000 active versions or operations |
+
+A retired version answers 404 `unknown_workflow` to new runs. Its runs go on and failed
+ones can be retried. Schedules and event triggers keep the definition they were created
+with.
 
 ## Reported evidence, accounting corrections and visibility
 

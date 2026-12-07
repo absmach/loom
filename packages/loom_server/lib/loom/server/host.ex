@@ -5,6 +5,8 @@ defmodule Loom.Server.Host do
   Required options are `pool_name` (trusted atom), `postgres` (runtime config),
   `instance` (Loom options including a stable `name` and `id`), and `server`
   (Loom.Server options without instance). Migrate separately before startup.
+  `folder` (`Loom.Server.LiveFolder` options without instance) deploys a folder of
+  workflows before the listener opens, and again whenever it changes.
   The host stops when storage or instance ownership is lost. Its temporary child
   spec requires deliberate host restart. The listener cannot survive that loss.
   """
@@ -34,9 +36,19 @@ defmodule Loom.Server.Host do
         restart: :temporary,
         significant: true,
         shutdown: :infinity
-      },
-      Supervisor.child_spec({Loom.Server, server}, id: :http)
+      }
     ]
+
+    folder =
+      case Keyword.fetch(options, :folder) do
+        {:ok, folder} ->
+          [{Loom.Server.LiveFolder, Keyword.put(folder, :instance, server[:instance])}]
+
+        :error ->
+          []
+      end
+
+    children = children ++ folder ++ [Supervisor.child_spec({Loom.Server, server}, id: :http)]
 
     Supervisor.init(children, strategy: :one_for_one, auto_shutdown: :any_significant)
   end

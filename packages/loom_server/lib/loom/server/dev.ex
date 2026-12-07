@@ -38,25 +38,34 @@ defmodule Loom.Server.Dev do
   `:port` (default 7070), `:skip_time`, `:name` (instance name).
   """
   def children(options) do
-    folder = Loom.Server.Folder.load!(Keyword.fetch!(options, :workflows))
+    directory = Keyword.fetch!(options, :workflows)
+    # A mistake is reported here, before anything starts.
+    folder = Loom.Server.Folder.load!(directory)
     name = Keyword.get(options, :name, Loom.Server.Dev.Instance)
     Loom.Clock.virtual()
 
     [
       {Loom,
-       Keyword.merge(folder.instance,
+       Keyword.merge(Keyword.delete(folder.instance, :operations),
          id: "dev-#{System.unique_integer([:positive])}",
          name: name,
          storage: :ets,
          authorization: %{module: Policy, options: %{}},
          fault_injection: true
        )},
+      {Loom.Server.LiveFolder,
+       instance: name,
+       directory: directory,
+       settings: folder.settings,
+       context: context("folder"),
+       overwrite: true},
       {Loom.Server,
        instance: name,
-       workflows: folder.workflows,
+       workflows: %{},
+       deployments: true,
        dev: true,
        http: [port: Keyword.get(options, :port, 7070)],
-       authenticate: &authenticate(&1, Map.keys(folder.workflows))}
+       authenticate: &authenticate/1}
     ] ++ if(Keyword.get(options, :skip_time, false), do: [Loom.Clock.auto_skip(name)], else: [])
   end
 
@@ -90,18 +99,13 @@ defmodule Loom.Server.Dev do
 
   def fault(_), do: {:error, %{code: :invalid_fault}}
 
-  defp authenticate("dev", workflows), do: {:ok, principal("dev", [:application], workflows)}
+  defp authenticate("dev"), do: {:ok, principal("dev", [:application, :operator])}
+  defp authenticate("dev-worker"), do: {:ok, principal("dev-worker", [:worker])}
+  defp authenticate(_), do: :error
 
-  defp authenticate("dev-worker", workflows),
-    do: {:ok, principal("dev-worker", [:worker], workflows)}
+  defp principal(actor, roles),
+    do: %{scope: @scope, context: context(actor), roles: roles, workflows: :all}
 
-  defp authenticate(_, _), do: :error
-
-  defp principal(actor, roles, workflows),
-    do: %{
-      scope: @scope,
-      context: %{schema_version: 1, scope: @scope, actor: %{id: actor, authority_ref: actor}},
-      roles: roles,
-      workflows: workflows
-    }
+  defp context(actor),
+    do: %{schema_version: 1, scope: @scope, actor: %{id: actor, authority_ref: actor}}
 end
