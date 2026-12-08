@@ -121,7 +121,7 @@ If startup fails, inspect `logs`; restore missing credentials instead of replaci
 them. On coordinator/storage ownership loss the host exits with an error and Docker
 starts it again until it has the database back. No automatic failover is configured.
 
-A stack created before v0.3.2 ran the dashboard's example host. Run
+A stack created before v0.4.0 ran the dashboard's example host. Run
 `python3 scripts/compose.py up` once: it adds the new files and copies the workflows you
 registered. The dashboard is now on the API's port, with sign-in, and its run list starts
 empty: the new server keeps its runs under another instance ID, and the old runs stay in

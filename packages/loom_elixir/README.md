@@ -4,7 +4,7 @@ Embed Loom in an Elixir or Phoenix application's supervision tree. The SDK calls
 the Erlang engine in the same VM. Your product owns its operations, authorization,
 business data and UI; Loom owns workflow scheduling and state.
 
-**Status:** v0.3.2 platform release, with registered local/remote operations,
+**Status:** v0.4.0 platform release, with registered local/remote operations,
 dependencies, bounded loops, signals and child workflows. Effects are
 explicitly classified, recorded before invocation and suspended on ambiguity.
 Atomic commits, outcome inspection, external cancellation, durable budgets and
@@ -34,7 +34,7 @@ For this release, use a tagged Git dependency:
 ```elixir
 {:loom_elixir,
  git: "https://github.com/absmach/loom.git",
- tag: "v0.3.2",
+ tag: "v0.4.0",
  subdir: "packages/loom_elixir"}
 ```
 

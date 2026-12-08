@@ -40,7 +40,7 @@ def serve():
                 version = params["protocolVersion"]
                 result = {"protocolVersion": version if version in VERSIONS else VERSIONS[0],
                           "capabilities": {"tools": {"listChanged": False}},
-                          "serverInfo": {"name": "loom", "version": "0.3.2"},
+                          "serverInfo": {"name": "loom", "version": "0.4.0"},
                           "instructions": "Start with loom_dev_schema and loom_dev_discover. Preserve command IDs and reviewed revisions. Host credentials determine authority."}
                 negotiated = True
             elif method == "ping":
