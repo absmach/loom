@@ -201,9 +201,7 @@ defmodule LoomPauseTest do
     :ok = stop_supervised(:loom)
     # A new instance: PostgreSQL keeps the limit the first one was started with.
     i =
-      start(
-        Keyword.merge(c.spec, id: Loom.PostgresTestStorage.id(), capacity: %{max_workers: 1})
-      )
+      start(Keyword.merge(c.spec, id: Loom.PostgresTestStorage.id(), capacity: %{max_workers: 1}))
 
     work = &Loom.Workflow.operation(&1, "work", "work", "1", input: %{"name" => &2})
     submit(i, new("busy") |> work.("busy"), "busy")
