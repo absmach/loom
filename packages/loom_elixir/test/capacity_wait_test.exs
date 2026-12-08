@@ -177,7 +177,8 @@ defmodule Loom.CapacityWaitTest do
         {Loom, options(remote: %{max_outstanding: 1}, capacity: %{when_full: :wait})}
       )
 
-    _offered = submit(i, definition("remote"), 1)
+    offered = submit(i, definition("remote"), 1)
+    until(fn -> step(i, offered).status == :running end)
     waiting = submit(i, definition("remote"), 2)
     assert %{reason: :remote_limit_reached} = waits(i, waiting)
 

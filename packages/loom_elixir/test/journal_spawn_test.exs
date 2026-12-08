@@ -245,7 +245,7 @@ defmodule LoomJournalSpawnTest do
     {:ok, _} = await_step(i, run, :waiting_children)
     {:ok, %{entries: entries}} = Loom.journal(i, @context, run, "fanout")
     child_id = Enum.find(entries, &(&1.kind == :spawn)).result.workflow_id
-    {:ok, child} = Loom.Testing.await_status(i, @context, child_id, :running)
+    {:ok, child} = await_step(i, child_id, :waiting_signal)
     admit_nothing(i)
     release(i, child, "hold")
     {:ok, _} = Loom.Testing.await_status(i, @context, child_id, :suspended)
