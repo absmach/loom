@@ -563,6 +563,8 @@ const crypto = require("node:crypto");
     await page.evaluate(() => window.liveSocket.disconnect());
     await page.waitForTimeout(1200);
     await page.evaluate(() => window.liveSocket.connect());
+    // All entries can be there already; a click before the page has rejoined reloads it.
+    await page.waitForSelector(".phx-connected #live-activity");
     await page.waitForSelector("#activity-12");
     await page.waitForSelector("#activity-19");
     assert.equal(await page.locator(".loom-activity-entry").count(), 19); // progress + span observations
@@ -625,7 +627,7 @@ const crypto = require("node:crypto");
     await page.waitForTimeout(11_000);
     await page.evaluate(() => window.liveSocket.connect());
     await page.waitForSelector(
-      '#workflow-graph [data-step="accept"][aria-current="step"]',
+      '.phx-connected #workflow-graph [data-step="accept"][aria-current="step"]',
     );
     assert.equal(page.url(), runURL);
     assert(
