@@ -14,9 +14,15 @@ const path = require("node:path");
     const page = await browser.newPage();
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
-    await page.goto(`http://127.0.0.1:${config.LOOM_DASHBOARD_PORT}/loom`);
+    const user = fs.readFileSync(path.join(state, "access/users"), "utf8").split("\n")
+      .find(line => line && !line.startsWith("#")).split(" ");
+    await page.goto(`http://127.0.0.1:${config.LOOM_API_PORT}/loom/workflows`);
+    await page.getByLabel("Your token").fill(user[2]);
+    await page.getByRole("button", { name: "Sign in" }).click();
     await page.waitForSelector(".phx-connected");
-    await page.getByRole("button", { name: "Start a sample run", exact: false }).click();
+    await page.locator("article, section, div", { hasText: "sample" }).first().waitFor();
+    await page.goto(`http://127.0.0.1:${config.LOOM_API_PORT}/start?workflow=sample&version=1`);
+    await page.getByRole("button", { name: "Start", exact: true }).click();
     await page.waitForURL(/\/loom\/runs\//);
     await page.waitForSelector("#action-approve", { timeout: 60000 });
     const runURL = page.url();

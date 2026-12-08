@@ -1,6 +1,6 @@
 # ADR 0014: One server, with deployments it remembers
 
-**Status:** Accepted; in progress (7 December 2026)
+**Status:** Accepted (7 December 2026); built in v0.3.2
 
 ## Context
 

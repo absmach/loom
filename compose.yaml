@@ -1,28 +1,20 @@
 name: loom-local
 
-x-host: &host
-  image: loom-local-host
+x-server: &server
+  image: loom-local-server
   build:
     context: .
     dockerfile: docker/Dockerfile
-    target: host
+    target: server
   user: "${LOOM_UID:-1000}:${LOOM_GID:-1000}"
-  environment: &host-env
-    ERL_FLAGS: "+S 4:4"
-    LOOM_PG_HOST: postgres
-    LOOM_PG_DATABASE: loom_preview
-    LOOM_PG_USERNAME: loom_runtime
-    LOOM_PG_TLS: verify
-    LOOM_PG_CA_FILE: /run/secrets/postgres-ca.crt
-    LOOM_PG_PASSWORD_FILE: /run/secrets/runtime.password
-    LOOM_RECEIPT_KEY_FILE: /run/secrets/receipt.key
-    LOOM_SESSION_KEY_FILE: /run/secrets/session.key
-    LOOM_RELEASE_COOKIE_FILE: /run/secrets/session.key
-  volumes: &host-secrets
-    - ./.local/compose/postgres-ca.crt:/run/secrets/postgres-ca.crt:ro
-    - ./.local/compose/runtime.password:/run/secrets/runtime.password:ro
-    - ./.local/compose/receipt.key:/run/secrets/receipt.key:ro
-    - ./.local/compose/session.key:/run/secrets/session.key:ro
+
+x-database: &database
+  ERL_FLAGS: "+S 4:4"
+  LOOM_PG_HOST: postgres
+  LOOM_PG_DATABASE: loom_preview
+  LOOM_PG_USERNAME: loom_runtime
+  LOOM_PG_PASSWORD_FILE: /run/secrets/runtime.password
+  LOOM_PG_CA_FILE: /run/secrets/postgres-ca.crt
 
 services:
   postgres:
@@ -48,58 +40,49 @@ services:
       retries: 20
     stop_grace_period: 30s
 
+  # Only this job has the administrative password.
   migrate:
-    <<: *host
+    <<: *server
     profiles: [setup]
     environment:
-      <<: *host-env
+      <<: *database
+      LOOM_PG_ADMIN_USERNAME: loom_migrator
       LOOM_PG_ADMIN_PASSWORD_FILE: /run/secrets/admin.password
     volumes:
       - ./.local/compose/postgres-ca.crt:/run/secrets/postgres-ca.crt:ro
       - ./.local/compose/runtime.password:/run/secrets/runtime.password:ro
       - ./.local/compose/admin.password:/run/secrets/admin.password:ro
-      - ./.local/compose/receipt.key:/run/secrets/receipt.key:ro
-      - ./.local/compose/session.key:/run/secrets/session.key:ro
-    command: ["bin/dashboard_host", "eval", "DashboardHost.Release.migrate()"]
+    command: ["bin/migrate"]
+    healthcheck: {disable: true}
     depends_on:
       postgres: {condition: service_healthy}
 
+  # The API and the dashboard (docs/durable-server.md).
   loom:
-    <<: *host
+    <<: *server
     environment:
-      <<: *host-env
+      <<: *database
       LOOM_APPLICATION_NAME: "${LOOM_APPLICATION_NAME:-Loom}"
       LOOM_ENVIRONMENT: "${LOOM_ENVIRONMENT:-Local}"
-      PHX_SERVER: "true"
-      PORT: "4116"
-      LOOM_HTTP_IP: 0.0.0.0
-      LOOM_SERVICE_PORT: "4117"
-      LOOM_AUTHORING_DIRECTORY: /authoring
-      LOOM_WORKFLOWS: /workflows
       LOOM_APP_TOKEN_FILE: /run/secrets/app.token
       LOOM_WORKER_TOKEN_FILE: /run/secrets/worker.token
+      LOOM_OPERATOR_TOKEN_FILE: /run/secrets/operator.token
+      LOOM_USERS_FILE: /access/users
     volumes:
       - ./.local/compose/postgres-ca.crt:/run/secrets/postgres-ca.crt:ro
       - ./.local/compose/runtime.password:/run/secrets/runtime.password:ro
-      - ./.local/compose/receipt.key:/run/secrets/receipt.key:ro
-      - ./.local/compose/session.key:/run/secrets/session.key:ro
       - ./.local/compose/app.token:/run/secrets/app.token:ro
       - ./.local/compose/worker.token:/run/secrets/worker.token:ro
-      - ./.local/compose/authoring:/authoring:ro
+      - ./.local/compose/operator.token:/run/secrets/operator.token:ro
+      # A folder, so that a changed users file is seen without a restart.
+      - ./.local/compose/access:/access:ro
       - ${LOOM_WORKFLOWS:-./.local/compose/workflows}:/workflows:ro
     # Secrets that operations.json names with {"env": "NAME"}.
     env_file: ./.local/compose/operations.env
     # It stops when it loses the database, and has to be started again.
     restart: on-failure
     ports:
-      - "127.0.0.1:${LOOM_DASHBOARD_PORT:-4116}:4116"
       - "127.0.0.1:${LOOM_API_PORT:-4117}:4117"
-    healthcheck:
-      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:4117/health/ready >/dev/null && curl --fail --silent http://127.0.0.1:4116/loom >/dev/null"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-      start_period: 20s
     depends_on:
       postgres: {condition: service_healthy}
     stop_grace_period: 30s

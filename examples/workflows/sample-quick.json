@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "definition_version": "1",
+  "policy_version": "1",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "default": "A first draft"
+      }
+    },
+    "required": [
+      "title"
+    ]
+  },
+  "limits": {
+    "max_steps": 8,
+    "max_attempts": 3,
+    "max_duration_ms": 86400000,
+    "max_output_bytes": 65536,
+    "max_cost_microunits": 0
+  },
+  "name": "sample-quick",
+  "description": "Drafts and reviews a text, without an approval.",
+  "steps": [
+    {
+      "id": "draft",
+      "kind": "operation",
+      "dependencies": [],
+      "operation": "sample.draft",
+      "operation_version": "1",
+      "input": {}
+    },
+    {
+      "id": "review",
+      "kind": "operation",
+      "dependencies": [
+        "draft"
+      ],
+      "operation": "sample.review",
+      "operation_version": "1",
+      "input": {}
+    }
+  ]
+}

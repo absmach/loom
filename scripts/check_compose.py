@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
-"""Exercise the local Compose API/worker; --restart also recreates this Loom stack.
+"""Exercise the local Compose stack; --restart also recreates this Loom stack.
 
 Leaves the stack, sample run and evidence in place. Never removes data volumes.
 
-On a stack started with `--workflows scripts/fixtures/durable_server/workflows` it also
-runs that folder's workflow with a Python worker, and restarts the database during a call.
+On a stack started with `--workflows scripts/fixtures/durable_server/workflows` it runs
+that folder's workflow instead, with a Python worker, and restarts the database during a
+call.
 """
 import argparse
 import hashlib
+import http.cookiejar
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -24,7 +28,20 @@ from compose import ROOT, STATE, compose, run
 FIXTURE = ROOT / "scripts/fixtures/durable_server"
 
 
-def own_workflow(api, web, request):
+def signed_in(api):
+    """A browser in which the stack's first user has signed in."""
+    browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    with browser.open(api + "/loom", timeout=10) as page:
+        assert "/sign-in" in page.url, "The dashboard opened without signing in"
+        csrf = re.search(r'name="csrf-token" content="([^"]+)"', page.read().decode()).group(1)
+    users = [line.split() for line in (STATE / "access/users").read_text().splitlines() if not line.startswith("#")]
+    form = urllib.parse.urlencode({"_csrf_token": csrf, "to": "/loom", "token": users[0][2]}).encode()
+    with browser.open(api + "/sign-in", form, timeout=10) as page:
+        assert page.url == api + "/loom", page.url
+    return browser
+
+
+def own_workflow(api, browser, request):
     """A mounted folder's run survives a database restart in the middle of a call."""
     with tempfile.TemporaryDirectory(dir=STATE) as directory:
         log, gates = Path(directory) / "calls.log", Path(directory) / "gates"
@@ -66,12 +83,62 @@ def own_workflow(api, web, request):
     deadline = time.monotonic() + 60
     while True:
         try:
-            with urllib.request.urlopen(web + "/loom/runs/" + run_id, timeout=10) as page:
+            with browser.open(api + "/loom/runs/" + run_id, timeout=10) as page:
                 assert page.status == 200 and "research" in page.read().decode()
                 return run_id
         except OSError:
             assert time.monotonic() < deadline
             time.sleep(.5)
+
+
+def sample(api, browser, request, restart):
+    """The sample workflow runs on the stack's own worker, and is kept when it is restarted."""
+    command_id = "compose-smoke-" + uuid.uuid4().hex
+    command = {"command_id": command_id, "host_run_id": command_id,
+               "workflow": "sample-quick", "version": "1", "input": {"title": "Smoke"}}
+    accepted = request("/v1/runs", command)
+    workflow_id = accepted["workflow_id"]
+    path = "/v1/runs/" + workflow_id
+    deadline = time.monotonic() + 60
+    while True:
+        snapshot = request(path)
+        if snapshot["status"] == "completed":
+            break
+        assert snapshot["status"] not in {"failed", "cancelled", "suspended"}, snapshot
+        assert time.monotonic() < deadline, snapshot
+        time.sleep(.3)
+    attempts = request(path + "/attempts")
+    # Observation time changes on every read; retained attempts must not.
+    attempts.pop("as_of_unix_ms", None)
+    events = request(path + "/events")
+    assert request("/v1/runs", command)["workflow_id"] == workflow_id
+    with browser.open(api + "/loom/runs/" + workflow_id, timeout=10) as page:
+        assert page.status == 200 and workflow_id in page.read().decode()
+    receipts = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in (STATE / "worker/effects").glob("*.json")}
+    assert len(receipts) >= 2, "Independent worker did not retain both sample effects"
+    if restart:
+        worker_id = subprocess.check_output(compose("ps", "-q", "worker"), text=True).strip()
+        health = json.loads(subprocess.check_output(
+            ["docker", "inspect", "--format", "{{json .Config.Healthcheck.Test}}", worker_id], text=True))
+        assert health[0] == "CMD-SHELL"
+        run(compose("stop", "loom"))
+        probe = subprocess.run(compose("exec", "-T", "worker", "/bin/sh", "-c", health[1]),
+                               capture_output=True)
+        assert probe.returncode != 0, "Worker health did not detect the unavailable Loom API"
+        run(compose("down"))
+        run(compose("up", "-d", "--no-build", "--wait", "--wait-timeout", "90", "loom", "worker"))
+        assert request(path)["status"] == "completed"
+        reopened_attempts = request(path + "/attempts")
+        reopened_attempts.pop("as_of_unix_ms", None)
+        assert reopened_attempts == attempts
+        assert request(path + "/events") == events
+        assert request("/v1/runs", command)["workflow_id"] == workflow_id
+        for name, digest in receipts.items():
+            assert hashlib.sha256((STATE / "worker/effects" / name).read_bytes()).hexdigest() == digest
+    return {"workflow_id": workflow_id, "dashboard": api + "/loom/runs/" + workflow_id,
+            "worker_receipts": len(receipts), "worker_detected_service_loss": restart,
+            "container_recreation_verified": restart}
 
 
 def main():
@@ -80,7 +147,6 @@ def main():
     args = parser.parse_args()
     config = dict(line.split("=", 1) for line in (STATE / "compose.env").read_text().splitlines())
     api = "http://127.0.0.1:" + config["LOOM_API_PORT"]
-    web = "http://127.0.0.1:" + config["LOOM_DASHBOARD_PORT"]
     app = (STATE / "app.token").read_text().strip()
     worker = (STATE / "worker.token").read_text().strip()
 
@@ -101,57 +167,12 @@ def main():
     request("/v1/runs", token="invalid", expected=401)
     request("/v1/runs", token=worker, expected=403)
     request("/v1/worker/discover", body={}, expected=403)
-    command_id = "compose-smoke-" + uuid.uuid4().hex
-    command = {"command_id": command_id, "host_run_id": command_id,
-               "workflow": "compose-smoke", "version": "1", "input": {"mode": "text"}}
-    accepted = request("/v1/runs", command)
-    workflow_id = accepted["workflow_id"]
-    path = "/v1/runs/" + workflow_id
-    deadline = time.monotonic() + 60
-    while True:
-        snapshot = request(path)
-        if snapshot["status"] == "completed":
-            break
-        assert snapshot["status"] not in {"failed", "cancelled", "suspended"}, snapshot
-        assert time.monotonic() < deadline, snapshot
-        time.sleep(.3)
-    attempts = request(path + "/attempts")
-    # Observation time changes on every read; retained attempts must not.
-    attempts.pop("as_of_unix_ms", None)
-    events = request(path + "/events")
-    assert request("/v1/runs", command)["workflow_id"] == workflow_id
-    with urllib.request.urlopen(web + "/loom/runs/" + workflow_id, timeout=10) as page:
-        assert page.status == 200 and workflow_id in page.read().decode()
-    receipts = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-                for p in (STATE / "worker/effects").glob("*.json")}
-    assert len(receipts) >= 2, "Independent worker did not retain both sample effects"
-    if args.restart:
-        worker_id = subprocess.check_output(compose("ps", "-q", "worker"), text=True).strip()
-        health = json.loads(subprocess.check_output(
-            ["docker", "inspect", "--format", "{{json .Config.Healthcheck.Test}}", worker_id], text=True))
-        assert health[0] == "CMD-SHELL"
-        run(compose("stop", "loom"))
-        probe = subprocess.run(compose("exec", "-T", "worker", "/bin/sh", "-c", health[1]),
-                               capture_output=True)
-        assert probe.returncode != 0, "Worker health did not detect the unavailable Loom API"
-        run(compose("down"))
-        run(compose("up", "-d", "--no-build", "--wait", "--wait-timeout", "90", "loom", "worker"))
-        assert request(path)["status"] == "completed"
-        reopened_attempts = request(path + "/attempts")
-        reopened_attempts.pop("as_of_unix_ms", None)
-        assert reopened_attempts == attempts
-        assert request(path + "/events") == events
-        assert request("/v1/runs", command)["workflow_id"] == workflow_id
-        for name, digest in receipts.items():
-            assert hashlib.sha256((STATE / "worker/effects" / name).read_bytes()).hexdigest() == digest
-    own = None
+    browser = signed_in(api)
+    report = {"result": "passed", "credential_separation": True}
     if config.get("LOOM_WORKFLOWS") == str(FIXTURE / "workflows"):
-        own = own_workflow(api, web, request)
-    report = {"result": "passed", "mounted_folder_run": own, "workflow_id": workflow_id,
-              "dashboard": web + "/loom/runs/" + workflow_id,
-              "credential_separation": True, "worker_receipts": len(receipts),
-              "worker_detected_service_loss": args.restart,
-              "container_recreation_verified": args.restart}
+        report["mounted_folder_run"] = own_workflow(api, browser, request)
+    else:
+        report.update(sample(api, browser, request, args.restart))
     (STATE / "smoke-report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
 

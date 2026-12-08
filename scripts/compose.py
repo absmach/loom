@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Start and stop the repository-owned local Loom Compose stack. No other repo is used."""
 import argparse
+import getpass
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 
@@ -37,11 +39,48 @@ def certificates():
         (STATE / name).unlink()
 
 
+def secret(path, value):
+    with path.open("x") as stream:
+        os.chmod(stream.fileno(), 0o600)
+        stream.write(value + "\n")
+
+
 def workspace():
-    """What the stack mounts that is not a credential; also added to an older stack."""
-    for name in ("authoring", "workflows"):
+    """What was added since the first version; an older stack gets it as well."""
+    for name in ("access", "workflows"):
         (STATE / name).mkdir(exist_ok=True, mode=0o700)
     (STATE / "operations.env").touch(mode=0o600)
+    if not (STATE / "operator.token").exists():
+        secret(STATE / "operator.token", secrets.token_hex(32))
+    if not (STATE / "access/users").exists():
+        secret(STATE / "access/users", f"# name role token\n{person()} operator {secrets.token_hex(32)}")
+    # The samples, until the folder has workflows of its own, and what an older stack
+    # kept in its folder `authoring`.
+    if not any((STATE / "workflows").glob("*.json")):
+        for folder in (ROOT / "examples/workflows", STATE / "authoring"):
+            for file in sorted(folder.glob("*.json")):
+                (STATE / "workflows" / file.name).write_bytes(file.read_bytes())
+
+
+def person():
+    """The name whoever starts the stack gets in its dashboard."""
+    try:
+        name = getpass.getuser()
+    except (KeyError, OSError):
+        name = ""
+    valid = re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._@+-]{0,127}", name)
+    return name if valid and name not in {"app", "worker", "operator", "folder", "loom"} else "me"
+
+
+def welcome():
+    config = dict(line.split("=", 1) for line in (STATE / "compose.env").read_text().splitlines() if "=" in line)
+    users = [line.split() for line in (STATE / "access/users").read_text().splitlines()]
+    users = [user for user in users if len(user) == 3 and not user[0].startswith("#")]
+    print(f"\nLoom is at http://localhost:{config.get('LOOM_API_PORT', '4117')}")
+    if users:
+        print(f"Sign in as {users[0][0]} with this token: {users[0][2]}")
+    print(f"People and their tokens: {STATE / 'access/users'}")
+    print(f"Workflows: {config.get('LOOM_WORKFLOWS', STATE / 'workflows')}")
 
 
 def use_workflows(folder):
@@ -57,8 +96,7 @@ def use_workflows(folder):
 def initialize():
     marker = STATE / "compose.env"
     if marker.exists():
-        for name in ("admin.password", "runtime.password", "receipt.key", "session.key",
-                     "app.token", "worker.token", "postgres-ca.crt", "postgres.crt", "postgres.key"):
+        for name in ("admin.password", "runtime.password", "app.token", "worker.token", "postgres-ca.crt", "postgres.crt", "postgres.key"):
             if not (STATE / name).is_file():
                 raise RuntimeError(f"Missing {name}; restore the existing credentials, do not regenerate them")
         workspace()
@@ -66,16 +104,13 @@ def initialize():
     if STATE.exists() and any(STATE.iterdir()):
         raise RuntimeError("Incomplete initialization; inspect .local/compose before retrying")
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
-    workspace()
     os.chmod(STATE, 0o700)
-    for name in ("admin.password", "runtime.password", "receipt.key", "session.key", "app.token", "worker.token"):
-        with (STATE / name).open("x") as stream:
-            os.chmod(stream.fileno(), 0o600)
-            stream.write(secrets.token_hex(64 if name == "session.key" else 32) + "\n")
+    for name in ("admin.password", "runtime.password", "app.token", "worker.token"):
+        secret(STATE / name, secrets.token_hex(32))
+    workspace()
     certificates()
     (STATE / "worker").mkdir(mode=0o700)
     marker.write_text(f"LOOM_UID={os.getuid()}\nLOOM_GID={os.getgid()}\n"
-                      f"LOOM_DASHBOARD_PORT={os.environ.get('LOOM_DASHBOARD_PORT', '4116')}\n"
                       f"LOOM_API_PORT={os.environ.get('LOOM_API_PORT', '4117')}\n")
     os.chmod(marker, 0o600)
 
@@ -109,6 +144,7 @@ def main():
         # Explicit administrative job, separate from normal application startup.
         run(compose("run", "--rm", "migrate"))
         run(compose("up", "-d", "--wait", "--wait-timeout", "90", "loom", "worker"))
+        welcome()
     elif action == "down":
         run(compose("down"))  # Never delete volumes or credentials.
     elif action == "status":

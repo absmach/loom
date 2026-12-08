@@ -1,4 +1,5 @@
 """Credential initialization must preserve the identity of a retained local stack."""
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -22,7 +23,7 @@ class InitializationTest(unittest.TestCase):
         compose.initialize()
         self.assertEqual(original, {p.name: p.read_bytes() for p in compose.STATE.iterdir() if p.is_file()})
         self.assertNotEqual(original["app.token"], original["worker.token"])
-        for name in ("admin.password", "runtime.password", "app.token", "worker.token", "receipt.key"):
+        for name in ("admin.password", "runtime.password", "app.token", "worker.token", "operator.token", "access/users"):
             self.assertEqual((compose.STATE / name).stat().st_mode & 0o077, 0)
         verify = ["openssl", "verify", "-CAfile", str(compose.STATE / "postgres-ca.crt"),
                   "-verify_hostname"]
@@ -33,22 +34,37 @@ class InitializationTest(unittest.TestCase):
 
     def test_missing_retained_secret_does_not_generate_a_replacement(self):
         compose.initialize()
-        key = (compose.STATE / "receipt.key").read_bytes()
+        key = (compose.STATE / "app.token").read_bytes()
         (compose.STATE / "runtime.password").unlink()
         with self.assertRaisesRegex(RuntimeError, "restore the existing credentials"):
             compose.initialize()
         self.assertFalse((compose.STATE / "runtime.password").exists())
-        self.assertEqual((compose.STATE / "receipt.key").read_bytes(), key)
+        self.assertEqual((compose.STATE / "app.token").read_bytes(), key)
 
-    def test_an_older_stack_gains_the_workflows_folder_and_keeps_the_chosen_one(self):
+    def test_an_older_stack_gains_what_is_new_and_keeps_what_it_has(self):
         compose.initialize()
-        (compose.STATE / "workflows").rmdir()
-        (compose.STATE / "operations.env").unlink()
+        shutil.rmtree(compose.STATE / "workflows")
+        shutil.rmtree(compose.STATE / "access")
+        for name in ("operations.env", "operator.token"):
+            (compose.STATE / name).unlink()
+        app = (compose.STATE / "app.token").read_bytes()
+        (compose.STATE / "authoring").mkdir()
+        (compose.STATE / "authoring/registered.json").write_text("{}")
         compose.initialize()
-        self.assertTrue((compose.STATE / "workflows").is_dir())
+        self.assertEqual((compose.STATE / "app.token").read_bytes(), app)
+        name, role, token = (compose.STATE / "access/users").read_text().splitlines()[1].split()
+        self.assertEqual((name, role, len(token)), (compose.person(), "operator", 64))
+        self.assertTrue((compose.STATE / "workflows/sample.json").is_file())
+        self.assertTrue((compose.STATE / "workflows/registered.json").is_file())
+        # Workflows of one's own are never mixed with the samples again.
+        for file in (compose.STATE / "workflows").iterdir():
+            file.unlink()
+        (compose.STATE / "workflows/own.json").write_text("{}")
+        compose.initialize()
+        self.assertEqual([f.name for f in (compose.STATE / "workflows").iterdir()], ["own.json"])
         self.assertEqual((compose.STATE / "operations.env").stat().st_mode & 0o077, 0)
         before = (compose.STATE / "compose.env").read_text()
-        first, second = compose.STATE / "workflows", compose.STATE / "authoring"
+        first, second = compose.STATE / "workflows", compose.STATE / "access"
         compose.use_workflows(first)
         compose.use_workflows(second)
         compose.initialize()

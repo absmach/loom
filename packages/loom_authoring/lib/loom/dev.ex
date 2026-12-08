@@ -122,7 +122,8 @@ defmodule Loom.Dev do
              schema_version: 1,
              registration: target,
              definition_digest: report.definition_digest,
-             next: "Restart the trusted development host to load this definition."
+             next:
+               "A running server deploys this file within seconds. A host that loads its folder only at start needs a restart."
            }}
       end
     else
@@ -159,40 +160,16 @@ defmodule Loom.Dev do
     end
   end
 
+  # A durable server deploys what changed in its folder by itself; other hosts need the
+  # policy's activation command.
   defp dispatch(["deploy", file], opts) do
     policy = System.fetch_env!("LOOM_PROMOTION_POLICY_FILE") |> json()
     artifact = json(file)
 
     with {:ok, staged} <- dispatch(["promote", file], opts),
-         {:ok, rows} <- all_rows(client(), "", [], 0) do
-      if registered_artifact?(rows, artifact) do
-        {:ok, Map.put(staged, :state, "active")}
-      else
-        case policy["activation_command"] do
-          [executable | args] when is_binary(executable) and is_list(args) ->
-            true = Enum.all?(args, &is_binary/1)
-            # Executable and arguments are trusted host policy, never tool input.
-            # Stream logs to stderr; they are not API responses or retained secrets.
-            case System.cmd(executable, args,
-                   into: IO.stream(:stderr, :line),
-                   stderr_to_stdout: true
-                 ) do
-              {_, 0} ->
-                with {:ok, current} <- all_rows(client(), "", [], 0) do
-                  if registered_artifact?(current, artifact),
-                    do: {:ok, Map.put(staged, :state, "active")},
-                    else:
-                      {:error, %{error: %{code: "activation_not_observed", outcome: "unknown"}}}
-                end
-
-              _ ->
-                {:error, %{error: %{code: "activation_failed", outcome: "unknown"}}}
-            end
-
-          _ ->
-            {:error, %{error: %{code: "activation_not_configured", state: "staged"}}}
-        end
-      end
+         :ok <- activate(policy["activation_command"]),
+         :ok <- active(artifact, policy["activation_command"], 15) do
+      {:ok, Map.put(staged, :state, "active")}
     end
   end
 
@@ -301,6 +278,40 @@ defmodule Loom.Dev do
           "reserve_microunits" => 0
         })
       end)
+
+  defp activate([executable | args]) when is_binary(executable) do
+    true = Enum.all?(args, &is_binary/1)
+    # Executable and arguments are trusted host policy, never tool input.
+    # Stream logs to stderr; they are not API responses or retained secrets.
+    case System.cmd(executable, args,
+           into: IO.stream(:stderr, :line),
+           stderr_to_stdout: true
+         ) do
+      {_, 0} -> :ok
+      _ -> {:error, %{error: %{code: "activation_failed", outcome: "unknown"}}}
+    end
+  end
+
+  defp activate(_), do: :ok
+
+  defp active(artifact, command, seconds) do
+    with {:ok, rows} <- all_rows(client(), "", [], 0) do
+      cond do
+        registered_artifact?(rows, artifact) ->
+          :ok
+
+        seconds > 0 ->
+          Process.sleep(1000)
+          active(artifact, command, seconds - 1)
+
+        command ->
+          {:error, %{error: %{code: "activation_not_observed", outcome: "unknown"}}}
+
+        true ->
+          {:error, %{error: %{code: "activation_not_configured", state: "staged"}}}
+      end
+    end
+  end
 
   defp registered_artifact?(rows, artifact) do
     Enum.any?(

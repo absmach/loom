@@ -3,7 +3,7 @@
 
 Creates fresh consumer examples and an isolated Compose project. Keeps all reports
 and failures. Removes only its own containers/volume and ephemeral credentials.
-Requires prebuilt loom-af1-host and loom-af1-worker images (see docs/authoring.md).
+Requires prebuilt loom-af1-server and loom-af1-worker images (see docs/authoring.md).
 """
 import argparse
 import hashlib
@@ -55,7 +55,7 @@ def main():
               'source_sha256': initial_fingerprint,
               'toolchain': subprocess.check_output(['elixir', '--version'], text=True),
               'python': sys.version,
-              'images': {name: subprocess.check_output(['docker', 'image', 'inspect', '--format', '{{.Id}}', name], text=True).strip() for name in ['loom-af1-host', 'loom-af1-worker']},
+              'images': {name: subprocess.check_output(['docker', 'image', 'inspect', '--format', '{{.Id}}', name], text=True).strip() for name in ['loom-af1-server', 'loom-af1-worker']},
               'steps': [], 'result': 'running', 'cleanup': 'pending'}
     def write():
         (output / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
@@ -76,13 +76,14 @@ def main():
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             return sock.getsockname()[1]
-    config = json.loads(subprocess.check_output(local.compose('--profile', 'setup', 'config', '--format', 'json'), cwd=ROOT, text=True))
+    config = json.loads(subprocess.check_output(local.compose('--profile', 'setup', 'config', '--no-env-resolution', '--format', 'json'), cwd=ROOT, text=True))
     config['name'] = project
     config['volumes']['postgres']['name'] = project + '_postgres'
     for name, service in config['services'].items():
         service.pop('build', None)
+        service.pop('env_file', None)
         if name in ['loom', 'migrate']:
-            service['image'] = 'loom-af1-host'
+            service['image'] = 'loom-af1-server'
         if name == 'worker':
             service['image'] = 'loom-af1-worker'
         for volume in service.get('volumes', []):
@@ -126,7 +127,7 @@ def main():
             workflow = directory / 'workflow.json'
             assert dev(profile+'-validate', 'validate', workflow)['valid']
             assert dev(profile+'-fixture', 'test', workflow)['valid']
-            dev(profile+'-registration', 'register', workflow, state / 'authoring')
+            dev(profile+'-registration', 'register', workflow, state / 'workflows')
         workflow = output / 'coding/workflow.json'
         original = workflow.read_text()
         bad = json.loads(original)
@@ -193,8 +194,7 @@ def main():
             package = dev('version-package', 'package', revised_path, artifact_path, '--remote')
             policy_path = state / 'promotion-policy.json'
             policy_path.write_text(json.dumps({'schema_version': 1, 'target': project,
-                'registry_directory': str(state / 'authoring'),
-                'activation_command': compose + ['up', '-d', '--wait', '--force-recreate', 'loom', 'worker'], 'approved': [{
+                'registry_directory': str(state / 'workflows'), 'approved': [{
                     'artifact_digest': package['artifact_digest'], 'receipt_ref': 'owned-fixture-review',
                     'expires_at_unix_ms': int(time.time() * 1000) + 60000}]}))
             env['LOOM_PROMOTION_POLICY_FILE'] = str(policy_path)
@@ -228,22 +228,25 @@ def main():
             assert dev('agentic-diagnose', 'diagnose', runs['agentic'])['actions_performed'] == []
         publish = next(s for s in waiting['steps'] if s['id']=='publish')
         assert publish['attempts'] == []
-        # The test host owns its approval policy and signs the exact native command.
-        # This is an explicit fixture decision, not a fabricated client receipt.
-        run = runs['document']
-        assert re.fullmatch(r'[A-Za-z0-9_-]+', run)
-        expression = ('c = DashboardHost.Demo.context(); '
-            f'{{:ok, s}} = Loom.get(DashboardHost.Loom, c, "{run}"); '
-            '{:ok, d} = Loom.Workflow.decision(s, "approve", "af1-approve", :approve, "pending"); '
-            'd = %{d | receipt_ref: DashboardHost.Policy.receipt(c, d)}; '
-            '{:ok, r} = Loom.decide_gate(DashboardHost.Loom, c, d); '
-            '{:ok, ^r} = Loom.decide_gate(DashboardHost.Loom, c, d); :ok')
-        call('trusted-approval', compose+['exec', '-T', 'loom', '/bin/sh', '/app/release.sh', 'bin/dashboard_host', 'rpc', expression])
-        await_status(run, 'completed')
+        # A person approves in the dashboard; this is the same decision over the API.
+        approver = next(line.split()[2] for line in (state/'access/users').read_text().splitlines()
+                        if not line.startswith('#'))
+        def approve(run):
+            snapshot = get(run)
+            gate = next(s for s in snapshot['steps'] if s['id'] == 'approve')['gate']
+            body = {key: gate[key] for key in ('gate_id', 'candidate_digest', 'evidence_digest', 'policy_version')}
+            body.update(command_id='af1-approve', expected_revision=snapshot['revision'], decision='approve',
+                        receipt_ref='owned-fixture-review')
+            def decide():
+                request = urllib.request.Request(env['LOOM_URL']+'/v1/runs/'+run+'/gate-decisions', json.dumps(body).encode(),
+                    {'Authorization': 'Bearer '+approver, 'Content-Type': 'application/json'})
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    return json.load(response)
+            assert decide() == decide()
+            await_status(run, 'completed')
+        approve(runs['document'])
         if args.batch1:
-            agentic_expression = expression.replace(runs['document'], runs['agentic'])
-            call('agentic-trusted-approval', compose+['exec', '-T', 'loom', '/bin/sh', '/app/release.sh', 'bin/dashboard_host', 'rpc', agentic_expression])
-            await_status(runs['agentic'], 'completed')
+            approve(runs['agentic'])
         receipts = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (state/'worker/effects').glob('*.json')}
         assert len(receipts) == (12 if args.batch1 else 6)
         call('restart', compose+['restart', 'loom', 'worker'], timeout=90)
