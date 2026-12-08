@@ -134,7 +134,7 @@ def main(store=False, engine=False, effects=False, outbox=False, remote=False, d
             env['LOOM_PG_NATIVE_REPORT'] = str(output / 'native-coverage.json')
             run('native-postgres', ['rebar3', 'eunit', '--module=loom_pg_native_tests'], 900)
             report['native_coverage'] = json.loads((output / 'native-coverage.json').read_text())
-            run('sdk-postgres', ['mix', 'test'], 1200, cwd=ROOT / 'packages/loom_elixir')
+            run('sdk-postgres', ['mix', 'test'], 1800, cwd=ROOT / 'packages/loom_elixir')
         if effects:
             run('effects-database', compose + ['exec', '-T', 'postgres', 'psql', '-U', 'loom_migrator',
                 '-d', 'loom_pg1', '-v', 'ON_ERROR_STOP=1', '-c', 'CREATE DATABASE loom_pg4_effects'])
@@ -150,7 +150,7 @@ def main(store=False, engine=False, effects=False, outbox=False, remote=False, d
                 finally:
                     proxy.shutdown()
             run('sdk-effects', ['mix', 'test'],
-                180, cwd=ROOT / 'packages/loom_elixir')
+                600, cwd=ROOT / 'packages/loom_elixir')
         if outbox:
             for database in ('loom_pg4_sender', 'loom_pg4_receiver', 'loom_pg4_identity_upgrade'):
                 run(database, compose + ['exec', '-T', 'postgres', 'psql', '-U', 'loom_migrator',

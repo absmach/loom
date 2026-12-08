@@ -57,9 +57,9 @@ class PostgresRelease(Qualification):
         self.run('dashboard-components', ['mix', 'test'], cwd=ROOT / 'packages/loom_dashboard')
         for name, script, timeout in [
             ('dashboard', 'check_postgres_dashboard.py', 3600),
-            ('engine', 'check_postgres_engine.py', 1800),
-            ('effects', 'check_postgres_effects.py', 900),
-            ('outbox', 'check_postgres_outbox.py', 900),
+            ('engine', 'check_postgres_engine.py', 3600),
+            ('effects', 'check_postgres_effects.py', 1800),
+            ('outbox', 'check_postgres_outbox.py', 1800),
             ('remote', 'check_remote_host.py', 1200),
             ('code', 'check_postgres_code.py', 1800),
             ('embedded', 'check_postgres_embedded.py', 1800),

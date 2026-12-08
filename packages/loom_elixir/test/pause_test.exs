@@ -199,7 +199,12 @@ defmodule LoomPauseTest do
   # The queued attempt is the one that runs after the last unpause.
   test "a run paused while its step is queued keeps its attempt", c do
     :ok = stop_supervised(:loom)
-    i = start(c.spec ++ [capacity: %{max_workers: 1}])
+    # A new instance: PostgreSQL keeps the limit the first one was started with.
+    i =
+      start(
+        Keyword.merge(c.spec, id: Loom.PostgresTestStorage.id(), capacity: %{max_workers: 1})
+      )
+
     work = &Loom.Workflow.operation(&1, "work", "work", "1", input: %{"name" => &2})
     submit(i, new("busy") |> work.("busy"), "busy")
     assert_receive {:work, "busy", worker}, 5_000

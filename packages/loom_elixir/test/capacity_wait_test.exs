@@ -165,7 +165,7 @@ defmodule Loom.CapacityWaitTest do
       i = start_supervised!({Loom, options})
       id = submit(i, definition("local"), 1)
       %{since_unix_ms: since} = waits(i, id)
-      :ok = stop_supervised(Loom)
+      :ok = stop_supervised({Loom.Instance, options[:id]})
       i = start_supervised!({Loom, options})
       assert %{since_unix_ms: ^since} = waits(i, id)
     end
