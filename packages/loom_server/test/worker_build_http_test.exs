@@ -16,8 +16,10 @@ defmodule Loom.Server.WorkerBuildHttpTest do
   # Hands each notification to the test.
   defmodule Recorder do
     @behaviour Loom.Notifier
-    def notify(package, _),
-      do: send(:persistent_term.get(:worker_build_test), {:notified, package})
+    def notify(package, _) do
+      send(:persistent_term.get(:worker_build_test), {:notified, package})
+      :ok
+    end
   end
 
   @scope %{application: "app", tenant: "tenant", resource: "runs"}
@@ -367,7 +369,7 @@ defmodule Loom.Server.WorkerBuildHttpTest do
     assert eventually(fn -> summary(c.app, second)["status"] == "failed" end)
     assert {:ok, %{"revision" => 3, "ramp" => nil}} = Loom.Client.worker_build(c.ops)
     assert {:ok, %{"status" => "complete"}} = Loom.Client.recover_build(c.ops, recover)
-    refute_receive {:notified, _}, 200
+    refute_receive {:notified, _}, 1_500
   end
 
   test "a ramp whose runs score low over HTTP rolls itself back", c do
