@@ -1959,8 +1959,11 @@ continuation_queued_restart_test_() -> {timeout, 30, fun() -> with_postgres(fun(
             NewStore = loom_services:store(loom_instance:options(I2)),
             {ok, P} = loom_store:get(NewStore, projects, Id), W = loom_workflow:metadata(P),
             D = maps:get(definition, W), L = maps:get(limits, D),
-            ok = loom_store:put(NewStore, projects, P#project{planning_context = #{workflow => W#{definition => D#{limits => L#{max_attempts => 1}}}}}),
-            ?assertMatch({error, #{code := attempt_limit_reached}}, loom_control:resume(I2, context(), resume_command(snapshot(I2, Id)))),
+            Limit = fun(Max) -> ok = loom_store:put(NewStore, projects,
+                P#project{planning_context = #{workflow => W#{definition => D#{limits => L#{max_attempts => Max}}}}}) end,
+            %% The queued attempt never started: it does not use up the step's only one.
+            Limit(1), ?assertMatch(#{eligible := true}, maps:get(continuation, snapshot(I2, Id))),
+            Limit(0), ?assertMatch({error, #{code := attempt_limit_reached}}, loom_control:resume(I2, context(), resume_command(snapshot(I2, Id)))),
             ok = loom_store:put(NewStore, projects, P),
             C = resume_command(S), Parent = self(),
             [spawn(fun() -> Parent ! {resumed, loom_control:resume(I2, context(), C)} end) || _ <- lists:seq(1, 3)],

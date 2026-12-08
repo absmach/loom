@@ -2740,7 +2740,7 @@ defmodule Loom.Dashboard.Components do
         {Loom.Dashboard.Actions.error(@run.continuation.reason)}
       </p>
       <p class="loom-muted">
-        {@run.continuation.attempts_used} of {@run.continuation.max_steps} operation attempts used. The original deadline and budget still apply.
+        Operation attempts so far: {@run.continuation.attempts_used}. The original deadline and budget still apply.
       </p>
     </div>
     <div
