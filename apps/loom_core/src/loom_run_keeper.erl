@@ -30,10 +30,10 @@ check(Registry, Options) ->
     case erlang:get({?MODULE, next}) of
         Next when is_integer(Next), Now < Next -> ok;
         _ ->
-            try sweep(Registry, Options, Now)
+            try stop_idle(sweep(Registry, Options, Now))
             after
                 %% A large instance is checked less often: at most 2% of the time.
-                Done = erlang:monotonic_time(millisecond),
+                Done = case erlang:erase({?MODULE, done}) of undefined -> erlang:monotonic_time(millisecond); At -> At end,
                 erlang:put({?MODULE, next}, Done + max(?EVERY_MS, 50 * (Done - Now)))
             end
     end.
@@ -56,19 +56,17 @@ sweep(Registry, Options, Now) ->
         end
     end, maps:with(Stored, Kept), Stored),
     erlang:put({?MODULE, known}, Next),
-    %% One that began since the stored runs were read is seen as active next time.
-    Idle = maps:without(Stored, Driven),
+    erlang:put({?MODULE, done}, erlang:monotonic_time(millisecond)),
+    {Manager, maps:without(Stored, Driven)}.
+
+%% A run with the same process and not active at two checks in a row ended or is
+%% suspended. One that began since the stored runs were read is active at the next.
+stop_idle({Manager, Idle}) ->
     Before = case erlang:get({?MODULE, idle}) of undefined -> #{}; B -> B end,
-    Ended = [Id || Id <- maps:keys(Idle), is_map_key(Id, Before), ended(Store, Id), quiet(maps:get(Id, Driven))],
+    Ended = [Id || {Id, Sup} <- maps:to_list(Idle), maps:get(Id, Before, none) =:= Sup, quiet(Sup)],
     [loom_project_sup_sup:stop_project(Manager, Id) || Id <- Ended],
     erlang:put({?MODULE, idle}, maps:without(Ended, Idle)),
     ok.
-
-ended(Store, Id) ->
-    case loom_store:get(Store, projects, Id) of
-        {ok, #project{status = S}} -> lists:member(S, [completed, failed, rejected, cancelled, suspended]);
-        _ -> false
-    end.
 %% No attempt is watched any more (one that reports its cancellation late can be).
 quiet(Sup) ->
     try lists:keyfind(loom_scheduler, 1, supervisor:which_children(Sup)) of
