@@ -6,7 +6,7 @@ workers, or embed it through the Elixir SDK. Your application owns authenticatio
 business operations and agent/provider choices; Loom owns workflow state,
 scheduling, approvals and retained execution evidence.
 
-**Latest tagged release: [v0.3.1](docs/releases/v0.3.1.md).** Guides in this checkout
+**Latest tagged release: [v0.3.2](docs/releases/v0.3.2.md).** Guides in this checkout
 track `main`. To reproduce the tagged
 release, read the documentation from that tag. PostgreSQL is the only durable store;
 explicit ETS instances are available for disposable tests.

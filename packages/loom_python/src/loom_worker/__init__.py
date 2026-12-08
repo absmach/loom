@@ -15,4 +15,4 @@ from .worker import Hooks, Result, Worker, run_handler
 
 __all__ = ["AesGcmCodec", "Client", "FileBlobStore", "OffloadingCodec", "is_offloaded", "CodecServer", "ContinueAsNew", "Context", "EffectUncertain", "Failed", "Hooks", "LoomError", "PlainCodec", "PushHandler", "Result", "StepError", "StepFailure",
            "TransportError", "UnresolvedEffect", "Worker", "Yield", "is_encrypted", "replay", "run_handler"]
-__version__ = "0.3.1"
+__version__ = "0.3.2"

@@ -8,7 +8,7 @@ defmodule LoomCore.MixProject do
 
     [
       app: :loom_core,
-      version: "0.3.1",
+      version: "0.3.2",
       compilers: [:erlang, :app],
       deps: [
         {:loom_store, path: Path.expand("../loom_store", __DIR__)},

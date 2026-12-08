@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "loom-worker"
-version = "0.3.1"
+version = "0.3.2"
 description = "Python worker SDK for the Loom workflow service: journaled steps, sleeps, waits and child runs."
 readme = "README.md"
 requires-python = ">=3.9"

@@ -2,7 +2,7 @@ defmodule LoomDashboard.MixProject do
   use Mix.Project
 
   def project do
-    [app: :loom_dashboard, version: "0.3.1", elixir: "~> 1.17", deps: deps()]
+    [app: :loom_dashboard, version: "0.3.2", elixir: "~> 1.17", deps: deps()]
   end
 
   def application, do: [extra_applications: [:logger]]

@@ -1,10 +1,13 @@
 # Loom Server: application, administration and worker APIs
 
 `loom_server` exposes the public Loom SDK through authenticated HTTP/JSON and
-bounded SSE replay. The v0.3.1 platform includes the packaged host, worker fleet
+bounded SSE replay. The v0.3.2 platform includes the packaged host, worker fleet
 protocol, scoped discovery, restart reattachment, runtime admission, lifecycle
 controls and opt-in coordinator HA. Target-provider acceptance and application
 production migrations remain separate integration work.
+
+To run workflows without writing an Elixir host, use the
+[durable server](../../docs/durable-server.md), which is built on this package.
 
 ## Host configuration
 

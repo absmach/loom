@@ -4,7 +4,7 @@ defmodule LoomElixir.MixProject do
   def project do
     [
       app: :loom_elixir,
-      version: "0.3.1",
+      version: "0.3.2",
       elixir: "~> 1.17",
       deps: [{:loom_core, path: Path.expand("../../apps/loom_core", __DIR__)}],
       description: "In-process Elixir SDK for Loom workflows",

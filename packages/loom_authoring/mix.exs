@@ -4,7 +4,7 @@ defmodule LoomAuthoring.MixProject do
   def project do
     [
       app: :loom_authoring,
-      version: "0.3.1",
+      version: "0.3.2",
       elixir: "~> 1.17",
       deps: [
         {:loom_elixir, path: "../loom_elixir"},

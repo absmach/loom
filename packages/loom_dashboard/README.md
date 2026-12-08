@@ -158,6 +158,14 @@ submission endpoint belong to the host; use a CSRF-protected form and recheck
 authorization at the endpoint. Without this option the dashboard adds no creation
 action. The example host uses it for **Start a sample run** in Studio.
 
+Two more options take a function component in the same way. `workflow_actions:` is shown
+on each card of the Workflows page and also receives `assigns.workflow`. `account:` is
+shown in the top bar, for example the person's name and a sign-out button.
+
+When a session has ended, `resolve/1` can return `{:error, {:sign_in, "/sign-in"}}`: an
+open page then goes to that path of your host instead of showing a refusal. The
+[durable server](../../docs/durable-server.md) uses all of these.
+
 To show [encrypted payloads](../../docs/payload-encryption.md#viewing-encrypted-data-in-the-dashboard)
 decrypted, add `codec: [endpoint: "https://codec.example.com", credentials: :include]`:
 the browser posts encrypted values to `<endpoint>/decode` and shows the answers;
