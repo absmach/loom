@@ -1,13 +1,10 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/loom-logo-dark.svg">
-  <img src="docs/img/loom-logo-light.svg" alt="Loom" width="300">
-</picture>
+<img src="docs/img/loom-logo.svg" alt="Loom" width="300">
 
 ### Durable workflows for agents, services and people
 
-**Made with ❤ by [Abstract Machines](https://absmach.eu/)**
+**Made with ❤️ by [Abstract Machines](https://absmach.eu/)**
 
 [![CI](https://github.com/absmach/loom/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/absmach/loom/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/absmach/loom?sort=semver)](https://github.com/absmach/loom/releases)
