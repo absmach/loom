@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Native Events and Query API. Reads recheck current host authority.
 -module(loom_query).
 -include_lib("loom_store/include/loom_store.hrl").

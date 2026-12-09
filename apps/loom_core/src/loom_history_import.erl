@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Historical calls never create executable workflow records.
 -module(loom_history_import).
 -include_lib("loom_store/include/loom_store.hrl").

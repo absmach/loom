@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """One-candidate D3 qualification. Disposable data, no providers or repo commits.
 
 Requires the normal local Erlang/Elixir, C, Python, Node and Playwright toolchain.

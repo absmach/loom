@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Waitpoint tokens: a journaled step creates an unguessable token for one of its
 %% signal names and hands its URL to an external system or a person. Completing
 %% the token delivers that signal to the step, as the run's own context, without

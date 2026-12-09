@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Every active run has a process driving it (loom_project_sup).
 %%
 %% A run is stored before its process runs, and by different owners: a lost reply

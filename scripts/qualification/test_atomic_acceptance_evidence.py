@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Contract fixtures only. Fake reviews here are never retained as qualification."""
 import copy
 from datetime import datetime, timezone, timedelta

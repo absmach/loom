@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomStreamTest do
   use ExUnit.Case, async: false
 

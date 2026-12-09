@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // loom-workflows MODULE DIR: write every Workflow the module exports to DIR.
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";

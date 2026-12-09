@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.LiveDeploymentsTest do
   # Workflows deployed to a running server: from its folder and over the API.
   use ExUnit.Case, async: false

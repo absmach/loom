@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Invoked by scripts/check_remote_host.py, always in disposable directories.
 [mode, key_path, endpoint_path, evidence_path] = System.argv()
 {:ok, _} = Application.ensure_all_started(:remote_host)

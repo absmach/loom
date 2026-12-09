@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Frozen schema-9 dashboard identities at exporter pin adaa9f7c77dd732fc5bd2808b8b987811c61882c.
 %% These are data atoms only. No host module is loaded and no callback is invoked.
 %% A custom deployment needs a reviewed vocabulary extension, never archive-driven

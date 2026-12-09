@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Dev do
   @moduledoc "Workflow development and reviewed deployment. Remote actions use Loom.Client only."
   alias Loom.Authoring

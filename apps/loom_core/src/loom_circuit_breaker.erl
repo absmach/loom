@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Circuit breakers: stop sending work to a dependency that keeps failing, for
 %% every run of the instance at once, and try it again later with one probe.
 %%

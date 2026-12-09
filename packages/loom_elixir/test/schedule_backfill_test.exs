@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.ScheduleBackfillTest do
   # Backfill runs every past slot of a schedule in a range, paused or not, once
   # each, and every scheduled run knows the slot it serves.

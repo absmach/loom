@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% One dedicated session per instance, independent of the transaction pool.
 %% The parent owns its lifetime. Losing the session is fail-stop, never reconnect.
 -module(loom_pg_owner).

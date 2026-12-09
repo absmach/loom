@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomSignalSchemaTest do
   # Waits and inboxes declare what they accept: a malformed signal or message is
   # refused at the API and never reaches the step.

@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // The durable server's dashboard in a real browser: signing in, live updates, starting
 // and stopping a run, signing out, and losing access. Run by check_durable_server.py
 // --browser, after `npm ci` in packages/loom_dashboard.

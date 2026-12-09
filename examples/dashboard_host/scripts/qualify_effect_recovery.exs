@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Run through the host recovery runners with disposable storage.
 # Four VMs prove effect, budget and explicit continuation recovery across abrupt exits.
 [mode, evidence_path] = System.argv()

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Immutable records for offline administration. Not a configurable runtime
 %% backend: no open, transaction, put, delete, sync, counter or ownership API.
 -module(loom_store_snapshot).

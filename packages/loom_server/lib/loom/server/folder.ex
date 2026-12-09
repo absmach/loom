@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.Folder do
   @moduledoc """
   A folder of workflows, as the development server (`mix loom.serve`), the durable

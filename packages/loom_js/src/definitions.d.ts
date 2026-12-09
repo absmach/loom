@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Type declarations for loom-sdk/definitions. Field names are workflow-v1 wire names.
 import type { Client, Json } from "./index.js";
 

@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Read-only server checks; appearance changes affect only the browser test context.
 const {chromium} = require('../packages/loom_dashboard/node_modules/playwright');
 const assert = require('node:assert/strict');

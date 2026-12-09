@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Fault injection for tests (the failure test kit). An instance started with
 %% `fault_injection => true` accepts faults that make the engine behave as if
 %% the failure happened at an exact point, for embedded and remote workers in

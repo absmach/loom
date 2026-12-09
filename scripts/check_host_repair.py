@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Qualify persisted repair bounds and verified progress across disposable VMs."""
 import json
 import os

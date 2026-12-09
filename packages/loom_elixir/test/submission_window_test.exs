@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomSubmissionWindowTest do
   # `idempotency_window_ms`: a command ID deduplicates only for the window after
   # its run was created, then the same command starts a new run.

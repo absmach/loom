@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Loom invokes a push function (no polling worker): runs against the host started by
 // scripts/check_python_worker.py, which points its push endpoint at LOOM_PUSH_PORT.
 import { test, before, after } from "node:test";

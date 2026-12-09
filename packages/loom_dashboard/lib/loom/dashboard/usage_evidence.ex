@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Dashboard.UsageEvidence do
   @moduledoc false
   use Phoenix.Component

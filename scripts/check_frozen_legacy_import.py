@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """PG-8.1: frozen legacy inputs and offline SQL import with Mnesia unavailable."""
 import argparse
 import json

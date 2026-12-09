@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Qualify the dashboard product using a unique disposable PostgreSQL project."""
 import argparse
 import json

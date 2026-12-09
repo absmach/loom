@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Run the Python, JavaScript and Go SDK tests against a disposable Loom service.
 
 Starts packages/loom_server/scripts/python_worker_host.exs (MIX_ENV=test, ETS storage),

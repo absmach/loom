@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomSdkDefinitionsTest do
   # The definition the Python, JavaScript and Go builders produce (each SDK's
   # tests compare against this file) is one Loom accepts and runs as written.

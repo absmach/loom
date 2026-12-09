@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Code.Inspection do
   @moduledoc """
   Read-only product evidence for the dashboard's bounded inspection contract.

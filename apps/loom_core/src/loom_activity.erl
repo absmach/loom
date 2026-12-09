@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% A synchronous, single-writer stream per attempt. Raw records never enter a
 %% service mailbox or the store. Host code is trusted; this is not a BEAM sandbox.
 -module(loom_activity).

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Owned SSD-backed PostgreSQL fixtures shared by PG-6 operating/load gates."""
 import json
 import os

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Shared CLI/MCP adapter. Public HTTP contracts only; no scheduler or implicit retries."""
 import json
 import os

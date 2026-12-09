@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Controlled restore across independent stores. Evidence is host-verified.
 -module(loom_recovery).
 -include_lib("loom_store/include/loom_store.hrl").

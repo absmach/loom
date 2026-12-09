@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Airlock.GatewayHost do
   @moduledoc """
   Airlock host and fenced attempt authorizer for a named Loom gateway bridge.

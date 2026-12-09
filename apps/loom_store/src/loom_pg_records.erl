@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Private record projections. SQL identifiers come only from this fixed catalogue.
 -module(loom_pg_records).
 -include("loom_store.hrl").

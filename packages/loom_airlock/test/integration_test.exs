@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Airlock.IntegrationTest do
   use ExUnit.Case, async: false
   alias Loom.Client.Worker.{Journal, Runtime}

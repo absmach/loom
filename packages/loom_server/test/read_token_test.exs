@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.ReadTokenTest do
   # Run read tokens let a browser read one run and its stream, nothing else;
   # CORS admits only configured origins.

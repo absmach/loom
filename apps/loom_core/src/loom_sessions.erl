@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Host-declared conversation/request correlation. No authority or accounting is
 %% inherited between members, parents or children. All reads are scope-local.
 -module(loom_sessions).

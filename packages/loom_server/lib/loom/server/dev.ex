@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.Dev do
   @moduledoc """
   A local development server: one command, no database, no credentials to set up.

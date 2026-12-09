@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Opt-in, ephemeral API measurements. Fixed keys only; no payloads, callbacks,
 %% background processes or durable writes on the observation path.
 -module(loom_telemetry).

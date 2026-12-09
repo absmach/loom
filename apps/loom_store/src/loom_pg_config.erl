@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Trusted host configuration only. No environment/URL parsing or secret logging.
 -module(loom_pg_config).
 -export([validate/1, connection/1]).

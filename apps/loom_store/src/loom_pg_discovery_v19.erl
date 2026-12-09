@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Schema 19 adds the per-run discovery columns (history_floor, archived,
 %% retry_scheduled). New writes fill them from the record; this backfills runs
 %% written before the upgrade. Runs inside the migration transaction.

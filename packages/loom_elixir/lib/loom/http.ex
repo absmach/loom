@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.HTTP do
   @moduledoc """
   A built-in operation that makes one HTTP request to a destination the host

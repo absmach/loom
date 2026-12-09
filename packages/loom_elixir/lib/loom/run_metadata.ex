@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.RunMetadata do
   @moduledoc """
   A run's mutable metadata from inside an embedded operation: a small JSON object

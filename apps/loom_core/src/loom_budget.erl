@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Integer microunit accounting. Attempts own both reservations and verified usage.
 %% A completed operation without verified usage does not mean zero cost.
 -module(loom_budget).

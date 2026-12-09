@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Type declarations for loom-sdk/testing.
 import type { Client, Context, Json } from "./index.js";
 

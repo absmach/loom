@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Steps waiting for room under the instance's limits of outstanding operations
 %% (`capacity => #{when_full => wait}`; otherwise such a step is refused).
 %%

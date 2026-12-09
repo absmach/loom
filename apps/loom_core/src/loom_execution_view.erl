@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Authorized cohort projection. Durable step states and ephemeral local leases
 %% have separate observation times; neither proves remote executor health.
 -module(loom_execution_view).

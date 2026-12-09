@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 if System.get_env("LOOM_PG6_FIXTURE") == "1" do
   Code.require_file("pg6_database.exs", __DIR__)
   Code.require_file("pg6_trace.exs", __DIR__)

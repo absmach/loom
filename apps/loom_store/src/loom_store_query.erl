@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Private read-only records for collection projections. These must never be used
 %% for commands, detailed snapshots or dispatch. Keep original records untouched.
 -module(loom_store_query).

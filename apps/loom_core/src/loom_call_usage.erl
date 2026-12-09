@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Stable provider-call reservations within an already admitted remote attempt.
 %% Worker evidence is authorized before capture; unknown calls retain liability.
 %%

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Read-only authoring discovery. Module/options/policy configuration never leave
 %% the instance. Every page rechecks the collection and individual operation.
 -module(loom_authoring).

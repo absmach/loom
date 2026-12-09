@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Span do
   @moduledoc """
   Explicit, host-redacted model/tool timing for the current executing attempt.

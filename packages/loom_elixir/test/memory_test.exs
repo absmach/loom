@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomMemoryTest do
   # Keyed durable state: journaled code reads and writes memory that outlives runs.
   use ExUnit.Case, async: false

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Durable pause of one workflow definition name within a scope.
 %%
 %% `mode: hold` (default): new top-level submissions and scheduled occurrences

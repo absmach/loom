@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Stage and project a verified legacy archive into an inactive PostgreSQL target."""
 import argparse
 import json

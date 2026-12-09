@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Immutable host-declared lineage, committed with the child's submission.
 %% Children execute independently; these links imply no join/cancel/cost rollup.
 -module(loom_child_runs).

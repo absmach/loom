@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomRescheduleTimerTest do
   # An operator moves the timer of a sleeping or waiting step.
   use ExUnit.Case, async: false

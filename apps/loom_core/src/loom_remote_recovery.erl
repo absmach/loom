@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% What a restarted instance does with a run that was active when it stopped.
 %%
 %%   * `reattach` (opt-in `remote.recovery`): every step is remote and every

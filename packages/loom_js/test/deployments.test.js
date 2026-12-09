@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Deploying workflows to a running dev server (set LOOM_DEV_URL; see scripts/check_python_worker.py).
 import { test } from "node:test";
 import assert from "node:assert/strict";

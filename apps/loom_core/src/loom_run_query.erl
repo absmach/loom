@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Queries: read live state from the code of a running step, by name, without
 %% changing the run (Temporal's workflow queries). The step registers handlers in
 %% code (`ctx.onQuery(name, fn)`); a caller asks; the remote worker holding the

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Host SQL and receipts share one borrowed connection. Contexts are process-local,
 %% callback-scoped capabilities. Never retry a host callback automatically.
 -module(loom_pg_host_tx).

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomStepCacheTest do
   # The cross-run cache on the virtual clock: journaled calls and whole steps
   # reuse a result recorded by an earlier run with the same input, per scope and

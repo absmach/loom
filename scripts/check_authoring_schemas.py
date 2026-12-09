@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Structural schema conformance; native graph checks are tested by the SDK suite."""
 import copy
 import json

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Qualify path + commit-pinned Git SDK consumption without coding applications.
 
 Creates an isolated local Git snapshot of the current engine/SDK sources, builds

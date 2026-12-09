@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Read-only retained attempt discovery. Caller authorizes and supplies records
 %% from one store snapshot. No operation payload, log or inferred interval escapes.
 -module(loom_attempt_history).

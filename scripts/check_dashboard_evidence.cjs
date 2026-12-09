@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Read-only UX-07 checks against the deterministic dashboard fixture.
 const {chromium} = require('../packages/loom_dashboard/node_modules/playwright');
 const assert = require('node:assert/strict');

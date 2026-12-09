@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Disposable PG-1 development service. No connection to the dashboard preview.
 services:
   postgres:

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Alerts do
   @moduledoc """
   Built-in alert channels for workflow notifications: Slack, PagerDuty, signed

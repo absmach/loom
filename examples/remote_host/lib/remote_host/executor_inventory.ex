@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule RemoteHost.ExecutorInventory do
   @moduledoc "Read-only authenticated receiver health; no outbox delivery or effect inspection."
   @behaviour Loom.ExecutorInventory

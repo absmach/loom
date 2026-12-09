@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.HTTP.Client do
   @moduledoc false
   # One HTTP/1.1 request per call, on its own connection: no hidden retries or

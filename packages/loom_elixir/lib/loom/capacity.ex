@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Capacity do
   @moduledoc "Build an exact revision-bound command for the shared local worker ceiling."
 

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Separate service process for S7 qualification only. Never use this permissive
 # policy or fixture credential file for a production service.
 "1" = System.fetch_env!("LOOM_S7_QUALIFICATION")

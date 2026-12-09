@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Declarative conditions, shared by step `run_if`, event-trigger filters, waits for
 %% events in code and `cancel_on` filters. A condition reads one key path of a JSON
 %% value and applies exactly one operator; it never calls host code.

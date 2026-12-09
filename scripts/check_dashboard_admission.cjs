@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Read-only checks. The disposable runner supplies previously created hold identities.
 const {chromium} = require('../packages/loom_dashboard/node_modules/playwright');
 const assert = require('node:assert/strict');

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomDeploymentsTest do
   # Versions and operations deployed to a running instance (Loom.Deployments, ADR 0014).
   use ExUnit.Case, async: false

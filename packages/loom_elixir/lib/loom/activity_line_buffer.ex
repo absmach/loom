@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Activity.LineBuffer do
   @moduledoc """
   Bounded UTF-8 line framing for process adapters. Complete lines (without newline)

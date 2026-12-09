@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Validate a reviewed activation package. Review authenticity is operator-attested.
 
 No network calls, arbitrary commands, or provider side effects. All paths are

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Offline SELECT-only reader. No instance handle, ownership or runtime callbacks.
 -module(loom_pg_read).
 -export([get/4]).

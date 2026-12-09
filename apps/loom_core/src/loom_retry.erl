@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Automatic retry with bounded exponential backoff after a definite failure.
 %% Only a correlated `failed` result is eligible: from a read-only or idempotent
 %% operation, or from a billable one whose host registration sets

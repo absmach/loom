@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Code do
   @moduledoc """
   Coding workflows built on the public Loom SDK. The host owns supervision and

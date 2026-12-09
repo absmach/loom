@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Frozen schema-6 backfill. Select only discovery fields from tagged v1 payloads;
 %% unrelated host atoms are not loaded or interned, and payload bytes stay intact.
 -module(loom_pg_pending_v6).

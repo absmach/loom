@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Accounting-only adjustments. Preserve the original settlement and all effect
 %% evidence; authorize outside retryable transactions, then compare the snapshot.
 -module(loom_usage_correction).

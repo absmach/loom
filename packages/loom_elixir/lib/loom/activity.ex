@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Activity do
   @moduledoc """
   Opt-in, bounded activity emitted synchronously by the executing operation.

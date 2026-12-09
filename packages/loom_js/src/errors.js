@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Errors shared by the client, the stream reader and the worker.
 
 /** A request Loom answered with an error. `code` is Loom's error code. */

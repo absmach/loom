@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Qualify recurring occurrences at both submission crash windows and full restore.
 
 Uses four disposable local VMs and deterministic operations; no providers, live

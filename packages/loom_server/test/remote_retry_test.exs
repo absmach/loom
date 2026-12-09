@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.RemoteRetryTest do
   use ExUnit.Case, async: false
   alias Loom.Client.Worker, as: W

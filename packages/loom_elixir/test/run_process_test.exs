@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomRunProcessTest do
   # Every active run has a process driving it, and one that crashes takes no
   # other run with it.

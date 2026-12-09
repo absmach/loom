@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Bounded batch-2 checks, two cold VMs and one owned PostgreSQL database."""
 import argparse
 from postgres_persistent import PersistentPostgres, ROOT, HOST

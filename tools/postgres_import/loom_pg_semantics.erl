@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Pinned native-v1 structural semantics. Host receipt authenticity is a separate gate.
 -module(loom_pg_semantics).
 -include_lib("loom_store/include/loom_store.hrl").

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.RemoteRecoveryTest do
   # Autonomous recovery over the worker protocol: an uncertain effect left open by a
   # lost remote attempt is settled by the next attempt's reconcile check, or fails

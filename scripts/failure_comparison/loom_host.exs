@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Loom service for the failure comparison (run from packages/loom_server with
 # PORT and REVOKE_FILE set). Documented defaults: in-memory storage, 30 s lease,
 # no recovery options. The policy denies the starter's `execute` once

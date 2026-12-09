@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Worker versioning. Remote workers report a `build_id` with discovery and claims.
 %% An operator names the scope's current build; a run submitted while one is set
 %% is pinned to it (workflow `worker_build`), and every remote attempt of a pinned

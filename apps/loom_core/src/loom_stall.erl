@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Stalled-run notifications (`run_stalled`): a run that waits for an approval, a
 %% signal or message, or stays active, longer than the host's thresholds.
 %%

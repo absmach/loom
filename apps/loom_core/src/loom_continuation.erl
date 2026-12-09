@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Explicit continuation of never-dispatched work after verified completion.
 %% Retry additionally requires a verified, host-authorized retry-safe certificate.
 -module(loom_continuation).

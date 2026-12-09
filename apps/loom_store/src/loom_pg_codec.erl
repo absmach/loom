@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Versioned, bounded lossless native-term envelope. No ETF/executable terms.
 %% Binary keys differ from atom keys; arbitrary binary/NUL data is base64 encoded.
 -module(loom_pg_codec).

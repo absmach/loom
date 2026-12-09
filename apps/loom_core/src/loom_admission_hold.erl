@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Explicit, durable admission holds. No dispatch or automatic retry. Old/default
 %% definitions retain fail-on-denial semantics; only admission_policy=suspend opts in.
 -module(loom_admission_hold).

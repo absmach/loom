@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomQueuedRepairTest do
   # Stores written by v0.2.0 can hold a queued attempt no step will dispatch:
   # a pause that landed as a step was admitted gave the step a second attempt

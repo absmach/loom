@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Connects the dashboard's live pages. Phoenix and LiveView are loaded before this
 // module, from the server's own dependencies.
 import {

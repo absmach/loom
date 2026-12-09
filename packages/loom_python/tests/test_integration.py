@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """End-to-end tests against a running Loom host (set LOOM_URL; see scripts/check_python_worker.py)."""
 
 import os

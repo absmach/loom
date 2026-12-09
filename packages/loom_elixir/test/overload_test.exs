@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomOverloadTest do
   # A store that sheds work (pool exhausted) must slow an instance down, never
   # stop it: clients see `unavailable` and retry; the engine's own work waits

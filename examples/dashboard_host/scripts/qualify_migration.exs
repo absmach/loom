@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Disposable PG-5 target only. No live URL, provider, automatic seeding or dispatch.
 "1" = System.fetch_env!("LOOM_PG_STAGING_TEST")
 "loom_pg5_migration" = System.fetch_env!("LOOM_PG_DATABASE")

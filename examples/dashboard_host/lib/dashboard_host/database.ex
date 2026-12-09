@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule DashboardHost.Database do
   @moduledoc "Explicit schema preparation shared by local launchers and the Compose release."
   def prepare(admin, runtime) do

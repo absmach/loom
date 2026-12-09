@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.MCP do
   @moduledoc """
   Workflows as MCP tools: `POST /v1/mcp` speaks the Model Context Protocol

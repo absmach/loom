@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Replay checking: run a handler's current code against a recorded step of a
 real run, with no effects, before deploying a change to it.
 

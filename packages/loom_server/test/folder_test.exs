@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.FolderTest do
   # One folder of workflow JSON and operations.json, for every server that serves it.
   use ExUnit.Case, async: true

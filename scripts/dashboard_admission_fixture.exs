@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Only the isolated PostgreSQL validation runner invokes this file.
 "1" = System.fetch_env!("LOOM_PG_DASHBOARD_TEST")
 true = String.ends_with?(System.fetch_env!("LOOM_PG_DATABASE"), "_browser")

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # An action the engine does not list (loom_authorization:actions/0) fails the suite.
 Application.put_env(:loom_core, :strict_actions, true)
 

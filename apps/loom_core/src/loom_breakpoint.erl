@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Step breakpoints: a run pauses by itself when it reaches one, for an operator
 %% to look at what it is about to do, then unpause it (it goes on) or rewind it.
 %%

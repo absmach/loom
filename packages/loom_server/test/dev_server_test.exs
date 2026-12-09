@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.DevServerTest do
   # The development server: workflow JSON files in, in-memory runs, dev tokens and
   # a virtual clock that HTTP can advance.

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Which alert channels already received a notification, so a delivery retried
 %% because another channel failed does not post twice. Node-local and in memory:
 %% after a node restart a retry may repeat a channel (delivery stays at least

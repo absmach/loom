@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Bad-deploy recovery reads (loom_store:build_runs/6, build_children/3,
 %% existing_runs/2) answer the same on every store. postgres/1 runs from
 %% loom_pg_store_tests.

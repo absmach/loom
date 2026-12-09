@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Synthetic control-plane drill on the runner's owned disposable database.
 # These fabricated review digests are NOT real provider or history evidence.
 "1" = System.fetch_env!("LOOM_S7_QUALIFICATION")

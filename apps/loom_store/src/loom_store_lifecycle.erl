@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Bounded storage primitives. No authorization or external archive IO here.
 -module(loom_store_lifecycle).
 -include("loom_store.hrl").

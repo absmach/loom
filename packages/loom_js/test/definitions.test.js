@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Workflow definitions built in code (no server needed).
 import { test } from "node:test";
 import assert from "node:assert/strict";

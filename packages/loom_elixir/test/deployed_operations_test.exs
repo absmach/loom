@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomDeployedOperationsTest do
   # Operations added to a running instance (loom_operations, ADR 0014).
   use ExUnit.Case, async: false

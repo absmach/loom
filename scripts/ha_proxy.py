@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Qualification-only TCP fault proxy; each proxy owns only its node's connections."""
 import socket
 import socketserver

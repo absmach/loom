@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Absolute, unverified counters for one attempt. Generic names/units only.
 %% The retained report shares the attempt's activity row but not its rolling list.
 -module(loom_measurements).

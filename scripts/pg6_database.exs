@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Explicit administrative setup for uniquely-owned PG-6 databases.
 "1" = System.fetch_env!("LOOM_PG6_FIXTURE")
 

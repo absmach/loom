@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Host-reported inventory. No scheduling, probing, durable health or inference
 %% from attempts. The host owns observation collection and executor identity.
 -module(loom_executor_view).

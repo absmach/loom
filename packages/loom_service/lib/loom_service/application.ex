@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomService.Application do
   @moduledoc """
   Runs `Loom.Server.Service` with the dashboard as the whole release. When the server stops, because the

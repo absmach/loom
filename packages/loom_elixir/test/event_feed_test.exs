@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomEventFeedTest do
   # The event feed is filtered, counted and paged by the store: the rows are
   # exactly each run's own events, within scope and read authority, and paging,

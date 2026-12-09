@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Durable remote-worker mailbox. Never reassign an uncertain execution.
 -module(loom_remote).
 -include_lib("loom_store/include/loom_store.hrl").

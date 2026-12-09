@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Optional host catalogs. These reports do not register workflows, place work,
 %% probe Airlock, or claim that an external resource has been stopped.
 -module(loom_resource_view).

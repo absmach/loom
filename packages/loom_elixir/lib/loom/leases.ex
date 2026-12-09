@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Leases do
   @moduledoc """
   Resource fencing handshake. Prepare returns a pending fence. The product store

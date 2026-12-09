@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """PG-6.1 functional PostgreSQL release qualification on one unchanged candidate.
 
 Uses only disposable databases and local fake workers. Child gates own and clean

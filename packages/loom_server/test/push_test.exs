@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.PushTest do
   # Loom invokes an HTTP endpoint per remote attempt. The test endpoint verifies
   # the Standard Webhooks signature itself and calls back with the attempt token.

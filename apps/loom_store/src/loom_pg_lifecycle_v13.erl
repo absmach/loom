@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Backfill only the already encoded scope; never decode host operation payloads.
 -module(loom_pg_lifecycle_v13).
 -export([migrate/1]).

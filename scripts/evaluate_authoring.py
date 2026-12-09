@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Prepare and run frozen independent-client authoring trials; never infer missing metrics.
 
 Execution requires explicit model identities, a host-enforced billing cap and trusted

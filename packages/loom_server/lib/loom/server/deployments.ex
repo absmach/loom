@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.Deployments do
   @moduledoc """
   Deploying workflows over HTTP (`deployments: true` on `Loom.Server`), so that an

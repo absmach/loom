@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.ExecutorInventory do
   @moduledoc """
   Host-owned, read-only executor observations. Configure `executor_inventory:` with

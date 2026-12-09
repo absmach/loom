@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Stores written by v0.2.0 can hold a queued attempt nothing will dispatch: a
 %% pause that landed as a step was admitted gave the step a second attempt and
 %% left the first queued for good (fixed in the scheduler's admission). Such an

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule DashboardHost.ServiceResources do
   @moduledoc "Read-only catalog of explicit demo templates; no simulated Airlock resources."
   @behaviour Loom.ServiceResources

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.Catalogue do
   @moduledoc false
   # The workflow versions a credential may start: the host's own (`:workflows`) and

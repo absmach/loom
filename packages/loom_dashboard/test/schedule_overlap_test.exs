@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Dashboard.ScheduleOverlapTest do
   use ExUnit.Case, async: true
   import Phoenix.LiveViewTest

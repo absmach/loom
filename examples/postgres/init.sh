@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 set -eu
 # Values enter psql via quoted variables; never interpolate a password into SQL.
 psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --set=ON_ERROR_STOP=1 <<'SQL'

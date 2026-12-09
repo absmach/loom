@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Read-only capacity evidence for a previously authorized workflow cohort.
 %% Attempts remain the source of truth; this projection never changes admission.
 -module(loom_reservation_view).

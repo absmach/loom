@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """OpenAI Agents SDK adapter: journal model calls, tool calls and MCP tool calls.
 
 Inside a Loom worker handler, an agent run built with the OpenAI Agents SDK

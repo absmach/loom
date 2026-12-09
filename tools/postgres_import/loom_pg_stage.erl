@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Admin-only archive staging. No activation, native term decoding or dispatch.
 -module(loom_pg_stage).
 -export([install/1, register/4, chunk/4, status/2]).

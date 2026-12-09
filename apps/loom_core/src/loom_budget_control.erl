@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Durable cumulative microunit ceiling; disabled is explicit, never a reset.
 %% Admission reads this setting in its reservation transaction, including when disabled.
 -module(loom_budget_control).

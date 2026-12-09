@@ -1,5 +1,8 @@
 #!/usr/bin/env escript
 %%! +S 2:2
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 -mode(compile).
 main([Root])->
     ok=code:add_paths(filelib:wildcard(filename:join(Root,"_build/default/lib/*/ebin"))),

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule DashboardHost.Endpoint do
   use Phoenix.Endpoint, otp_app: :dashboard_host
 

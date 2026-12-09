@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomRunMetadataTest do
   # Mutable run metadata: steps and the application set and delete keys while the
   # run works; clients read them in the run projection.

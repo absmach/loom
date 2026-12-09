@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Evaluated by a fresh Git consumer's packaged release against a disposable database.
 "1" = System.fetch_env!("LOOM_PG_EMBEDDED_TEST")
 "loom_pg4_embedded_release" = System.fetch_env!("LOOM_PG_DATABASE")

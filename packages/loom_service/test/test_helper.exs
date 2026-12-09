@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # The application itself starts the durable server from the environment, so the tests
 # start only what it depends on (the `test` alias in mix.exs).
 Application.put_env(:loom_core, :strict_actions, true)

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """The journal API a handler uses inside one claimed attempt."""
 
 from __future__ import annotations

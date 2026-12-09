@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomUncertainReconcileTest do
   # The ways out of a run suspended on an uncertain attempt: the operator
   # inspects it, then retries (only on safely_retryable evidence), or ends the

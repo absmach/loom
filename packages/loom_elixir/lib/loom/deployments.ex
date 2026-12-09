@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Deployments do
   @moduledoc """
   Workflow versions and operations deployed to a running instance, kept in its

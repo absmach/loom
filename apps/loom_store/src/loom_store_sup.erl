@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %%%-------------------------------------------------------------------
 %% @doc loom_store top level supervisor.
 %% @end

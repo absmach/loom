@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Dashboard.SearchBulk do
   @moduledoc false
   # Act on every run the list's current filters select (Loom.bulk_select/3):

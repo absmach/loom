@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule RemoteHostTest do
   use ExUnit.Case, async: false
   alias RemoteHost.{Receiver, Sender, Wire}

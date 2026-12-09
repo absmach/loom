@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Read-only UX-09 journeys. Synthetic sandbox reports are installed only by the disposable fixture.
 const {chromium}=require('../packages/loom_dashboard/node_modules/playwright');
 const assert=require('node:assert/strict');

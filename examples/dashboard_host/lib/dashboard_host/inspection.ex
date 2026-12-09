@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule DashboardHost.Inspection do
   @moduledoc "Bounded non-coding evidence from the exact authorized attempt output."
   def fetch(access, target) do

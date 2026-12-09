@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomRemoteLapseTest do
   # A remote worker that claims an attempt and disappears before starting it
   # never had permission to execute: when its lease lapses, the claim is

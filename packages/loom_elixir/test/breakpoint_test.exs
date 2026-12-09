@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomBreakpointTest do
   # A run pauses by itself at a breakpoint: before a step, or before a journaled
   # call; unpausing goes on and the breakpoint is used up.

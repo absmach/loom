@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.CapacityWaitTest do
   # `capacity: %{when_full: :wait}`: steps beyond the limits of outstanding operations
   # wait for room instead of being refused.

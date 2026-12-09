@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Replay checking: run a journaled step's code again, as it is now, against
 %% what a recorded attempt of a real run journaled, with no effects and nothing
 %% written. Each journal request the code makes is answered from the recorded

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Qualify the PostgreSQL remote example in disposable sender/receiver databases."""
 import sys
 import tempfile

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Derived ownership keys only; lifecycle/reservation rules belong to core.
 -module(loom_store_execution_index).
 -include("loom_store.hrl").

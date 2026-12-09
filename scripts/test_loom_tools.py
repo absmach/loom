@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Protocol, authority and replay tests; no model or provider calls."""
 import contextlib
 import io

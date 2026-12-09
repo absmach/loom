@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Offline dashboard migration, frozen verification, activation and abort rehearsal."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Authoring do
   @moduledoc """
   Workflow authoring v1. JSON decoding and structural schemas share the

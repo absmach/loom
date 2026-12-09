@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Client.Worker.Journal do
   @moduledoc """
   Bounded JSON command journal for a single Linux worker runtime. An OS flock

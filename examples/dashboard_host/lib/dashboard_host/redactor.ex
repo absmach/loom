@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule DashboardHost.Redactor do
   @behaviour Loom.Activity
   # Only this deterministic fixture's fixed output is admitted. Production hosts

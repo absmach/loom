@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% The engine's clock. `now_ms/0` is wall-clock time in milliseconds, and
 %% `send_at/3` delivers a message when that clock reaches an absolute time: every
 %% sleep, wait timeout, retry backoff, flow release, step timeout and run deadline

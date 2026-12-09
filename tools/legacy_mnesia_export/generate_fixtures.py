@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Offline-only fixture regeneration with the pinned pre-removal runtime and OTP 29.
 
 Never reads a running deployment. Requires existing cached Mix/rebar dependencies.

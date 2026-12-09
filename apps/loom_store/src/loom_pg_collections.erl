@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Physical PostgreSQL representation only. The native record contract keeps
 %% complete lists/maps, hydrated in the parent's fenced transaction snapshot.
 -module(loom_pg_collections).

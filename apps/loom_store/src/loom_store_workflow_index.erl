@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Derived creation keys only. This storage helper never interprets lifecycle
 %% state or grants authority; native queries authorize every returned workflow.
 -module(loom_store_workflow_index).

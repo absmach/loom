@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Sagas: undo the work of a run that does not finish.
 %%
 %% An operation step may declare `compensate => #{operation, operation_version,

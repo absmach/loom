@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Run scores: numbers that say how good a run's result was, for agents whose
 %% runs can complete and still be wrong. Journaled code scores its own run (a
 %% `score` journal entry, recorded once), and evaluators or people score a run

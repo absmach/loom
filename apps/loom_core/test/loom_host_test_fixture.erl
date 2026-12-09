@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Shared pure envelopes and bounded child-VM collection for SQL tests.
 -module(loom_host_test_fixture).
 -export([envelope/1, child_result/2]).

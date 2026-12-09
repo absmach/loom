@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Client.Subscription do
   @moduledoc """
   Linked, acknowledged SSE page consumer with bounded buffering and GET reconnects.

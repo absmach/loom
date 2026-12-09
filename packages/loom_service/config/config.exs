@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 import Config
 
 # Requests and page events are not logged: they carry tokens, sessions and run data.

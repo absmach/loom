@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule RemoteHost do
   @moduledoc "An isolated example embedding Loom with a durable authenticated receiver adapter."
   def context,

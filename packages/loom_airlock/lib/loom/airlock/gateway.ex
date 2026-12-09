@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Airlock.Gateway do
   @moduledoc """
   Durable Airlock gateway host backed by Loom's stable-call ledger and a bounded

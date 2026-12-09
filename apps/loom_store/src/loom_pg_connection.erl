@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% PG-1 internal connection primitives, not an enabled workflow backend.
 -module(loom_pg_connection).
 -export([open/1, start_link/1, configure/2, reset/2, query/3]).

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Keyed durable state ("agent memory"): JSON values that outlive runs, kept per
 %% scope in named stores and addressed by key, for example a user's preferences or
 %% what an agent learned about a customer.

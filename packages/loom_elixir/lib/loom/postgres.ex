@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Postgres do
   @moduledoc """
   Explicit PostgreSQL setup for host-owned Loom instances.

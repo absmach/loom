@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Code.Workflow do
   @moduledoc "A finite coding DAG. Repairs are explicit steps, with a host-selected bound."
   @stages ~w(workspace plan code validate review candidate publish)

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """A test kit for workers: run a workflow against a local Loom dev server with the
 handlers under test, in this process, and inspect what happened.
 

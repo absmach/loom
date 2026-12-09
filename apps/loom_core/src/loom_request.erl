@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Synchronous request/response with a running workflow. A journaled step waits in
 %% code (`ctx.wait(key, name, timeout)`); a caller's request is delivered as that
 %% wait's signal, and the caller then waits for the step to answer with

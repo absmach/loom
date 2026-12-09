@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Mix.Tasks.Loom.Dev do
   use Mix.Task
   @shortdoc "Author, test, deploy and inspect Loom workflows"

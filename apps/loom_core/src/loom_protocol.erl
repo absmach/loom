@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Version 1 native contracts. Pure validation, never authorization or dispatch.
 %% Schema keys/enums are fixed atoms; opaque input/output objects use binary keys.
 -module(loom_protocol).

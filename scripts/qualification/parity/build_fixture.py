@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Create the explicitly synthetic boundary corpus; never relabel as history."""
 import json
 import base64

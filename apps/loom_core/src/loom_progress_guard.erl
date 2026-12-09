@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Generic fixed-DAG repair admission. Hosts attest domain evidence; the engine
 %% counts durable admissions and compares opaque fingerprints, never domain text.
 -module(loom_progress_guard).

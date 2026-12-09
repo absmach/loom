@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Resume the retained signed delivery after the host process has restarted.
 const {chromium} = require('../packages/loom_dashboard/node_modules/playwright');
 const assert = require('node:assert/strict');

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.Credentials do
   @moduledoc """
   Rotatable file-backed credential resolver for a trusted deployment host.

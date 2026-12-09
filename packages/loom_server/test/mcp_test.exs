@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.MCPTest do
   # Workflows as MCP tools over Streamable HTTP: listing, typed calls, input
   # validation as tool errors, long runs read later, and retry deduplication.

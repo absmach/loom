@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomService.Dashboard.Access do
   @moduledoc """
   What the signed-in person sees and may do in the dashboard. The engine asks

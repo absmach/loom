@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomPauseTest do
   # Pausing one run: no new attempt starts, a running journaled step stops at
   # its next call, and unpausing resumes it without repeating recorded calls.

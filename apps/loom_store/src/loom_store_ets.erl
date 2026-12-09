@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Ephemeral storage. Legacy calls retain named tables for standalone tests;
 %% explicit handles use unnamed tables owned by the calling instance supervisor.
 -module(loom_store_ets).

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule SampleWorker.Operation do
   @moduledoc "Deterministic local result with a durable receipt for recovery. Calls no provider."
   def execute(envelope, control, options) do

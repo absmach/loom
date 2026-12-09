@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Discovery reads (loom_store:discovery_runs/3, discovery_events/2) answer the
 %% same on every store: run flags without decoding runs, and the event feed
 %% filtered, counted and paged by the store. postgres/1 runs from

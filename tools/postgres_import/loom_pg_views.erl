@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Compare the real native read projections over two immutable offline snapshots.
 -module(loom_pg_views).
 -include_lib("loom_store/include/loom_store.hrl").

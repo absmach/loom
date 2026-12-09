@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% The operations an instance can run: those its host configured at start, and
 %% those deployed since (ADR 0014). The host's always win, so a deployment can
 %% never replace code the host trusts.

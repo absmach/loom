@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% One explicitly authorized delayed retry per workflow. No inferred retries or
 %% recurring policy: a due request is consumed once or records a blocked outcome.
 -module(loom_retry_schedule).

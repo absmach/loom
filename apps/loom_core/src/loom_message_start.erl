@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Message-with-start (Temporal's signal-with-start, on the run inbox): send a
 %% message to the active run started under a caller's `key`, or start that run and
 %% queue the message for it, in one call. A chat or ticket ID keeps one live

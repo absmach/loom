@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Disposable qualification support. Never loaded by the running host.
 defmodule DashboardHost.TestDatabase do
   @databases ~w(loom_pg4_dashboard_test loom_pg4_dashboard_retention loom_pg4_dashboard_recovery loom_pg4_dashboard_retry loom_pg4_dashboard_scheduled_retry loom_pg4_dashboard_repair loom_pg4_dashboard_recurring loom_pg4_dashboard_browser loom_pg4_dashboard_lifecycle loom_pg4_dashboard_package)

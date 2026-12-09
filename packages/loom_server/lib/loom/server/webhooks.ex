@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.Webhooks do
   @moduledoc """
   Inbound webhooks: third-party services POST to `/v1/webhooks/:name`, Loom checks

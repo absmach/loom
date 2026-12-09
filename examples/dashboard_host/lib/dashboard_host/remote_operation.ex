@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule DashboardHost.RemoteOperation do
   @moduledoc """
   Deterministic asynchronous adapter fixture. A host-owned task simulates remote

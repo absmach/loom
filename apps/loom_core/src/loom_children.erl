@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Native child orchestration. Intent is committed before child submission;
 %% deterministic command identity resolves lost replies without duplicate children.
 -module(loom_children).

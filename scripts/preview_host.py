@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Configure or run the PostgreSQL preview host (foreground, no schema changes)."""
 import argparse
 import fcntl

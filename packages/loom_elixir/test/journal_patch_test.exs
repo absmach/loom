@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomJournalPatchTest do
   # Code patch markers: a journaled step's code changes while runs are in flight.
   use ExUnit.Case, async: false

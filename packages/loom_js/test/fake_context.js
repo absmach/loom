@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // An in-memory journal with Loom's step semantics, for adapter tests without a
 // server: a completed key returns its record, a changed input is a divergence,
 // and an error inside the step leaves the entry open.

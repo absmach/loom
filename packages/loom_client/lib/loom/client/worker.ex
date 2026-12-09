@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Client.Worker do
   @moduledoc """
   Engine-independent worker protocol. Uses a separate worker credential.

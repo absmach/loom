@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.WaitpointHttpTest do
   # POST /v1/waitpoints/:token completes a waitpoint without a credential.
   use ExUnit.Case, async: false

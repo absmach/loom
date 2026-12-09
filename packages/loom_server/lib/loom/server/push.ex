@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.Push do
   @moduledoc """
   Push endpoints: Loom invokes an HTTPS function for each remote attempt, so no

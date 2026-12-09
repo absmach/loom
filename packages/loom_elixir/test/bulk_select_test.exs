@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomBulkSelectTest do
   # Bulk actions on the runs a search selects: a preview, bounded batches whose
   # targets are fixed when first accepted, and the ordinary per-run command for

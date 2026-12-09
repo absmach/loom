@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Optional browser check after `npm ci` in packages/loom_dashboard.
 const { chromium } = require("../packages/loom_dashboard/node_modules/playwright");
 const assert = require("node:assert/strict");

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Host policy resolves current authority; engine configuration never grants it.
 -module(loom_authorization).
 -export([check/4, actions/0]).

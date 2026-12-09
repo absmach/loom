@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Generic workflow data and projections, used by the existing project owner.
 %% Lifecycle state and its ordered event are committed together.
 -module(loom_workflow).

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Execute reviewed recordings through Atomic legacy and Loom paths on owned databases."""
 import argparse
 import copy

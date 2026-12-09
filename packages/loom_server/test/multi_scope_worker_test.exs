@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.MultiScopeWorkerTest do
   # A worker credential may serve several exact scopes: it names one per call, the server checks
   # it was granted, and native policy still authorizes every call in that scope.

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomAlertsTest do
   # Built-in alert channels against a local HTTP receiver: Slack, PagerDuty and a
   # signed webhook, email through a host function, routing, and retries that do

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Dashboard do
   @moduledoc """
   LiveView dashboard for a host-owned Loom instance. Actions are opt-in.

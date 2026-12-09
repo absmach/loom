@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Durable remote admission. All claim decisions execute under the store writer lock.
 -module(loom_pool).
 -include_lib("loom_store/include/loom_store.hrl").

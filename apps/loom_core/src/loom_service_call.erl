@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Service calls: a step that runs a workflow another team exposes, in that
 %% team's scope and under that team's authority (Temporal Nexus-style).
 %%

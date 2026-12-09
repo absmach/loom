@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 -module(loom_lifecycle).
 -include_lib("loom_store/include/loom_store.hrl").
 -export([request/4,policy/2,admission/2,digest/1,id/1]).

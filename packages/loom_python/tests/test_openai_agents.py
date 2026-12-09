@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """OpenAI Agents SDK adapter: a second attempt replays model, tool and MCP results
 from the journal instead of calling them again. Skipped without openai-agents."""
 

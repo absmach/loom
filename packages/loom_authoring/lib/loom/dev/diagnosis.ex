@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Dev.Diagnosis do
   @moduledoc "Read-only explanations grounded in the authorized run snapshot."
   def explain(snapshot) do

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% A persistent owner in an independent BEAM VM, controlled through peer stdio.
 -module(loom_pg_owner_fixture).
 -behaviour(gen_server).

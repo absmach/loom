@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Stream do
   @moduledoc """
   A run's durable output stream: progress, partial results or model tokens for

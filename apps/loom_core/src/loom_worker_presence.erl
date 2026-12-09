@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Ephemeral fleet observations. Presence is never execution authority.
 %% Monotonic expiry, bounded rows and non-renewing replay keep diagnostics honest.
 -module(loom_worker_presence).

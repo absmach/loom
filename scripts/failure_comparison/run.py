@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Run the failure comparison (docs/internal/comparison-draft.md).
 
     python3 scripts/failure_comparison/run.py --system loom --output /tmp/cmp

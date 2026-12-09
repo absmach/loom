@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule DashboardHost.RunControlsTest do
   # Pause, unpause and rewind from the run page, and pausing every run a list
   # search selects, through the dashboard against a real Loom instance.

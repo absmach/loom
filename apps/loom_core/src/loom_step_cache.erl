@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Cross-run result cache: a step or a journaled call whose input matches one
 %% recorded by an earlier run (in the same scope, within its TTL) gets that
 %% result back without running.

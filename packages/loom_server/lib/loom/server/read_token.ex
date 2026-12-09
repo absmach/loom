@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.ReadToken do
   @moduledoc """
   Run read tokens: short-lived bearer tokens that let a browser read the runs they

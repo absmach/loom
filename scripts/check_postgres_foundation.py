@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """PG-1 real database qualification. Creates/removes only its unique Compose project.
 Never connects to the live dashboard, migrates Mnesia, or calls a model provider.
 """

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Delayed submissions. A run submitted with `start_at_unix_ms` (absolute) or
 %% `delay_ms` (from its creation) is stored `held` with a `delay` hold and
 %% starts nothing. The hold's start time is the run's next due time, which the

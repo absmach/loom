@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Journal.RetryAfter do
   @moduledoc """
   Raise inside a journaled call with a `retry:` policy when the provider said how

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Dashboard.Live do
   # Mounts are not logged: the host's session may carry a credential.
   use Phoenix.LiveView, layout: false, log: false

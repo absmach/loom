@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Code.Process do
   @moduledoc """
   Bounded local command execution. The Linux guard owns and reaps the entire

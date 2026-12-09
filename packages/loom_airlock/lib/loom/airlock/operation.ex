@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Airlock.Operation do
   @moduledoc """
   Airlock adapter for `Loom.Client.Worker.Runtime`. Required options: `:journal`

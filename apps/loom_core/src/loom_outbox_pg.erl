@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Opt-in HOST sender ledger for a qualified deduplicating/fencing receiver.
 %% No automatic dispatcher, network transport or workflow state changes.
 -module(loom_outbox_pg).

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% The codec only accepts existing atoms. A cold VM must load the shipped native
 %% vocabulary before reading retained state, not rely on prior command execution.
 %% The catalogue comes from trusted application metadata, never database values

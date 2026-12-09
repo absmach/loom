@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule ServiceHost.Fixture do
   @moduledoc "Deterministic fixture authority only. No shell, model, product write or production grants."
   def operations do

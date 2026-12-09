@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Telemetry do
   @moduledoc """
   Authorized Prometheus text exposition for Loom's opt-in native API telemetry.

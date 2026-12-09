@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Subscription do
   @moduledoc """
   Authorized cursor polling with one unacknowledged event page at a time.

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Verify the owned PG-7 preview on a temporary port; retain one smoke workflow.
 
 No database preparation, seeding, migration, reset, or selected-preview cutover.

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Reconcile after the instance's services have started, including after a
 %% one_for_all restart. Recovery never initializes or clears the shared store.
 -module(loom_instance_recovery).

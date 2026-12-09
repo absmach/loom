@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Normalize operational failures at public boundaries, never inside a retryable
 %% transaction. No command is replayed here and no SQL/vendor detail is exposed.
 -module(loom_api).

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Two fresh VMs. This proves a committed restore receipt survives loss of every
 # local cache, not provider stop evidence (no sandbox is created by this drill).
 "1" = System.fetch_env!("LOOM_S7_QUALIFICATION")

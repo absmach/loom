@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Operator-driven settlement of an interrupted checkpoint. Never executes work.
 -module(loom_restore_active).
 -include_lib("loom_store/include/loom_store.hrl").

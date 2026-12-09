@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Controlled by check_dashboard_load.py; only contacts its disposable fixture.
 const { chromium } = require('../packages/loom_dashboard/node_modules/playwright');
 const assert = require('node:assert/strict');

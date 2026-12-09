@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.InboxHttpTest do
   # A remote worker's step receives messages sent with POST /v1/runs/:run/messages:
   # one queued before it receives, one that wakes it while it waits.

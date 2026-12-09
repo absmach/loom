@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Optional count retention for the event stream, never recovery/accounting data.
 %% Called inside the workflow transition transaction; floor and deletion commit
 %% with the new revision/event. Existing workflows keep their persisted policy.

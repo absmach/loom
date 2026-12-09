@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.PlacementHttpTest do
   # Worker labels (required and preferred) and sticky placement of a run's steps
   # on the worker instance that ran its previous step.

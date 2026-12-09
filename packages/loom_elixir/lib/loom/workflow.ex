@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Workflow do
   @moduledoc """
   Builders for the versioned native workflow maps. Builders do not authorize work.

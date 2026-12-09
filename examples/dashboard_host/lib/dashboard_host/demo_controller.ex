@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule DashboardHost.DemoController do
   use Phoenix.Controller, formats: [:html]
   def index(conn, _), do: redirect(conn, to: "/loom/overview")

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Verify an offline legacy bundle without Mnesia, native code, or atom creation."""
 import argparse
 import base64

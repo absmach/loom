@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Read-only shell checks against a running preview; never creates or changes workflows.
 const { chromium } = require('../packages/loom_dashboard/node_modules/playwright');
 const assert = require('node:assert/strict');

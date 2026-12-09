@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 Code.require_file("database.exs", __DIR__)
 "loom_pg4_embedded_lifecycle" = database = System.fetch_env!("LOOM_PG_DATABASE")
 {:ok, _} = Application.ensure_all_started(:loom_elixir)

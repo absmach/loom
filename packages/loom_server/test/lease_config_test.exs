@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.LeaseConfigTest do
   # Remote leases are configurable per instance and per operation; claims and
   # heartbeats report the granted lease so workers renew in time.

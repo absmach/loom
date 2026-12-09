@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Payload encryption: an AES-256-GCM codec that SDKs apply to the values they send
 // Loom (step inputs and results, outputs, child inputs, stream data) and to the
 // values they read back, so Loom stores and serves only ciphertext. The same format

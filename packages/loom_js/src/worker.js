@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Discover, claim and run remote attempts for registered JavaScript handlers.
 
 import { LoomError, TransportError } from "./errors.js";

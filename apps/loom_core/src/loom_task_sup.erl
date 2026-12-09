@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Dynamic supervisor owning one loom_task process per task (PRD §21).
 %% Unnamed on purpose: PRD §21 puts one TaskSupervisor per ProjectSupervisor,
 %% so a single global-name registration would break multi-project concurrency

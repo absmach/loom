@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomEventWaitTest do
   # Running workflows correlated with published events: a journaled step waits in
   # code for a matching event, and `cancel_on` cancels a run when one arrives.

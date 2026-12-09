@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Code.FixtureAgent do
   @behaviour Loom.Code.Agent
   def execute(stage, request, options) do

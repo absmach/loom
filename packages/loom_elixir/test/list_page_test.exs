@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomListPageTest do
   # `totals: false`: pages of runs that read no further than they need show the same
   # runs, in the same order, as the list that computes totals of all of them.

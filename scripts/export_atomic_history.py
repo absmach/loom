@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Package reviewed legacy capture JSON as a sanitized, hash-bound replay corpus."""
 import argparse
 from pathlib import Path

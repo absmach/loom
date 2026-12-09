@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Invoked only against the disposable database owned by check_host_repair.py.
 [mode, path] = System.argv()
 Application.put_env(:dashboard_host, :seed, false)

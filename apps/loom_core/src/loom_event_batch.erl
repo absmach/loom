@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Event batching for event triggers. A trigger with `batch` collects matching
 %% events (per value of an optional payload `key` path) and starts one run for the
 %% batch when it holds `max_size` events or `timeout_ms` after its first event,

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule RemoteHost.Policy do
   @behaviour Loom.Authorization
   @impl true

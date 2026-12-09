@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Called only with scripts/check_host_recurring_schedule.py's disposable store.
 defmodule RecurringQualification.Policy do
   def authorize(:submit, _, _, %{table: table}) do

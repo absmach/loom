@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Fixture-local tracing; never enabled by an application or production config.
 defmodule PG6.Trace do
   def start(table) do

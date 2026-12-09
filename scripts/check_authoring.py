@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """AF1 deterministic development acceptance, entirely inside Loom.
 
 Creates fresh consumer examples and an isolated Compose project. Keeps all reports

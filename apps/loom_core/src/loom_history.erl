@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Current terminal outcomes grouped by finish time, not by creation cohort.
 %% This is a projection of retained workflow state, not an immutable event log.
 -module(loom_history).

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% A definition's optional `input_schema`: a strict subset of JSON Schema that
 %% every submission's input must satisfy, and that tool interfaces (MCP) publish
 %% so agents know what to send.

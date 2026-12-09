@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Exercise the local Compose stack; --restart also recreates this Loom stack.
 
 Leaves the stack, sample run and evidence in place. Never removes data volumes.

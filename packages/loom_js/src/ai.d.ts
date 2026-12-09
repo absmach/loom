@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Type declarations for loom-sdk/ai. Model and tool types are structural, so this
 // adapter needs no dependency on the `ai` package.
 import type { Context, Effect, EffectUncertain, Json } from "./index.js";

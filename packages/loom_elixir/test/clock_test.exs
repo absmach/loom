@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomClockTest do
   # Virtual time: sleeps, wait timeouts and deadlines pass when the clock is
   # advanced, or automatically while nothing else can run.

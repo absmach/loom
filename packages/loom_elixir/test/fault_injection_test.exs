@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomFaultInjectionTest do
   # The failure test kit: injected crashes at exact journal points, and forced
   # outcomes, show what Loom does when a worker dies mid-effect.

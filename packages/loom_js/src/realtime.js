@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Follow one run live, for user interfaces: its snapshot (status, steps, output)
 // and its output stream, from a browser with a run read token. No dependencies;
 // loom-sdk/react wraps this in hooks.

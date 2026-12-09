@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Dashboard.Components do
   use Phoenix.Component
   alias Loom.Dashboard.{Live, RunNavigation, RunPreferences}

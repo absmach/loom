@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% SQL collection queries use a short-lived heap so large retained cohorts cannot
 %% stay resident in a LiveView. Caller death and the deadline cancel the borrower.
 -module(loom_query_worker).

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """The provider fixture shared by every system in the failure comparison.
 
 Agents call ``POST /call/<name>`` (``plan``, ``search/0``, ``search/1``, ``charge``,

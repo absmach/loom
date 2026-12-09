@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // The test kit against a dev server (LOOM_DEV_URL; scripts/check_python_worker.py
 // starts one on scripts/fixtures/test_kit).
 import { test } from "node:test";

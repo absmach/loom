@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule DashboardHost.Service do
   @moduledoc "Optional local sample API on the dashboard's existing coordinator."
   @operations ["sample.draft", "sample.review"]

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Manage the dashboard preview's owned, persistent PostgreSQL database."""
 import argparse
 import fcntl

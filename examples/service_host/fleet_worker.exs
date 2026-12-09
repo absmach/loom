@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Independent VM: run from packages/loom_client. No engine modules are loaded.
 defmodule ServiceFleetAdapter do
   alias Loom.Client.Worker.Runtime

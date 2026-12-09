@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server do
   @moduledoc """
   HTTP boundary for an independently supervised Loom instance.

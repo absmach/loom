@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Bounded pages of contributors to one coherent aggregate. A cursor identifies
 %% the data snapshot, query, instance and caller; it is never read authority.
 -module(loom_contributors).

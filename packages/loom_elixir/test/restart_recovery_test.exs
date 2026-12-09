@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomRestartRecoveryTest do
   # Restart recovery: a run active when its instance stopped resumes on its own
   # when every in-flight attempt is safe to watch again or to replace, and is

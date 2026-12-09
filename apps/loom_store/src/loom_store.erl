@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Legacy calls use the configured backend. New instance-scoped calls use an
 %% explicit store handle; opening one never changes the standalone backend.
 -module(loom_store).

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomSearchTest do
   # Search attributes: list and count runs by conditions on their metadata (set by
   # steps or the application) and their input.

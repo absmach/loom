@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Build Atomic's coordinated release and probe it against an owned empty database.
 
 Requires Docker BuildKit, the existing SSH agent and trusted GitHub host keys.

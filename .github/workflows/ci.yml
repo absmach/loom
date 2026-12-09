@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 name: CI
 
 on:
@@ -40,6 +43,7 @@ jobs:
             ~/.cache/rebar3
           key: rebar3-${{ runner.os }}-otp${{ env.OTP_VERSION }}-${{ hashFiles('rebar.lock') }}-${{ github.sha }}
           restore-keys: rebar3-${{ runner.os }}-otp${{ env.OTP_VERSION }}-${{ hashFiles('rebar.lock') }}-
+      - run: python3 scripts/license_headers.py
       - run: python3 scripts/check_docs.py
       - run: python3 scripts/check_architecture.py
       - run: rebar3 eunit --module=loom_protocol_tests,loom_job_sup_tests,loom_query_projection_tests,loom_store_generic_tests,loom_cron_tests

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Disposable qualification support only; never loaded by the running host.
 defmodule RemoteHost.TestDatabase do
   @databases ~w(loom_pg4_remote_sender_test loom_pg4_remote_receiver_test loom_pg4_remote_sender loom_pg4_remote_receiver)

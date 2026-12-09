@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // The adapter with the real Vercel AI SDK. Loads `ai` from LOOM_AI_SDK_DIR (a
 // directory whose node_modules holds it) and skips otherwise, so loom-sdk keeps
 // no dependency. With LOOM_URL as well, a worker runs generateText inside a real

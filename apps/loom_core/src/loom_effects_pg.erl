@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% PostgreSQL host-owned effect receipts. Business SQL uses the callback context;
 %% transport/process/file effects cannot be made atomic by this helper.
 -module(loom_effects_pg).

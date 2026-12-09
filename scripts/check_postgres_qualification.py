@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """All PG-6 gates, sequentially, against one unchanged source candidate."""
 import argparse
 import json

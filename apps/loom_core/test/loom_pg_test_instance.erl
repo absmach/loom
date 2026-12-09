@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Explicit test adapter: ephemeral fixtures can also exercise SQL; durable
 %% restart and restore fixtures always require the disposable PostgreSQL runner.
 %% There is no test switch or implicit database selection in production code.

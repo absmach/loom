@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) Abstract Machines
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 /* Linux command supervisor. Wire format: packet-4 frames, P<pid>, D<bytes>,
  * X<status>. Each D needs one A frame before another chunk is read; C cancels.
  * Control-pipe EOF (including BEAM/owner death) always tears down descendants.

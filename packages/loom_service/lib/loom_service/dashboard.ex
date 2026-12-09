@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomService.Dashboard do
   @moduledoc """
   The dashboard of the durable server, on the same address as its API.

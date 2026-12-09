@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Validate complete, sanitized S7 replay inputs without executing their contents.
 
 Intake validation is not a parity run. CLI stream fragments and synthetic cases

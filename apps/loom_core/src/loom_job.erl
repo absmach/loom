@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Adapts a plain zero-arity function into a linked, supervisable process.
 -module(loom_job).
 

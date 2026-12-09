@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Dashboard.Guide do
   @moduledoc "Bundled user handbook, served through the host's dashboard browser pipeline."
   @behaviour Plug

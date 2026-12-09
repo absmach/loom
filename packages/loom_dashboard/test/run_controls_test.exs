@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Dashboard.RunControlsTest do
   # Pause, unpause and rewind on the run page, the run's origin, and acting on
   # every run a list search selects.

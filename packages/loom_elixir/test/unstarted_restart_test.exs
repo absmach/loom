@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomUnstartedRestartTest do
   # A restart that suspends its runs (restart_recovery: :explicit) leaves a
   # remote attempt no worker started cancelled with Loom's not-started proof, not

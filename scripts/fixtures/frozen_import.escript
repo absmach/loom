@@ -1,5 +1,8 @@
 #!/usr/bin/env escript
 %%! +S 2:2
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 -mode(compile).
 main([Mode])->
     "1"=os:getenv("LOOM_PG8_FROZEN_TEST"),

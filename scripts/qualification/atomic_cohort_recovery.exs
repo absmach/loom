@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Isolated, disposable database only. Each phase is invoked in a fresh VM.
 "1" = System.fetch_env!("LOOM_S7_QUALIFICATION")
 Ecto.Adapters.SQL.Sandbox.mode(Atomic.Repo, :auto)

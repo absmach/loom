@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Event correlation for running workflows. A journaled step can wait in code for
 %% the next published event of a type whose payload matches a filter, and a
 %% definition's `cancel_on` cancels a run when an event matching values from its

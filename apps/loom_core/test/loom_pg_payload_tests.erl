@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Public payload budgets must fit the private rows that retain them. These
 %% fixtures use real validators and record builders, not enlarged public limits.
 -module(loom_pg_payload_tests).

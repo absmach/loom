@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Instance do
   @moduledoc """
   Starts the native Loom supervisor in a host's supervision tree.

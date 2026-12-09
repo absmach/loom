@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Independent host recovery authority. Never restore this database with Loom.
 -module(loom_recovery_pg).
 -export([initialize/3,status/2,begin_recovery/4,admit/5,admit/6,reopen/4,verify/4,scope_status/3,retire/4,forget/4,verify_workflow/5]).

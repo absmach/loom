@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 -module(loom_store_accounting_tests).
 -include_lib("eunit/include/eunit.hrl").
 -include("loom_store.hrl").

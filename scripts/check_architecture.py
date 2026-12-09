@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Enforce a generic Erlang engine and an Elixir product consuming only the SDK."""
 from pathlib import Path
 import re

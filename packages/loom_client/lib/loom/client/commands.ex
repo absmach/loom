@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Client.Commands do
   @moduledoc """
   Wire builders for reviewed string-keyed snapshots. They freeze supplied revisions

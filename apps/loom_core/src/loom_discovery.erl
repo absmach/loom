@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Scope-local discovery over retained workflow evidence. No new execution owner.
 -module(loom_discovery).
 -include_lib("loom_store/include/loom_store.hrl").

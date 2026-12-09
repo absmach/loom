@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Dev.Deployment do
   @moduledoc "Reviewed JSON artifacts for trusted host deployment; never uploads executable code."
   alias Loom.Authoring

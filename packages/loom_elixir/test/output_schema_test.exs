@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomOutputSchemaTest do
   # Output validation: an operation step's `output_schema`, and a journaled call's
   # `output_schema:` option.

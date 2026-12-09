@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule AuthoringWorker.Operation do
   @moduledoc "Deterministic AF1 operations: no provider, shell, network or publication."
   # The same source is copied to consumer scaffolds, where it can be revised and

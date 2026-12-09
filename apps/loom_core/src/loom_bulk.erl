@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Bounded, explicit fan-out through existing control commands. No scheduler
 %% or automatic restart dispatch. Receipts bridge interrupted calls.
 %%

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Internal dependency helpers. References resolve current children
 %% through an ETS table owned by that supervisor. Lookup never calls a parent
 %% synchronously during child initialization or shutdown.

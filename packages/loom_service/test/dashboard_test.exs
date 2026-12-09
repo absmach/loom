@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomService.DashboardTest do
   # The dashboard on the API's own listener, with people from a users file. In memory;
   # scripts/check_durable_server.py signs in to the release on PostgreSQL and kills it.

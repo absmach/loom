@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Code.Policy do
   @moduledoc "Verifies effect receipts, then delegates current authority to the host."
   @behaviour Loom.Authorization

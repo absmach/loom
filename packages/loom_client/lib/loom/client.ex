@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Client do
   @doc "Deliver a named signal to the reviewed waiting step; preserve the command on transport retry."
   def signal(client, id, command),

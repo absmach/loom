@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Disposable PG-5 staging crash/replay qualification; called by the SQL runner."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib

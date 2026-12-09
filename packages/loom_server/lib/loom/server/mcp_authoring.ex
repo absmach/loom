@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.MCP.Authoring do
   @moduledoc """
   MCP tools with which an agent writes a workflow, deploys it and runs it, on a server

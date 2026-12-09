@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Recovers committed intents through explicit inspect/cancel callbacks. Jobs are supervised,
 %% bounded and fenced by their durable command ID; restart never repeats a check.
 -module(loom_reconciler).

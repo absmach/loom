@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule RemoteHost.Database do
   @moduledoc "Host-owned document SQL; business writes use the receipt's transaction context."
 

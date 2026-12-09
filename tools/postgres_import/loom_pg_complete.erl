@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Final offline migration boundary. All target writes freeze before verification.
 -module(loom_pg_complete).
 -export([install/1,run/6,status/3]).

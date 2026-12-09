@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Raw status/time keys. Core chooses which statuses are terminal and grants
 %% authority. Unknown timestamps remain addressable instead of disappearing.
 -module(loom_store_finish_index).

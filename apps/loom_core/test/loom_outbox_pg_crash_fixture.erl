@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Each mode runs in a fresh VM against independently persisted sender/receiver DBs.
 -module(loom_outbox_pg_crash_fixture).
 -export([run/0]).

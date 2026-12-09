@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Unresolved issues are projections of current durable state, not another state
 %% machine. Discovery uses the scope/status index, never the creation window or
 %% event history. Policy callbacks stay outside retryable store transactions.

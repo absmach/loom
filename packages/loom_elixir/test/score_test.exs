@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomScoreTest do
   # Runs are scored from code and from outside; scores aggregate per workflow
   # and worker build, and a ramp whose runs score low rolls itself back.

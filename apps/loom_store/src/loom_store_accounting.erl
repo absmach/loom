@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Exact internal accounting semantics shared by store projections and engine.
 %% Unknown history is never treated as zero when deciding admission.
 -module(loom_store_accounting).

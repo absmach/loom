@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 set -eu
 package_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 source_file="$package_dir/c_src/loom_process_guard.c"

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # From packages/loom_dashboard: MIX_ENV=test mix run ../../scripts/check_dashboard_executors.exs
 # Cached synthetic host snapshots; no sockets, external probes or providers.
 defmodule Loom.Dashboard.ExecutorCheck do

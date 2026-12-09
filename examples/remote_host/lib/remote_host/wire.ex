@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule RemoteHost.Wire do
   @moduledoc "Authenticated, bounded loopback example protocol; no encryption or public network listener."
   @max_frame 131_072

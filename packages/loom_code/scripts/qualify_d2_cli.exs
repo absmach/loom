@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Explicit opt-in: mix run scripts/qualify_d2_cli.exs --codex-chatgpt
 # Three CLI turns (plan/code/review), one round, no approval or publication.
 unless System.argv() == ["--codex-chatgpt"],

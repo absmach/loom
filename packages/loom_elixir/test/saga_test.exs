@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomSagaTest do
   # Sagas: a run that ends failed, cancelled or rejected starts one compensation
   # run that undoes its completed steps and journaled calls, newest first.

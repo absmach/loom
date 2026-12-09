@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Real-backup preflight and checksum-valid semantic corruption qualification."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib

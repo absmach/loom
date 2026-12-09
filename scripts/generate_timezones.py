@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Build Loom's immutable IANA offset periods using tzcode zdump and Python zoneinfo.
 Run explicitly when reviewing a tzdb update; normal builds need neither tool.
 """

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Owned disposable qualification database only.
 "1" = System.fetch_env!("LOOM_SERVER_PG_TEST")
 

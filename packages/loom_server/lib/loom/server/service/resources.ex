@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.Service.Resources do
   @moduledoc """
   What the durable server reports about itself: its name and environment, and the

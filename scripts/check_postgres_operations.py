@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """PG-6.2/3: SSD-backed backup/PITR and operating-failure qualification."""
 import argparse
 import hashlib

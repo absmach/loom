@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Read-only comparison evidence for the accepted dashboard concept.
 // Run against the seeded example host; workflow mutations are covered separately.
 const { chromium } = require('../packages/loom_dashboard/node_modules/playwright');

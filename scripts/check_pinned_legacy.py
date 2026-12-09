@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Qualify legacy-only behavior in the frozen pre-removal checkout, never current apps."""
 import argparse
 import io

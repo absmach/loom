@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Run one worker until its handler kills the process (used by the kill demo)."""
 
 import os

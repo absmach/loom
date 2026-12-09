@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule DashboardHost.Policy do
   @behaviour Loom.Authorization
   def authorize(action, %{actor: %{authority_ref: "compose-worker"}} = context, resource, _) do

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 Code.require_file("pg6_load_host.exs", __DIR__)
 Code.require_file("pg6_trace.exs", __DIR__)
 # Disposable host fixture launched by check_postgres_load.py. Public SDK writes

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Qualification-only setup; never loaded by the product application.
 "1" = System.fetch_env!("LOOM_PG_CODE_TEST")
 {:ok, _} = Application.ensure_all_started(:loom_elixir)

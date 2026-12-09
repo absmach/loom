@@ -1,5 +1,8 @@
 #!/usr/bin/env escript
 %%! +S 2:2
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 -mode(compile).
 -include_lib("kernel/include/file.hrl").
 main(Args)->

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.Service do
   @moduledoc """
   The durable server for a folder of workflows: PostgreSQL, the real clock and real

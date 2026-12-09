@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Dashboard.Operations do
   @moduledoc """
   Operator controls shared by embedded and remote hosts. A host may implement

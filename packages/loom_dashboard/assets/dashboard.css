@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) Abstract Machines
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 @reference "tailwindcss";
 @font-face {
   font-family: "Loom DM Sans";

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Schedule do
   @moduledoc """
   Commands for scoped timezone cron expressions, fixed intervals and one-off runs. Definitions and input are immutable.

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% An operation executes in a supervised worker, never in the workflow owner.
 %% Effect intents are flushed before dispatch. Ambiguous effects suspend the graph.
 -module(loom_operation).

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.Access do
   @moduledoc """
   Additional service role checks for sensitive routes. Roles are supplied only by

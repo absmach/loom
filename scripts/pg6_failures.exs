@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 Code.require_file("pg6_database.exs", __DIR__)
 {:ok, _} = Application.ensure_all_started(:loom_elixir)
 

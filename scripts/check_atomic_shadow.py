@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Qualify Atomic's independent client and offline replay against a separate Loom VM/DB.
 
 Owns its disposable PostgreSQL container; never connects to a configured product DB.

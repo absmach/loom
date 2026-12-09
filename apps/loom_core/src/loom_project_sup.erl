@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 -module(loom_project_sup).
 -behaviour(supervisor).
 -export([start_link/2, start_link/3, init/1]).

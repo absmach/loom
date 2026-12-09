@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Code.Config do
   @moduledoc "Trusted, host-owned configuration; paths and commands never come from workflow input."
   def new!(options) do

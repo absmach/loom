@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Host-supplied, unverified evidence. Independent of execution and billing.
 %% Audit and idempotency live and expire with the exact retained attempt.
 -module(loom_attempt_reports).

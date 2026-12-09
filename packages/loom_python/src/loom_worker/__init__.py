@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Python worker SDK for the Loom workflow service.
 
 Register handlers for remote operations, run them with ``Worker``, and use the

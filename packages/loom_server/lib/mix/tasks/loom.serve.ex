@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Mix.Tasks.Loom.Serve do
   use Mix.Task
 

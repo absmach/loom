@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% PG-3 accumulated evidence: native lifecycle, exact hydration, atomicity and
 %% compatibility with inline schema-6 records. No public payload cap is raised.
 -module(loom_pg_collections_tests).

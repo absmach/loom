@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomJournalRetryTest do
   # A journaled call with its own retry policy runs again after it raises,
   # without repeating the step's other calls or using up the step's attempts.

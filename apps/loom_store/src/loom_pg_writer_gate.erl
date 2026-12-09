@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% One writer at a time per instance, queued in this VM before it borrows a
 %% pooled connection. Writers already run one by one (the instance writer
 %% lock); waiting for that lock while holding a connection would leave the

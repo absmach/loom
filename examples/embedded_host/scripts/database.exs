@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Disposable qualification support. Never loaded by the running host.
 defmodule EmbeddedHost.TestDatabase do
   @databases ~w(loom_pg4_embedded_path loom_pg4_embedded_git loom_pg4_embedded_release loom_pg4_embedded_lifecycle)

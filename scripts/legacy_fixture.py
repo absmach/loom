@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Read the reviewed synthetic legacy fixtures without Erlang or Mnesia.
 
 The checked-in catalog is the trust anchor, not a seal read from an input archive.

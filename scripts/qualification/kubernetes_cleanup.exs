@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Explicit live-cluster qualification. Run both phases in separate VMs; the
 # configured namespace must be NEW and reserved for this qualification.
 alias Airlock.Runner

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Offline query endpoint; native immutable snapshots never start an owner.
 -module(loom_pg_snapshot).
 -export([new/2,list/2,instance/1,close/1]).

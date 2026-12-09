@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Shared rate limits: named token buckets that steps and journaled code draw
 %% from, across every workflow of the instance.
 %%

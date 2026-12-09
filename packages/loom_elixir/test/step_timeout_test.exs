@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomStepTimeoutTest do
   # A step's timeout_ms bounds each attempt from dispatch.
   use ExUnit.Case, async: false

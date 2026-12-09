@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomJournalAskTest do
   # A journaled step asks a person and waits for the answer without a worker.
   use ExUnit.Case, async: false

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Three independent service VMs on the runner's owned disposable database.
 defmodule S4PoolFixture do
   def authorize(_, _, _, _), do: :allow

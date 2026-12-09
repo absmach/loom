@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.OutboxPostgresTest do
   use ExUnit.Case, async: false
   @moduletag skip: System.get_env("LOOM_PG_OUTBOX_TEST") != "1"

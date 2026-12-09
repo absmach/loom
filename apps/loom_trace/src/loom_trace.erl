@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Optional OpenTelemetry API bridge shared by the engine and independent client.
 %% No payloads, credentials, arbitrary attributes or baggage cross this boundary.
 %% The host owns the optional SDK and its bounded batch exporter configuration.

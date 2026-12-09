@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 "1" = System.fetch_env!("LOOM_PG_DASHBOARD_TEST")
 {:ok, _} = Application.ensure_all_started(:loom_elixir)
 

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule DashboardHost.Artifacts do
   @moduledoc """
   A host-owned report fixture. It materializes only available bounded output from

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomScenarioFuzzTest do
   # Randomized scenarios: random workflows driven by random interleavings of
   # operator actions, signals, gate decisions and injected faults (and restarts

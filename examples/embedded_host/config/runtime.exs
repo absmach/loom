@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 import Config
 
 case System.get_env("LOOM_STORAGE", if(config_env() == :test, do: "ets", else: "postgres")) do

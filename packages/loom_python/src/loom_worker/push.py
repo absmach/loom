@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Serve Loom push invocations from an HTTP function (standard library only).
 
 Loom invokes a registered push endpoint once per remote attempt, signed with the

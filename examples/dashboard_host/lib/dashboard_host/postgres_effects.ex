@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule DashboardHost.PostgresEffects do
   @moduledoc "Host SQL for drafts and immutable original submission acknowledgements."
 

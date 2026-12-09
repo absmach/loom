@@ -8,7 +8,7 @@ runtime startup never changes the schema or reacquires a lost owner automaticall
 The packaged supervisor is reusable with your trusted operations, workflows,
 credential resolver and native policy. This example's `ServiceHost.Fixture` grants
 only deterministic fixture actions. Replace it for a real application; it does not
-implement Atomic permissions, Airlock or production effect verification.
+implement application permissions, Airlock or production effect verification.
 
 ## Build and run
 
@@ -73,8 +73,8 @@ and `LOOM_WORKER_TOKEN` as the fixture script requires. The host accepts
 `LOOM_REMOTE_RECOVERY=reattach` for newly submitted remote workflows; default is
 `explicit`. Linux `flock`/`cat` and a persistent journal directory are required.
 
-This qualifies one coordinator owner and bounded workers, without HA or Atomic
-cutover. The integrated profile below extends presence and execution semantics. See the
+This qualifies one coordinator owner and bounded workers, without HA or an
+application cutover. The integrated profile below extends presence and execution semantics. See the
 [S2b design](../../docs/archive/design/worker-fleet-plan.md) for supported recovery
 and capacity semantics.
 

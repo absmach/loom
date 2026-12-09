@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Run only by check_postgres_dashboard.py on its disposable lifecycle database.
 Code.require_file("database.exs", __DIR__)
 "loom_pg4_dashboard_lifecycle" = System.fetch_env!("LOOM_PG_DATABASE")

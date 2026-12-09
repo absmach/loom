@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Client.Transport.Httpc do
   @moduledoc false
   @behaviour Loom.Client.Transport

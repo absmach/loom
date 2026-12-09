@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Numeric five-field calendar arithmetic; timezone conversion lives in loom_timezone.
 %% Calendar traversal is bounded to 1970..2199; skip/coalesce counts whole days,
 %% rather than replaying every missed minute after an outage.

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.RecoveryAuthority do
   @moduledoc """
   Host administration for the independent PostgreSQL restore authority.

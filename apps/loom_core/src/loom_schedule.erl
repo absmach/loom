@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% One local recovery owner serializes schedule commands and bounded due batches.
 %% Cursor + occurrence intent commit before submission. Recovery reuses the exact
 %% submission identity, never replays an already-created workflow or its effects.

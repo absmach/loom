@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Retire independently before expiring local identities. Never reset a namespace.
 -module(loom_retirement).
 -include_lib("loom_store/include/loom_store.hrl").

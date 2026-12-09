@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomHTTPTest do
   # The built-in HTTP step against a local responder the test drives request by
   # request: allowlisted destinations, secrets and idempotency keys added at send

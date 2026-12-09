@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Invoked by scripts/check_host_retry.py with an exclusively owned temporary DB.
 [mode, path] = System.argv()
 Application.put_env(:dashboard_host, :seed, false)

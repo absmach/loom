@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomCrashRecoveryTest do
   # Each feature, with its instance restarted at the moment it is most exposed:
   # nothing is lost, nothing runs twice, and the run finishes. Needs durable

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Client.Lifecycle do
   @moduledoc "Storage lifecycle and accounting history over the public service contract."
   for action <-

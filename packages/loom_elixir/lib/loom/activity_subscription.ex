@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.ActivitySubscription do
   @moduledoc """
   Linked cursor polling with one unacknowledged activity page at a time.

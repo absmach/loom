@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Durable workflow notifications. A notification is recorded in the same commit
 %% as the workflow transition that causes it, so a crash cannot lose or invent
 %% one. Delivery is separate and at least once (loom_notification_service);

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomChildWakeTest do
   # A run waiting on a child run must not keep reading the store ten times a
   # second: its poll backs off while nothing changes, and the child's end wakes

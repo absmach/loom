@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Build a pinned Git dashboard consumer and serve its release without asset sources.
 
 Uses normal Hex dependencies (network/cache) and a temporary local Git snapshot.

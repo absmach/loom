@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule RemoteHost.Receiver do
   @moduledoc "Host-owned receiver: a durable PostgreSQL mutation boundary and loopback request authentication."
   use GenServer

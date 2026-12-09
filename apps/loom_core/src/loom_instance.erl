@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Host-owned instance supervisor. Native facades use its immutable configuration;
 %% record-based project helpers remain internal lifecycle scaffolding.
 -module(loom_instance).

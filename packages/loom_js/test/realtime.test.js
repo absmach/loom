@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // watchRun and the React hooks against a scripted fetch: snapshots refresh until
 // the run finishes, stream entries arrive in order, and unmounting stops it all.
 import { test } from "node:test";

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomStallTest do
   # Stalled-run notifications, driven by the virtual clock: an approval, a signal
   # wait and a long-running run each notify once when they pass their threshold.

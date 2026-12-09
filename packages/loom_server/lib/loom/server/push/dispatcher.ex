@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.Push.Dispatcher do
   @moduledoc false
   # One push endpoint's worker: discover, claim and start attempts through the

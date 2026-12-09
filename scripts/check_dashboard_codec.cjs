@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Browser check of dashboard payload decoding: a page using the dashboard's
 // hooks.js shows an encrypted JSON block, a codec server on another origin
 // (createCodecServer from the JavaScript SDK) holds the key, and the block must

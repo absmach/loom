@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomService.Dashboard.SignIn do
   @moduledoc """
   Who is signed in. The `loom_user` cookie holds the session that

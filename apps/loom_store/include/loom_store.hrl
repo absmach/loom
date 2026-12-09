@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 -ifndef(LOOM_STORE_HRL).
 -define(LOOM_STORE_HRL, true).
 

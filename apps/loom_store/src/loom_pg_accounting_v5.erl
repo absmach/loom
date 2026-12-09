@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Frozen schema-5 backfill. Runs under the explicit migration transaction/lock.
 %% Read only accounting fields from the tagged v1 envelope: unrelated host atoms
 %% need not exist in the migrator VM, and no new atoms are created. Payload bytes

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Reviewed offline adapter for the pinned dashboard host. No policy callbacks.
 -module(loom_pg_host).
 -export([inventory/1,project/3,verify/3,authority/3,options/3,authorize/4,key/2,vocabulary/0]).

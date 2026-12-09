@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomJournalStoppedTest do
   # A run that stops commits its new status, cancels its child runs and then ends
   # its steps' code. A journal call made in between is refused, and the attempt

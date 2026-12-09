@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Qualify durable host evidence across four VMs without providers or shared data."""
 import os
 from pathlib import Path

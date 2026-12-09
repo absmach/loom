@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.WorkerBuildHttpTest do
   # Worker versioning: runs pin to the scope's current worker build at submission,
   # only workers reporting that build claim their attempts, and auto_upgrade runs

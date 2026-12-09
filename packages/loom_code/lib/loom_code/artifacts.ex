@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Code.Artifacts do
   @moduledoc """
   Read-only candidate patch export from retained version-2 coding evidence.

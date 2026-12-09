@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.WebhooksTest do
   # Signed third-party webhooks are verified on the raw body and published as events.
   use ExUnit.Case, async: false

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Payment demo: a worker is killed mid-charge, the card is charged exactly once,
 and the charge is refunded when a later step fails.
 

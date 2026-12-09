@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Runs against a Loom host started by scripts/check_python_worker.py (LOOM_URL).
 // The test plays the remote worker itself through the worker routes, while the
 // client follows the stream concurrently.

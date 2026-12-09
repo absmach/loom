@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Host-configured content-addressed archive. Paths never come from API commands.
 -module(loom_archive_files).
 -include_lib("kernel/include/file.hrl").

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule ServiceHost.Application do
   @moduledoc "A releasable deterministic service fixture; replace Fixture with your trusted registry and policy."
   use Application

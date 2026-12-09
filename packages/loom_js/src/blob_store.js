@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // A blob store for offloadingCodec: offloaded values as files named by their
 // SHA-256 in a directory (a local or shared filesystem), written atomically.
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";

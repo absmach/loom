@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Follow a Loom run's output stream. No dependencies; uses fetch, so it runs in
 // browsers and Node 18+. Entries arrive in sequence order. After a network error
 // the client reconnects and resumes after the last entry it delivered, so nothing

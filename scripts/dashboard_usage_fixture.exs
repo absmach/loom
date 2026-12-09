@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Disposable browser qualification only; never loaded by the persistent preview.
 "1" = System.fetch_env!("LOOM_PG_DASHBOARD_TEST")
 "true" = System.fetch_env!("LOOM_DEMO_SEED")

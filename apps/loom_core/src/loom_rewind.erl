@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Rewind: run a finished run's definition again as a new run that starts at a
 %% chosen step. The chosen step and every step after it run again; every other
 %% step that completed or was skipped keeps its recorded result, so its work is

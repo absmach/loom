@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """A codec endpoint for the Loom dashboard.
 
 The browser sends it the encrypted values on the page and shows what it returns,

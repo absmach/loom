@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Read-only, bounded engine preflight. Never grants host authority or activation.
 -module(loom_pg_verify).
 -export([chunk/4,within/5]).

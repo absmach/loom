@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Durable outstanding-operation accounting. The attempt is the reservation:
 %% admission and its event commit together; settlement changes the same record.
 %% Local process death never releases a dispatched, unresolved operation.

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.ServiceResources do
   @moduledoc """
   Optional read-only host service catalogs. Configure `service_resources:` on a

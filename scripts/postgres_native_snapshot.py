@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Backup/restore only the explicitly owned disposable native-test database."""
 import os
 from pathlib import Path

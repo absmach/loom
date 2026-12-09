@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Automatic time skipping for a development instance on virtual time
 %% (loom_clock): when every active run is waiting on time alone (a sleep, in a
 %% definition or in journaled code, or a retry backoff), with no attempt queued or

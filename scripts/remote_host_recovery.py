@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Qualify authenticated loopback host adapters: two receiver and five sender VMs."""
 import json
 import os

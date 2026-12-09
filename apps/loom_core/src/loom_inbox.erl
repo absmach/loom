@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Run inbox: ordered, durable messages sent to a running run, for agent sessions
 %% and other long-running steps that take input while they work (a chat turn, a
 %% steering instruction, a correction). Unlike a signal, a message is accepted

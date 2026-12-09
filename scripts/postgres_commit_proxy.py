@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Disposable PG-2 fault injector: drop a reply only AFTER observing COMMIT.
 Local plaintext PostgreSQL fixture only; no logging of protocol payloads/secrets.
 """

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Durable wait occurrences, bounded per kind and definition step. Boundaries observe engine
 %% state transitions; they do not reconstruct events or infer causality.
 -module(loom_wait_timing).

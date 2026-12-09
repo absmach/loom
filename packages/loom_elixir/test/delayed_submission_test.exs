@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomDelayedSubmissionTest do
   # A submission with `start_at_unix_ms` or `delay_ms` is held until then and
   # goes through admission at its start time.

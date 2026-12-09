@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Check PG-7 runtime defaults and file-backed authority in isolated host VMs."""
 import json
 import os

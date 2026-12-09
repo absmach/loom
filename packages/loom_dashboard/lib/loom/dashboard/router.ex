@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Dashboard.Router do
   @moduledoc "Mount the dashboard inside a host's authenticated browser pipeline."
   defmacro loom_dashboard(path, options) do

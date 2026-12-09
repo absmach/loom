@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Authenticated JSON client for one Loom service URL. No dependencies; uses fetch.
 
 import { LoomError, TransportError } from "./errors.js";

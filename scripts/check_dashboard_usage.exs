@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Ephemeral ETS microbenchmark only. Durable workloads: scripts/check_postgres_load.py.
 # From packages/loom_dashboard: MIX_ENV=test mix run ../../scripts/check_dashboard_usage.exs
 # Synthetic metadata and attempts only. No dispatch, providers, or preview hosts.

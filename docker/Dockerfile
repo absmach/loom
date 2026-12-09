@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 FROM hexpm/elixir:1.20.2-erlang-29.0.5-debian-bookworm-20260713-slim AS source
 ENV MIX_ENV=prod ERL_FLAGS="+S 4:4"
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates build-essential git \

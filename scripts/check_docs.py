@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Check repository Markdown links and heading anchors without network access."""
 from __future__ import annotations
 

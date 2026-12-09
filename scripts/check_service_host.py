@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Cold-VM service/worker qualification inside check_postgres_server's owned database."""
 import argparse
 import hashlib

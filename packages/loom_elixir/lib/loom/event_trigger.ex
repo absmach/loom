@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.EventTrigger do
   @moduledoc """
   Builders for event triggers: subscribe a workflow definition to one event type,

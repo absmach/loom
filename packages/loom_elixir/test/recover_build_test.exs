@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomRecoverBuildTest do
   # Bad-deploy recovery rewinds every run a bad worker build touched, once: a
   # child through its parent, past any limit in later commands, and however many

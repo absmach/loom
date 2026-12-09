@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Qualify real dashboard viewers alongside public SDK writes in disposable PostgreSQL.
 
 No models, preview servers, external receivers, commits or direct store writes.

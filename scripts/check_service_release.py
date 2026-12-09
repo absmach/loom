@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """S6 operational lifecycle and service release qualification on owned disposable databases."""
 import argparse
 import hashlib

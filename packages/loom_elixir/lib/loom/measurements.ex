@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Measurements do
   @moduledoc """
   Retained, unverified absolute counters for a single executing attempt.

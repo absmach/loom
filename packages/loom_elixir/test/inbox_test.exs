@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomInboxTest do
   # Run inbox: messages sent to a running run queue until a journaled step
   # receives them, in order and once, whether or not the step waits at that time.

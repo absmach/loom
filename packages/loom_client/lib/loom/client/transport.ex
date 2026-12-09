@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Client.Transport do
   @moduledoc """
   JSON transport shared by every client API. Hosts may configure `:http_adapter`

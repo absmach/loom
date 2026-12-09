@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomRunTtlTest do
   # Submission `ttl_ms`: a run still held (by flow control or a definition pause)
   # that long after submission is cancelled as expired; a run that started is not.

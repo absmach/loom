@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomOnFailureTest do
   # A definition's on_failure handler runs as a separate run when a run fails.
   use ExUnit.Case, async: false

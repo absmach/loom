@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Versioned finite lowering of bounded generate/verify loops. No second executor.
 %% The original definition remains immutable evidence; ordinary durable tasks own
 %% every dispatched iteration. Satisfied tails have no attempts or reservations.

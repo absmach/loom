@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Validate readiness and optional reviewed activation evidence; never activate a cohort."""
 import argparse
 import hashlib

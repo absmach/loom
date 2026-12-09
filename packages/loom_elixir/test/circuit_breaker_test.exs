@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomCircuitBreakerTest do
   # Circuit breakers on the virtual clock: failures open a breaker for every run,
   # waiting steps spend no attempts, one probe decides, and operators can force it.

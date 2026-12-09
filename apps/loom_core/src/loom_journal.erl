@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Durable sub-step journal for journaled operations (agent step contract J1).
 %%
 %% Worker code wraps each model call, tool call or other effect in an entry with

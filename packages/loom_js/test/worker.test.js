@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // End-to-end worker tests against a running Loom host (set LOOM_URL; see
 // scripts/check_python_worker.py). They mirror the Python SDK's integration tests.
 import { test, beforeEach, afterEach } from "node:test";

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Ties one-shot background jobs (validation, review) to the project's
 %% supervision tree. A coordinator-crash-triggered one_for_all restart
 %% terminates every job here along with everything else, instead of leaving

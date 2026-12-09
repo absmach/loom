@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule SampleWorker.Application do
   @moduledoc "Independent deterministic worker: no engine, model or product dependencies."
   use Application

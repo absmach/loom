@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 -module(loom_executor_view_tests).
 -include_lib("eunit/include/eunit.hrl").
 -export([snapshot/2, authorize/4]).

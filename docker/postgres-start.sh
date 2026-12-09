@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 set -eu
 # Only database startup sees administrative credentials. They never enter the
 # Loom runtime container. Copy TLS files for PostgreSQL's ownership requirements.

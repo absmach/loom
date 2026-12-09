@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Code.Receipt do
   @moduledoc false
   # The signer is available only to trusted application operations. Bind the

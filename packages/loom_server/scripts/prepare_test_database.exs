@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Called only by scripts/check_postgres_server.py for its owned disposable database.
 "1" = System.fetch_env!("LOOM_SERVER_PG_TEST")
 

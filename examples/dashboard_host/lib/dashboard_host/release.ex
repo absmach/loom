@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule DashboardHost.Release do
   @moduledoc "Explicit migration entry point; never called by runtime startup."
   def migrate do

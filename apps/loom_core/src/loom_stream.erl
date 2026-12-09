@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Durable, ordered output stream of one run: progress, partial results or model
 %% tokens that applications show while the run works. Entries carry a per-run
 %% sequence, so a reader that reconnects resumes exactly after the last entry it

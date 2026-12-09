@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Named pools are trusted, finite host configuration, never tenant-derived atoms.
 -module(loom_pg_pool).
 -export([start/2, stop/1, with_connection/2]).

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Process-local pinned transactions. Only database-only callbacks may be retried.
 -module(loom_pg_tx).
 -export([run/3, authorized/4, query/3, writable/1, active/0, fail_fast/1]).

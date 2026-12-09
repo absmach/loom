@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule AuthoringWorker.Contracts do
   @moduledoc "Public, versioned contracts for deterministic authoring examples."
   def all do

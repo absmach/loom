@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Outbox do
   @moduledoc """
   Opt-in durable sender dispatch for a qualified deduplicating, fencing receiver.

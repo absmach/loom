@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.FlowHttpTest do
   # Submission priority and flow-control errors over HTTP, and priority-ordered
   # remote worker discovery.

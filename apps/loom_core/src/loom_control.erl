@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Native Control API. Host-built context and commands are separate arguments.
 -module(loom_control).
 -export([pause/3, unpause/3, resolve_step/3, reschedule_timer/3, set_breakpoints/3, answer/3, signal/3, replay/3, rewind/3, rewind_with/4, recover_build/3, bulk_select/3]).

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Cross-store fencing handshake. Preparing a new fence does not activate it.
 %% The product transaction installs/revokes its fence before attesting activation.
 -module(loom_resource_lease).

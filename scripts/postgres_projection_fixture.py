@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Projection checkpoint qualification, inside the disposable staging fixture."""
 from concurrent.futures import ThreadPoolExecutor
 import json

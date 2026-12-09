@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Batch 3: two independent BEAM candidates, owned PostgreSQL, fault injection and soak."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor

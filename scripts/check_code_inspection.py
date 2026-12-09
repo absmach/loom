@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Qualify real coding and non-coding evidence through one dashboard contract.
 
 Owns a temporary Mix consumer, Git repository and explicit ETS or SQL instances. No live models,

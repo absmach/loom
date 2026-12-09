@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomResolveStepTest do
   # An operator completes or skips a stuck step; its dependents proceed.
   use ExUnit.Case, async: false

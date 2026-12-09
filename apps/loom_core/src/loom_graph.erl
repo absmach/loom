@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 -module(loom_graph).
 -export([validate_dependencies/1]).
 validate_dependencies(Steps) when is_list(Steps), Steps =/= [] ->

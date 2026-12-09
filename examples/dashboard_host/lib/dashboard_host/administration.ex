@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule DashboardHost.Administration do
   @moduledoc "Durable host administration, with scoped roles, revision checks and command receipts."
   @workspaces ~w(studio review sandbox)

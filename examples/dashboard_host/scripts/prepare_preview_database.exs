@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Administrative setup only: mix run --no-start scripts/prepare_preview_database.exs.
 # The launcher provides the owned preview directory; no running host is started.
 defmodule DashboardHost.PreviewDatabase do

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule DashboardHost.AskOperation do
   @moduledoc """
   Journaled agent fixture that asks a person before going on (Loom.Journal.ask/4):

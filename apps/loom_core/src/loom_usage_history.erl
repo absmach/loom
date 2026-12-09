@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Durable public accounting evidence. Never expose private receipt references,
 %% free-form correction reasons, operation receipts or authority material.
 -module(loom_usage_history).

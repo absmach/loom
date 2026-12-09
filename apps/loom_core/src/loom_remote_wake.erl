@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Wake-ups for workers waiting in discovery (`discover` with `wait_ms`).
 %%
 %% A waiting discovery joins its instance and scope's process group; the scheduler

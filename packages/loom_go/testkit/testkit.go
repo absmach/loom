@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Package testkit runs a workflow against a local Loom dev server with the
 // handlers under test, in the test's own process, and shows what happened.
 //

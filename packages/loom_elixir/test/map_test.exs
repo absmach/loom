@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomMapTest do
   # Declarative fan-out: a map step starts one child run per item of a list in a
   # dependency's output and joins them in order.

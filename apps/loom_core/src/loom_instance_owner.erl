@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% A significant child converts loss of the dedicated SQL owner into orderly
 %% shutdown of the entire instance. It never opens a replacement owner session.
 -module(loom_instance_owner).

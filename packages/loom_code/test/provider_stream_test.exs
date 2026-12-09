@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Code.ProviderStreamTest do
   use ExUnit.Case, async: true
   alias Loom.Code.{CLIAgent, ProviderStream}

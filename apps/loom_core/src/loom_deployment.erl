@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Workflow versions and operations deployed to a running instance (ADR 0014).
 %%
 %% A deployment is data: definitions, and how their operations run. An operation is

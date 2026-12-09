@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Notifier do
   @moduledoc """
   Host adapter for durable workflow notifications.

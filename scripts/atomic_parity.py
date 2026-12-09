@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Data-only corpus preparation and semantic comparison for Atomic parity.
 
 No corpus value is interpreted as code, a module name, or a shell command.

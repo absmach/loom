@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """S5 archive/accounting and actual rollback qualification on owned disposable databases."""
 import argparse
 import hashlib

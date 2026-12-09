@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Mutable run metadata: a small JSON object on a run that its steps and the
 %% application update while it runs (progress, the current phase, counters for a
 %% UI) and that clients read with the run. It is state, not history: the last

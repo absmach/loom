@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Step 2 check on the launcher's isolated database; no workflows or HTTP server.
 Logger.configure(level: :emergency)
 :postgres = Application.fetch_env!(:dashboard_host, :storage)

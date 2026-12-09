@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomWaitAnyTest do
   # A journaled step waits for the first of a signal, a message, an event or a
   # timeout, and goes on with whichever came.

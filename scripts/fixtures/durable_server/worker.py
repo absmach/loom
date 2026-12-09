@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """The worker of check_durable_server.py. It writes every call it makes to a log, so the
 check can tell a call that ran again from a result that was reused."""
 import os

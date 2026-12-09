@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Browser qualification on the PostgreSQL runner's disposable dashboard database."""
 import argparse
 import os

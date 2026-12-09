@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomReplayCheckTest do
   # A recorded step is replayed against changed code, with no effects, and each
   # kind of change is reported before it would break a real attempt.

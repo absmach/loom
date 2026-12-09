@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Workflow definitions in code: build a workflow-v1 definition next to its
 handlers, check it, and write the JSON a Loom host or dev server loads.
 

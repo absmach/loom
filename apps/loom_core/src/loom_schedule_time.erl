@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Zoned cron, fixed intervals and one-off instants, with bounded missed-slot coalescing.
 -module(loom_schedule_time).
 -export([due/2, first/1, rules/1, slots/4]).

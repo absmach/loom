@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomJournalMapTest do
   # A journaled step runs many calls at once, bounded, and fans out child runs;
   # a later attempt replays every finished call instead of running it again.

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Four cold VMs and a real rollback of only the engine database. The receiver,
 # provider ledger and retirement authority live in the independent database.
 defmodule S6Restore do

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Exercise preview database lifecycle on a new, isolated persistent database."""
 import json
 import os

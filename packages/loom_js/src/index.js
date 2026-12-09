@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Loom SDK for JavaScript: a run client, the durable stream reader and a remote
 // worker with journaled steps. No dependencies; uses fetch (Node 18+, browsers).
 

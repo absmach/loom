@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom do
   @moduledoc """
   Elixir facade for Loom's native Control API and Events and Query API.

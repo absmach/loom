@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.SeenWorkers do
   @moduledoc """
   The workers of a server, as it sees them: who asks for work, for which operations,

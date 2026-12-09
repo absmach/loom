@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Vercel AI SDK adapter: journal model calls and tool executions inside a Loom
 // worker handler, so a later attempt reuses completed calls instead of repeating
 // (and paying for) them. No dependency on `ai`: the wrapped model implements the

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Minimal cold host. No producer definitions, record headers or test assertions:
 %% sending those terms over peer RPC before startup could mask missing atoms.
 -module(loom_pg_fresh_fixture).

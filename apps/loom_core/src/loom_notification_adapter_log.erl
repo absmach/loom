@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 -module(loom_notification_adapter_log).
 -behaviour(loom_notification_adapter).
 -export([notify/2, format/1]).

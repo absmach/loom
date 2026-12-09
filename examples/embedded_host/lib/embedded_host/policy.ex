@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule EmbeddedHost.Policy do
   @moduledoc "Demo-only policy. Real hosts resolve current authority and verify their own receipts."
   @behaviour Loom.Authorization

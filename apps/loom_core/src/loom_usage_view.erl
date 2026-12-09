@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Current accounting for an authorized creation cohort, including superseded
 %% attempts. This is not a receipt-time ledger or instance budget headroom.
 -module(loom_usage_view).

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """The comparison agent as a Loom Python worker: one journaled step that calls
 plan (a model call), two searches, charge and answer (a model call).
 

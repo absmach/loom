@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Owns one fixed workflow graph. Business policies live in host operations.
 %% Compact transient transaction/query heaps when idle. Keep process identity,
 %% monitors, timers and command wake-up semantics; do not retire persisted runs.

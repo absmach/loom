@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% GC shares archive publication's single-owner mutex and requires exclusive storage.
 -module(loom_archive_gc).
 -include_lib("loom_store/include/loom_store.hrl").

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Journal and completion semantics against a fake transport (no server needed)."""
 
 import email.utils

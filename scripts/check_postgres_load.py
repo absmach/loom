@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Persistent PostgreSQL dashboard load evidence. --probe never qualifies PG-6."""
 import argparse
 import json

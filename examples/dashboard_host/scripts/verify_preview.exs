@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Run only through scripts/check_preview_rollout.py against the owned preview.
 defmodule DashboardHost.PreviewCheck do
   @instance DashboardHost.Loom

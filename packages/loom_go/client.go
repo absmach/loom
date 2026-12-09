@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Package loom is the Go worker SDK for the Loom workflow service: run handlers
 // for remote operations and use the journal (Step, Sleep, Wait, Receive, Spawn,
 // Join) so a later attempt reuses completed work instead of repeating it.

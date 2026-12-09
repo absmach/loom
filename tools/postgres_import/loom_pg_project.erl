@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Offline native projection; never open an instance, allocate IDs or activate.
 -module(loom_pg_project).
 -export([install/1,chunk/5,status/2,phases/0]).

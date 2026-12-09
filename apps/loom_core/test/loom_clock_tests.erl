@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% The engine clock across wall-clock jumps (a resume from suspend, a clock
 %% step): now_ms/0 follows the OS at once, and the jump watcher delivers real
 %% timers that came due during the jump and re-arms the rest.

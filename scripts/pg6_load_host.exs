@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # A non-coding host using the shipped engine/SDK/dashboard and deterministic operations.
 Code.require_file("pg6_database.exs", __DIR__)
 

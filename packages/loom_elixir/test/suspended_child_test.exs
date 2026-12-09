@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomSuspendedChildTest do
   # A parent stops toward suspended when its child run suspends (here: the
   # child's remote worker started and was lost). Stopping cancels the parent's

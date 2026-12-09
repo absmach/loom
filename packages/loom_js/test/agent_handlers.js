@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Handlers shared by the integration tests and the crashing worker process.
 import { appendFileSync, readFileSync } from "node:fs";
 import { Failed } from "../src/index.js";

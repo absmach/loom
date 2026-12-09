@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomRateLimitTest do
   # Shared rate limits on the virtual clock: steps wait at dispatch for their
   # buckets, journaled code acquires and settles units, and limiters are read back.

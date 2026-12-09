@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Delivery owner for durable workflow notifications (see loom_notify). It polls
 %% pending records, calls the host adapter outside any storage transaction with a
 %% bounded timeout, and records the outcome. Delivery is at least once: a crash

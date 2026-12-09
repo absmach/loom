@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Frozen v10 projection. Read tagged field names, never intern host atoms.
 -module(loom_pg_remote_v10).
 -export([migrate/1, inline/1]).

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """JSON CLI and stdio MCP entry point over the same Loom tool catalogue."""
 import json
 import sys

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Schema 20 adds attempts.worker_build, the build of the worker that claimed a
 %% remote attempt. New writes fill it from the record; this backfills attempts
 %% written before the upgrade. Runs inside the migration transaction.

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Offline-only archive decoder. Never create atoms from archive content.
 -module(loom_pg_archive).
 -export([load_atoms/0, envelope/1, decode/1]).

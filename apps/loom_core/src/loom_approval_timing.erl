@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Compatibility entry point for the approval-wait projection.
 -module(loom_approval_timing).
 -export([advance/5, projection/2]).

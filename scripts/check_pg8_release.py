@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """PG-8 same-candidate functional, import, operating and bounded workload gates.
 The deferred PG-6 long tiers/soaks are intentionally not qualified by this runner.
 """

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Disposable in-memory Loom service for the Python worker SDK integration tests.
 # Prints "LOOM_READY <port>" once the HTTP server accepts requests, then runs until
 # killed. Tokens: "app" (application role) and "worker" (worker role).

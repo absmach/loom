@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Cold-VM schedule recovery against the runner's owned PostgreSQL database.
 Code.require_file("pg6_database.exs", __DIR__)
 

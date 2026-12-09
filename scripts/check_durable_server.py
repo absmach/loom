@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Run the durable server (packages/loom_service) as a release on its own PostgreSQL
 container, with Python workers, and kill things in the middle of runs.
 

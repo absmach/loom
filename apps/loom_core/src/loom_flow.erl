@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Run flow control declared on a workflow definition: per-key concurrency,
 %% throttling, debounce and priority-ordered queues.
 %%

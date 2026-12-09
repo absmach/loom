@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Private discovery projections; they grant no authority and trigger no work.
 -module(loom_store_pending).
 -include("loom_store.hrl").

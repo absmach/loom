@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.LiveFolder do
   @moduledoc """
   Deploys a folder of workflows (`Loom.Server.Folder`) when the server starts and

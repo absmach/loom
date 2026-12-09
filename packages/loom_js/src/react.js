@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // React hooks over watchRun: follow a run live in a component.
 //
 //   const { run, entries, finished, error } = useRun(runId, { url, token });

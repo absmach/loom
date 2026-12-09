@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Schema 18 moves durable memory (loom_memory) out of capacity_controls into
 %% memory_entries, so memory written before the upgrade keeps its values and
 %% revisions:

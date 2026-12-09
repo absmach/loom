@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Test-only module hook: resolves "react" to a minimal stand-in, so the hooks
 // can be exercised without installing React.
 export async function resolve(specifier, context, next) {

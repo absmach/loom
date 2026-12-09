@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 Code.require_file("pg6_database.exs", __DIR__)
 
 defmodule PG6.Backup do

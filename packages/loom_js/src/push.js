@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Serve Loom push invocations from an HTTP function: verify the Standard Webhooks
 // signature, run the handler for the attempt, and answer with its completion.
 

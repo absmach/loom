@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # The Loom service for the payment demo (see README.md). Run from
 # packages/loom_server with PORT set; prints "LOOM_READY <port>" once it accepts
 # requests.

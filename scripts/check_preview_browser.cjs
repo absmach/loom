@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Read-only browser checks for the single PG-7 smoke workflow, before/after restart.
 const { chromium } = require('../packages/loom_dashboard/node_modules/playwright');
 const assert = require('node:assert/strict');

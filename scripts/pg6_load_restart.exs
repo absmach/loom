@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 Code.require_file("pg6_load_host.exs", __DIR__)
 Logger.configure(level: :warning)
 started = System.monotonic_time(:millisecond)

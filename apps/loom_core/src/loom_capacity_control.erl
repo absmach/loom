@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Instance-wide local worker controls. Store commits precede queue dispatch;
 %% immutable receipts never reapply an older limit on replay.
 -module(loom_capacity_control).

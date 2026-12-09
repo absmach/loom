@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Code.CLIAgent do
   @moduledoc """
   Local CLI adapter. Configure `:provider` (`:codex`, `:claude`, `:opencode`,

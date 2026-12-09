@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Explicit producer snapshots, never reconstructed from activity text/events.
 %% Stored with the retained attempt, independently of the rolling log window.
 -module(loom_spans).

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Lifecycle do
   @moduledoc "Scoped archive, retention, historical accounting and controlled recovery contracts."
   for action <-

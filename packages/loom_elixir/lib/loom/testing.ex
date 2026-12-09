@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Testing do
   @moduledoc """
   Bounded polling helpers for host integration tests. No authorization is installed

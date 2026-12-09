@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Airlock.TestStorage do
   def storage, do: :persistent_term.get({__MODULE__, :storage}, :ets)
 end

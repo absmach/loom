@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Event triggers. A trigger subscribes a workflow definition to one event type in
 %% a scope, with an optional filter on the event payload. Publishing an event
 %% starts one run for every enabled matching trigger. Each run's command identity

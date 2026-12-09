@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Each phase runs in a fresh Atomic VM against the harness-owned database.
 # Receipts below are explicit synthetic provider measurements, not paid calls.
 "1" = System.fetch_env!("LOOM_S7_QUALIFICATION")

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Source identity for the companion Airlock checkout; excludes ignored build data."""
 import hashlib
 import os

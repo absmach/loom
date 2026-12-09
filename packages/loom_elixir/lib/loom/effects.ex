@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Effects do
   @moduledoc """
   Opt-in durable receipts and cancellation fences for host-owned mutations.

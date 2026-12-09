@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Run with mix run from packages/loom_client: this VM has no engine dependency.
 alias Loom.Client.Worker, as: W
 

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Four independent VMs. The Python runner dumps/restores only the engine database.
 defmodule S5RestoreFixture do
   def authorize(_, _, _, _), do: :allow

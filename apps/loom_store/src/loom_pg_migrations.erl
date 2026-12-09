@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Explicit administration only. Runtime check/1 never creates or alters objects.
 -module(loom_pg_migrations).
 -export([migrate/1, migrate/2, check/1, grant_runtime/2, manifest/0]).

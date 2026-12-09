@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 # Owned disposable database only. Qualify schema 9 -> 14 without loading host atoms.
 "1" = System.fetch_env!("LOOM_SERVER_PG_TEST")
 

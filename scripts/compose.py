@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Start and stop the repository-owned local Loom Compose stack. No other repo is used."""
 import argparse
 import getpass

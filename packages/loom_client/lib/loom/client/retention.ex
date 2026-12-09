@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Client.Retention do
   @moduledoc """
   One bounded retention sweep over the public lifecycle API.

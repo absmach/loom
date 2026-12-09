@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.Host do
   @moduledoc """
   PostgreSQL service supervision: runtime pool, named instance, HTTP listener.

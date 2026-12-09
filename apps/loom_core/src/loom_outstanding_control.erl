@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Durable instance-wide operation admission ceiling. Admission reads the setting
 %% under the same store transaction as its reservation; no coordinator caches it.
 -module(loom_outstanding_control).

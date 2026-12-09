@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Pinned IANA rules, independent of the host timezone and network access.
 %% Schedules persist their offset periods so tzdb upgrades cannot change a cursor.
 -module(loom_timezone).

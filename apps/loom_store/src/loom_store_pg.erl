@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Instance-scoped SQL store with explicit host pool and ownership lifetime.
 -module(loom_store_pg).
 -include("loom_store.hrl").

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomInteractionMatrixTest do
   # Pairs of features that touch the same run state, each driven through the
   # order an operator could plausibly use: pause with timers and resolved steps,

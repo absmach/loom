@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomContinueAsNewTest do
   # A long agent or session continues as a new run of the same definition, with
   # fresh journal and deadline, instead of reaching the journal's limits.

@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule DashboardHost.EffectReceipts do
   @moduledoc """
   Host-owned draft mutations and durable receipts. The draft write and its

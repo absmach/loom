@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% The capacity manager admits every step, so it must answer even while the
 %% store stalls: its history notes are written by their own process, in order.
 -module(loom_capacity_notes_tests).

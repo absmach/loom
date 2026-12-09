@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Server.Pools do
   @moduledoc false
   @fields ~w(pool command_id expected_revision limit application_limit account_limit rate_limit window_ms accounts)a

@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 %% Single-consumption named waits. Deadlines and command receipts are durable;
 %% signal arrival never implies authority and cannot reopen a completed wait.
 -module(loom_signal).

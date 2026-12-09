@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule LoomServiceCallTest do
   # A step runs a workflow another team exposes, in that team's scope and under
   # its authority; the caller sees only the result.

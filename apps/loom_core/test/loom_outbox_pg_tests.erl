@@ -1,3 +1,6 @@
+%% Copyright (c) Abstract Machines
+%% SPDX-License-Identifier: Apache-2.0
+
 -module(loom_outbox_pg_tests).
 -include_lib("eunit/include/eunit.hrl").
 -export([runtime/1, envelope/1, callbacks/1, count/1, unknown/1, fault/1]).

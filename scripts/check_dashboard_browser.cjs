@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Run from packages/loom_dashboard after npm ci and starting the fixture host.
 const {
   chromium,

@@ -1,3 +1,6 @@
+// Copyright (c) Abstract Machines
+// SPDX-License-Identifier: Apache-2.0
+
 // Type declarations for loom-sdk. Wire bodies keep Loom's snake_case field names.
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };

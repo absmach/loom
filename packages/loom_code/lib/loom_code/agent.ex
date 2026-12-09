@@ -1,3 +1,6 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 defmodule Loom.Code.Agent do
   @moduledoc """
   Plug in a coding agent without changing the engine. `request` contains a trusted

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
 """Run focused HTTP/client tests on an owned disposable PostgreSQL Compose project."""
 import argparse
 import hashlib
