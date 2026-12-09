@@ -1,0 +1,61 @@
+# Copyright (c) Abstract Machines
+# SPDX-License-Identifier: Apache-2.0
+
+name: Bug report
+description: Something in Loom does not work as documented.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: A minimal workflow, command or test that shows the problem.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Loom version or commit
+      placeholder: v0.4.0
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: How do you run Loom?
+      options:
+        - Durable server (Docker Compose or image)
+        - Durable server (release or mix loom.serve)
+        - Embedded in an Elixir application
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: sdk
+    attributes:
+      label: Which SDK is involved?
+      multiple: true
+      options:
+        - None
+        - Python
+        - JavaScript/TypeScript
+        - Go
+        - Elixir
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, PostgreSQL version, Erlang/OTP and Elixir versions if relevant.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and evidence
+      description: Relevant logs or run evidence. Remove tokens and other secrets first.
+      render: shell
