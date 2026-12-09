@@ -2,7 +2,9 @@
 
 <img src="docs/img/loom-logo.svg" alt="Loom" width="300">
 
-### Durable workflows for agents, services and people
+### Agents act. Humans approve. Loom never drops a thread.
+
+Durable orchestration for AI agents, background jobs and human-in-the-loop workflows.
 
 **Made with ❤️ by [Abstract Machines](https://absmach.eu/)**
 
@@ -32,8 +34,8 @@ shutdown; [Run Loom for your workflows](docs/durable-server.md) takes it from th
 
 ## 🌍 Introduction
 
-Loom is a durable workflow engine and service, built on Erlang/OTP and PostgreSQL, for
-applications that coordinate AI agents, services and human decisions.
+Loom is a durable orchestration engine, built on Erlang/OTP and PostgreSQL, for AI
+agents, background jobs and human-in-the-loop workflows.
 
 Agent work is long-running, costly and full of side effects: a model call that is
 billed, a branch that is pushed, a payment that is sent. When a process crashes halfway,
