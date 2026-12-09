@@ -56,7 +56,7 @@ That run's final browser stage could not launch because Playwright expected an
 uninstalled Chromium build; it did not reach the dashboard assertions. The browser
 stage passed separately (101.98 seconds) on the identical source fingerprint with the
 installed Chromium binary at
-`/home/user/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome`.
+`~/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome`.
 Evidence: `/tmp/loom-pg1-browser-final/report.json`. Combined evidence index:
 `/tmp/loom-pg1-results.json`. All 29 release gates passed across these two runs;
 the initial launch failure is retained in its original report.

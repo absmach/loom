@@ -130,7 +130,7 @@ started” statement is superseded by this delivery.
 The user requested this handoff before resetting their PC. Stop after saving and
 pushing the handoff; resume implementation when they return.
 
-**Repository boundary:** work only in `/src/loom`, remote
+**Repository boundary:** work only in this repository, remote
 `git@github.com:absmach/loom.git`, branch `main`. Commit/push instructions apply only
 to this repository. Never edit, commit, push, deploy, or attempt cleanup in Atomic,
 Airlock or any other repository without explicit repository-specific authorization.

@@ -15,15 +15,15 @@ Humans retain policy, approval and oversight.
 
 Embedded and shared-service deployment are both supported. Products consume the
 same execution contracts; they do not need to copy the scheduler or workflow store.
-Jarvis is planned as a separate application using Loom and Airlock. It is not part
-of this repository's release. Atomic production rollout and legacy retirement are
-deferred; recorded compatibility checks do not imply a production cutover.
+Applications built on Loom live in their own repositories. Migrating an existing
+application's production workflows is deferred; recorded compatibility checks do not
+imply a production cutover.
 
 ## Shipped and implemented
 
 | Area | Current status and source of truth |
 | --- | --- |
-| Platform release | [v0.1.0](../releases/v0.1.0.md) is tagged and released; later `main` changes are not retroactive release evidence. |
+| Platform release | [v0.4.0](../releases/v0.4.0.md) is the latest tagged release; later `main` changes are not retroactive release evidence. |
 | Engine and persistence | PostgreSQL-only durable runtime, schema 21, explicit ETS fixtures, versioned commands/receipts and scoped authorization. [Configuration](../configuration.md) |
 | Workflow execution | Dependencies, approvals, loops, signals, children, effect recovery and accounting. Automatic step retry with exponential backoff for definite failures of read-only/idempotent operations, and of billable ones with host consent and settled usage, is on `main` after v0.1.0. [Execution primitives](../execution-primitives.md), [automatic retry](../../packages/loom_elixir/README.md#automatic-retry-with-backoff) |
 | Durable server | Runs a folder of workflows with no host code. Files, scripts and agents (over MCP) deploy to it while it runs. Named users, the API and the dashboard on one port; the Compose stack runs it. [Guide](../durable-server.md), [ADR 0014](decisions/0014-one-server-live-deployments.md) |
@@ -51,7 +51,7 @@ was selected. These are not four unfinished feature phases to restart.
 | Scale and endurance | Larger retained-history profiles and longer soaks with declared thresholds and actual resource measurements. The recorded ten-minute HA run is not an unrestricted capacity claim. |
 | External application migration | Reviewed histories, bounded cohort selection, deployment evidence, rollback and observed drain before any legacy retirement. This requires work and authorization in the owning application repository. |
 
-These gates remain open follow-up work, not hidden prerequisites for using v0.1.0
+These gates remain open follow-up work, not hidden prerequisites for using a release
 within its documented profile. See the [evidence index](qualification/README.md)
 for candidates, failed attempts, measured limits and retained reports.
 
