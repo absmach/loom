@@ -2,8 +2,16 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Publishes a release's artifacts, built from its tag: the durable server's
-# image on GHCR, and the JavaScript SDK attached to the GitHub release and, when
-# the NPM_TOKEN secret is set, on npm. Run it by hand to publish an earlier tag.
+# image on GHCR (linux/amd64 and linux/arm64, each built on its own runner),
+# and the JavaScript and Python SDKs, attached to the GitHub release and
+# published to npm and PyPI by trusted publishing (no stored token). Run it by
+# hand to publish an earlier tag.
+#
+# Publishing to a registry is switched on by a repository variable once its
+# trusted publisher is configured: PUBLISH_NPM=true (npmjs.com, package loom-sdk,
+# workflow release.yml) and PUBLISH_PYPI=true (pypi.org, project loom-worker,
+# workflow release.yml, environment pypi). An NPM_TOKEN secret, if set, is used
+# instead of trusted publishing, for a first publish npm may require by token.
 name: Release
 
 on:
@@ -12,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to publish, for example v0.4.0
+        description: Release tag to publish, for example v0.5.0
         required: true
 
 permissions:
@@ -27,13 +35,20 @@ env:
 
 jobs:
   server-image:
-    name: Server image
-    runs-on: ubuntu-24.04
+    name: Server image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ env.TAG }}
       - uses: docker/setup-buildx-action@v3
@@ -42,31 +57,69 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Pushed by digest only; the manifest job below gives the pair the tag.
       - name: Build and push
         run: |
           set -eu
           owner="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
-          docker buildx build --push --target server --file docker/Dockerfile \
+          docker buildx build --push --platform "linux/${{ matrix.arch }}" --target server \
+            --file docker/Dockerfile \
             --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.version=$TAG" \
             --label "org.opencontainers.image.licenses=Apache-2.0" \
-            --tag "ghcr.io/$owner/loom-server:$TAG" .
+            --output "type=image,name=ghcr.io/$owner/loom-server,push-by-digest=true,name-canonical=true" \
+            --metadata-file "$RUNNER_TEMP/metadata.json" .
+          digest="$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/metadata.json")"
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${digest#sha256:}"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          retention-days: 1
+
+  server-manifest:
+    name: Server image manifest
+    needs: server-image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: digest-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag both architectures
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          set -eu
+          owner="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          image="ghcr.io/$owner/loom-server"
+          docker buildx imagetools create --tag "$image:$TAG" $(printf "$image@sha256:%s " *)
+          docker buildx imagetools inspect "$image:$TAG"
 
   js-sdk:
     name: JavaScript SDK
     runs-on: ubuntu-24.04
     permissions:
       contents: write # attach the package to the release
-      id-token: write # npm provenance
-    env:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      id-token: write # trusted publishing and provenance
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ env.TAG }}
-      - uses: actions/setup-node@v4
+      # npm 11.5.1 or later publishes by trusted publishing.
+      - uses: actions/setup-node@v5
         with:
-          node-version: "22"
+          node-version: "24"
           registry-url: https://registry.npmjs.org
       - name: Pack
         working-directory: packages/loom_js
@@ -83,7 +136,40 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" "$RUNNER_TEMP"/loom-sdk-*.tgz --clobber --repo "$GITHUB_REPOSITORY"
       - name: Publish to npm
-        if: env.NPM_TOKEN != ''
+        if: vars.PUBLISH_NPM == 'true'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish "$RUNNER_TEMP"/loom-sdk-*.tgz --provenance --access public
+
+  python-sdk:
+    name: Python SDK
+    runs-on: ubuntu-24.04
+    environment: pypi
+    permissions:
+      contents: write # attach the distributions to the release
+      id-token: write # trusted publishing
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build
+        working-directory: packages/loom_python
+        run: |
+          set -eu
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          if [ "v$version" != "$TAG" ]; then
+            echo "packages/loom_python/pyproject.toml is $version, but the tag is $TAG" >&2
+            exit 1
+          fi
+          python3 -m pip install --quiet build
+          python3 -m build --outdir "$GITHUB_WORKSPACE/dist"
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+      - name: Publish to PyPI
+        if: vars.PUBLISH_PYPI == 'true'
+        uses: pypa/gh-action-pypi-publish@release/v1

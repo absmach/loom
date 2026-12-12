@@ -8,10 +8,9 @@ holding a worker.
 
 ## Install
 
-From this checkout:
-
 ```sh
-python3 -m pip install ./packages/loom_python
+python3 -m pip install loom-worker              # a release, from PyPI
+python3 -m pip install ./packages/loom_python   # from this checkout
 ```
 
 ## Register operations in the host
