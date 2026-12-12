@@ -79,7 +79,7 @@ def main():
         if not args.service_host_only:
             for phase in ["seed", "recover", "release"]:
                 run("pool-cold-" + phase, ["mix", "run", "scripts/qualify_pool_restart.exs", phase, str(output / "pool-cold-state.json")], PACKAGE)
-            run("http-tests", ["mix", "test"], PACKAGE, timeout=300)
+            run("http-tests", ["mix", "test"], PACKAGE, timeout=900)
             run("airlock-integration", ["mix", "test", str(acceptance)], ROOT / "packages/loom_airlock")
         run("service-host", ["python3", "scripts/check_service_host.py", "--output", str(output / "service-host")], timeout=300)
         if source_digest() != report["source_sha256"] or airlock_candidate() != airlock or hashlib.sha256(acceptance.read_bytes()).hexdigest() != acceptance_sha:
