@@ -9,6 +9,9 @@ defmodule Mix.Tasks.Compile.LoomCodeGuard do
       System.cmd("sh", [Path.expand("scripts/build_runtime.sh", __DIR__)], stderr_to_stdout: true)
 
     if status != 0, do: Mix.raise("Loom Code process guard failed: #{output}")
+    # A fresh checkout has no priv/ (the guard is its only file, and not in git), so
+    # Mix set up _build without linking it: link it now that the guard is built.
+    Mix.Project.build_structure()
     {:ok, []}
   end
 end
