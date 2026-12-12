@@ -5,7 +5,8 @@
 %% signal arrival never implies authority and cannot reopen a completed wait.
 -module(loom_signal).
 -include_lib("loom_store/include/loom_store.hrl").
--export([advance/4, deadline/2, current_deadline/2, action/3, arm/2, on_timeout/2, yield_deadline/1, yield_signal/1]).
+-export([advance/4, deadline/2, current_deadline/2, action/3, arm/2, on_timeout/2, yield_deadline/1, yield_signal/1,
+    holdable/3, refusal/3]).
 
 %% Sleeps share the durable deadline map with waits: both commit an absolute
 %% deadline when entered, clamped to the workflow deadline, and restart re-arms it.
@@ -120,8 +121,63 @@ operation_action(_, W, #{step_id := Id, signal_name := Name, value := Value} = C
                 {true, true, true, false} -> loom_workflow:error_result(signal_schema_mismatch);
                 _ -> loom_workflow:error_result(signal_not_waiting)
             end;
+        {ok, #task{} = T} -> not_waiting(T, Command, Options);
         _ -> loom_workflow:error_result(signal_not_waiting)
     end.
+
+%% Why a step that is not waiting for this signal refuses it: a step whose wait
+%% is over (it finished, or the named wait is done) never will, `wait_closed`;
+%% one that has not reached it yet may, `signal_not_waiting`.
+not_waiting(#task{status = Status} = T, Command, Options) ->
+    case loom_workflow:terminal(Status) orelse closed_wait(T, Command, Options) of
+        true -> loom_workflow:error_result(wait_closed);
+        false -> loom_workflow:error_result(signal_not_waiting)
+    end.
+
+%% The wait this signal names (`wait_key`) is finished.
+closed_wait(T, #{wait_key := Key}, Options) ->
+    lists:any(fun(#journal_entry{data = #{key := K} = D}) -> K =:= Key andalso finished_wait(D) end,
+        loom_store:journal_entries(loom_services:store(Options), T#task.project_id, T#task.id));
+closed_wait(_, _, _) -> false.
+
+finished_wait(#{kind := Kind, status := Status}) when Kind =:= wait; Kind =:= wait_any ->
+    Status =/= waiting andalso Status =/= open;
+finished_wait(_) -> false.
+
+%% A signal held until its step waits (`wait_ms`) may go to a revision later than
+%% the caller read, but only to the step's first wait for it: none of the step's
+%% waits for this name (or the one `wait_key` names) may have closed already, or
+%% it could answer a wait its sender never saw.
+holdable(P, #{step_id := Id, signal_name := Name} = Command, Options) ->
+    W = loom_workflow:metadata(P),
+    case maps:find(Id, maps:get(task_ids, W)) of
+        error -> false;
+        {ok, TaskId} ->
+            case loom_workflow:terminal(maps:get(TaskId, maps:get(statuses, W), waiting_dependencies)) of
+                true -> false;
+                false ->
+                    Store = loom_services:store(Options),
+                    Entries = loom_store:journal_entries(Store, P#project.id, TaskId),
+                    not lists:any(fun(#journal_entry{data = D}) ->
+                        finished_wait(D) andalso case Command of
+                            #{wait_key := Key} -> maps:get(key, D) =:= Key;
+                            _ -> maps:get(signal_name, D, null) =:= Name
+                                orelse loom_journal:any_branch_for(D, Name) =/= none
+                        end
+                    end, Entries)
+            end
+    end;
+holdable(_, _, _) -> false.
+
+%% What a refused signal's sender needs to decide without reading the run again.
+refusal(P, #{step_id := Id}, {error, Detail}) ->
+    W = loom_workflow:metadata(P),
+    Step = case maps:find(Id, maps:get(task_ids, W)) of
+        {ok, TaskId} -> #{step_status => maps:get(TaskId, maps:get(statuses, W), waiting_dependencies)};
+        error -> #{}
+    end,
+    {error, maps:merge(Detail#{run_status => P#project.status, revision => maps:get(revision, W)}, Step)};
+refusal(_, _, Error) -> Error.
 
 step_action(P, W, Matches, Id, Value) ->
     case Matches of
@@ -136,9 +192,18 @@ step_action(P, W, Matches, Id, Value) ->
                 {_, _, false, _} -> loom_workflow:error_result(output_limit_exceeded);
                 {true, false, _, _} -> loom_workflow:error_result(wait_expired);
                 {true, true, true, false} -> loom_workflow:error_result(signal_schema_mismatch);
-                _ -> loom_workflow:error_result(signal_not_waiting)
+                {false, _, _, _} ->
+                    case loom_workflow:terminal(maps:get(TaskId, maps:get(statuses, W))) of
+                        true -> loom_workflow:error_result(wait_closed);
+                        false -> loom_workflow:error_result(signal_not_waiting)
+                    end
             end;
-        _ -> loom_workflow:error_result(signal_not_waiting)
+        %% No step of this run waits for this signal: none will.
+        _ ->
+            case lists:any(fun(#{id := StepId}) -> StepId =:= Id end, maps:get(steps, maps:get(definition, W))) of
+                true -> loom_workflow:error_result(unknown_signal);
+                false -> loom_workflow:error_result(unknown_step)
+            end
     end.
 
 %% A signal's value against the wait's `signal_schema` (null: anything).

@@ -1140,6 +1140,30 @@ class RunClientTest(unittest.TestCase):
                                                          "name": "question", "value": {"sealed": {"q": "hi"}},
                                                          "timeout_ms": 30000})])
 
+class SignalHoldTest(unittest.TestCase):
+    def test_a_signal_or_waitpoint_is_held_until_its_step_waits(self):
+        from loom_worker.client import Client
+
+        sent = []
+
+        class Recording(Client):
+            def request(self, method, path, body=None, timeout=None):
+                sent.append((path, body, timeout))
+                return {"revision": 7} if method == "GET" else {"accepted": True}
+
+        client = Recording("http://loom", "t")
+        client.signal("r", "a", "go", 1, "s1")
+        path, body, timeout = sent[-1]
+        self.assertEqual(path, "/v1/runs/r/signals")
+        self.assertEqual(body, {"command_id": "s1", "step_id": "a", "signal_name": "go", "value": 1,
+                                "wait_ms": 10_000, "expected_revision": 7})
+        self.assertEqual(timeout, client.timeout + 10)
+        client.signal("r", "a", "go", 1, "s2", expected_revision=7, wait_ms=0, wait_key="second")
+        self.assertEqual((sent[-1][1]["wait_ms"], sent[-1][1]["wait_key"]), (0, "second"))
+        client.complete_waitpoint("tok", {"ok": True}, wait_ms=2500)
+        self.assertEqual(sent[-1][:2], ("/v1/waitpoints/tok", {"value": {"ok": True}, "wait_ms": 2500}))
+
+
 class BulkClientTest(unittest.TestCase):
     def test_bulk_select_preview_and_result_routes(self):
         from loom_worker.client import Client

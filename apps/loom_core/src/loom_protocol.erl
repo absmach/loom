@@ -581,8 +581,11 @@ schema(rewind) -> object(#{schema_version => version, command_id => id, workflow
     allow_active => {optional, {enum, [true, false]}},
     %% Corrected inputs for steps that run again (each also reruns with its dependents).
     step_inputs => {optional, {list, object(#{step_id => id, input => json}), 1, 32}}});
+%% `wait_ms`: hold the signal until its step waits for it, up to a minute
+%% (loom_project_coordinator). `wait_key`: the journaled wait it is for.
 schema(signal) -> object(#{schema_version => version, command_id => id,
-    workflow_id => id, expected_revision => revision, step_id => id, signal_name => id, value => json});
+    workflow_id => id, expected_revision => revision, step_id => id, signal_name => id, value => json,
+    wait_ms => {optional, {integer, 0, 60000}}, wait_key => {optional, id}});
 schema(gate_decision) -> object(#{schema_version => version, command_id => id,
     workflow_id => id, expected_revision => revision, gate_id => id,
     candidate_digest => digest, evidence_digest => digest, policy_version => id,

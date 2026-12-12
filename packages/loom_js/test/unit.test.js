@@ -335,6 +335,19 @@ test("the client retries a lost reply with the same body, then gives up", async 
   await assert.rejects(down.getRun("x"), TransportError);
 });
 
+test("a signal or waitpoint is held until its step waits, 10 s unless told", async () => {
+  const { impl, calls } = fakeFetch([{ body: { revision: 7 } }, { body: { accepted: true } },
+    { body: { accepted: true } }, { body: { completed: true } }]);
+  const client = new Client({ url: "http://loom", token: "t", fetch: impl, retries: 0 });
+  await client.signal("r", { command_id: "s1", step_id: "a", signal_name: "go", value: 1 });
+  assert.deepEqual(calls[1].body, { command_id: "s1", step_id: "a", signal_name: "go", value: 1, wait_ms: 10000, expected_revision: 7 });
+  await client.signal("r", { command_id: "s2", step_id: "a", signal_name: "go", value: 1, expected_revision: 7, wait_ms: 0, wait_key: "second" });
+  assert.equal(calls[2].body.wait_ms, 0);
+  assert.equal(calls[2].body.wait_key, "second");
+  await client.completeWaitpoint("tok", { ok: true }, { waitMs: 2500 });
+  assert.deepEqual(calls[3].body, { value: { ok: true }, wait_ms: 2500 });
+});
+
 test("fork posts to the run's fork route", async () => {
   const { impl, calls } = fakeFetch([{ body: { workflow_id: "f", reused_steps: ["a"], rerun_steps: ["b"] } }]);
   const client = new Client({ url: "http://loom", token: "t", fetch: impl });

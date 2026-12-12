@@ -206,7 +206,8 @@ deliver(Options, Context, #{workflow_id := W, step_id := Step, name := Name, val
         %% Accepted before an upgrade, which recorded the same signal differently:
         %% the request itself is known to be the same.
         {error, #{code := idempotency_conflict}} -> ok;
-        {error, #{code := Code}} when Code =:= signal_not_waiting; Code =:= wait_expired; Code =:= stale_revision ->
+        {error, #{code := Code}} when Code =:= signal_not_waiting; Code =:= wait_expired; Code =:= wait_closed;
+                Code =:= stale_revision ->
             err(request_not_accepted);
         Error -> Error
     end.

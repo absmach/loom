@@ -114,7 +114,8 @@ const { signalled, value } = await ctx.wait("approval", "approved", 86_400_000);
 `Loom.Client.complete_waitpoint/3`) delivers the value as that signal, as the run's
 own context; no bearer credential is read. A token completes at most once; an
 unknown token is 404, and completing before the step waits returns
-`signal_not_waiting` (retry). Later attempts get the same token back from the
+`signal_not_waiting` (retry), unless the request gives `wait_ms`: then it is held
+until the step waits, as a [signal](#named-signals) is. Later attempts get the same token back from the
 journal. The token is the authority: keep it secret, send it only over TLS, and put
 a page of your own in front of any link a person clicks, since mail scanners
 prefetch links (the route accepts POST only).
@@ -1168,6 +1169,26 @@ Restart cannot renew it. Payload, task completion, event and command receipt com
 together. Exact replay returns the original reply; conflicting replay, wrong names,
 late signals and stale revisions are rejected. Signals are single-consumption waits;
 evidence-bound approval decisions still use gates.
+
+A signal that comes before its step waits (a person clicks "approve" a moment before
+the step reaches its wait) can be held until the step does: `wait_ms` (0–60000)
+keeps the request open, and Loom delivers it to the step's first wait for that
+signal, then answers. The JS, Python and Go clients send `wait_ms` 10000 unless told
+otherwise. The revision it names may be older than the run's by then, but only while
+no wait of that step for that signal has closed since; journaled code that waits for
+the same signal more than once can name the wait with `wait_key` (its journal key).
+
+A refusal says whether trying again can help, and carries the run's `run_status` and
+`revision` and the step's `step_status`, so the sender need not read the run:
+
+| Code | Means | Try again? |
+| --- | --- | --- |
+| `signal_not_waiting` (422) | The step has not reached its wait (yet), or `wait_ms` passed first | Yes, later or with `wait_ms` |
+| `wait_closed` (409) | The step finished, or the wait `wait_key` names is over | No |
+| `workflow_not_active` (422) | The run is not active: `run_status` says whether it ended or is suspended | Only once a suspended run resumes |
+| `wait_expired` (422) | The wait timed out | No |
+| `unknown_step`, `unknown_signal` (422) | No such step, or no step waits for this signal | No |
+| `stale_revision` (409) | The run changed since the revision read | Read it again |
 
 ### Signal and message schemas
 

@@ -117,7 +117,7 @@ call(Type, Options, P, Command) ->
 %% What a refused command means: the run cannot take this event, is no longer there
 %% for any, or may take it later.
 refusal(Code) when Code =:= forbidden; Code =:= output_limit_exceeded; Code =:= idempotency_conflict -> {refused, Code};
-refusal(Code) when Code =:= not_found; Code =:= archived; Code =:= wait_expired -> gone;
+refusal(Code) when Code =:= not_found; Code =:= archived; Code =:= wait_expired; Code =:= wait_closed -> gone;
 refusal(_) -> later.
 
 %% A suspended run with an effect still unknown refuses a cancel, as it does an

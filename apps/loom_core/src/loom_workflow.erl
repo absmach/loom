@@ -487,12 +487,33 @@ prepare_authorized(Type, Project, Context, Command, Options) ->
 %% the same command whatever happened to the run since.
 command_digest(Type, Command) when Type =:= signal, not is_map_key(expected_revision, Command);
         Type =:= cancel, not is_map_key(expected_revision, Command) ->
-    {ok, Digest} = loom_protocol:digest(Type, (maps:remove(wait_key, Command))#{expected_revision => 0}),
+    {ok, Digest} = loom_protocol:digest(Type, (maps:without([wait_key, wait_ms], Command))#{expected_revision => 0}),
+    Digest;
+%% How long a signal may be held is not part of what it says.
+command_digest(signal, Command) ->
+    {ok, Digest} = loom_protocol:digest(signal, maps:remove(wait_ms, Command)),
     Digest;
 command_digest(Type, Command) ->
     {ok, Digest} = loom_protocol:digest(Type, Command),
     Digest.
 
+%% A signal tells its sender whether to try again: a run that is not active
+%% (`workflow_not_active`, also when the revision read is stale) or a wait that is
+%% over (`wait_closed`, loom_signal) never takes it, and every refusal carries the
+%% run's status and revision and the step's status. With `wait_ms` it may act on a
+%% later revision than its sender read (loom_signal:holdable/3).
+prepare_fresh(signal, Project, Command, Digest, Options) ->
+    W = metadata(Project),
+    Result = case Project#project.status of
+        active ->
+            Current = maps:get(expected_revision, Command, maps:get(revision, W)) =:= maps:get(revision, W),
+            case Current orelse (maps:get(wait_ms, Command, 0) > 0 andalso loom_signal:holdable(Project, Command, Options)) of
+                true -> accepted(signal, Project, Command, Digest, Options);
+                false -> error_result(stale_revision)
+            end;
+        _ -> error_result(workflow_not_active)
+    end,
+    loom_signal:refusal(Project, Command, Result);
 prepare_fresh(Type, Project, Command, Digest, Options) ->
     W = metadata(Project),
     MayCancelHold = Type =:= cancel andalso (Project#project.status =:= held orelse
@@ -510,15 +531,18 @@ prepare_fresh(Type, Project, Command, Digest, Options) ->
         [suspended, completed, failed, cancelled, rejected]),
     case {Expected =:= maps:get(revision, W), Project#project.status =:= active orelse MayCancelHold orelse MayResolve} of
         {false, _} -> error_result(stale_revision);
-        {true, true} ->
-            case command_action(Type, Project, Command, Options) of
-                {ok, Action} ->
-                    Reply = #{schema_version => 1, workflow_id => Project#project.id, command_id => maps:get(command_id, Command), accepted => true},
-                    Commands = (maps:get(commands, W))#{maps:get(command_id, Command) => #{digest => Digest, reply => Reply}},
-                    {ok, Reply, Project#project{planning_context = #{workflow => W#{commands => Commands}}}, Action};
-                Error -> Error
-            end;
+        {true, true} -> accepted(Type, Project, Command, Digest, Options);
         _ -> error_result(workflow_not_active)
+    end.
+
+accepted(Type, Project, Command, Digest, Options) ->
+    W = metadata(Project),
+    case command_action(Type, Project, Command, Options) of
+        {ok, Action} ->
+            Reply = #{schema_version => 1, workflow_id => Project#project.id, command_id => maps:get(command_id, Command), accepted => true},
+            Commands = (maps:get(commands, W))#{maps:get(command_id, Command) => #{digest => Digest, reply => Reply}},
+            {ok, Reply, Project#project{planning_context = #{workflow => W#{commands => Commands}}}, Action};
+        Error -> Error
     end.
 
 command_action(signal, Project, Command, Options) -> loom_signal:action(Project, Command, Options);

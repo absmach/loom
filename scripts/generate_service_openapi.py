@@ -441,8 +441,10 @@ def generate():
         add("worker_" + action, "post", "/v1/worker/" + action,
             body=obj({**worker_identity, "call_id": ID, **extra}, optional), role="worker")
         paths["/v1/worker/" + action]["post"]["x-client-module"] = "Loom.Client.Worker"
+    # wait_ms: hold a signal that comes before its step waits until it does.
     add("signal", "post", "/v1/runs/{id}/signals", body=obj({**REV, "step_id": ID,
-        "signal_name": ID, "value": JSON_VALUE}))
+        "signal_name": ID, "value": JSON_VALUE, "wait_ms": integer(0, 60000), "wait_key": ID},
+        ["wait_ms", "wait_key"]))
     add("send_message", "post", "/v1/runs/{id}/messages", body=obj({"message_id": ID, "value": JSON_VALUE}))
     # Virtual time on a development server (Loom.Server.Dev); 404 elsewhere.
     add("dev_time", "get", "/v1/dev/time")
@@ -567,7 +569,8 @@ def generate():
     paths["/v1/worker/metadata"]["post"]["x-client-module"] = "Loom.Client.Worker"
     add("update_metadata", "post", "/v1/runs/{id}/metadata", body=obj({"updates": UPDATES}))
     # The token is the authority: whoever holds it completes its one signal.
-    add("complete_waitpoint", "post", "/v1/waitpoints/{token}", body=obj({"value": JSON_VALUE}))
+    add("complete_waitpoint", "post", "/v1/waitpoints/{token}",
+        body=obj({"value": JSON_VALUE, "wait_ms": integer(0, 60000)}, ["wait_ms"]))
     paths["/v1/waitpoints/{token}"]["post"].update({"security": [],
         "x-service-role": "unauthenticated holder of a waitpoint token created by a journaled step",
         "x-native-authorization": "Delivers the token's signal as the run's own context, at most once"})
