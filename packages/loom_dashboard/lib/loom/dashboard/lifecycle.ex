@@ -80,6 +80,15 @@ defmodule Loom.Dashboard.Lifecycle do
 
     ~H"""
     <section id="loom-storage" class="loom-storage-layout" aria-label="Storage lifecycle">
+      <p
+        :if={to_string(value(@storage, :database_tls)) == "off"}
+        id="database-tls-off"
+        class="loom-callout"
+        role="status"
+      >
+        The database connection is not encrypted (<code>LOOM_PG_TLS=off</code>): Loom connects
+        only while the database's every address is private.
+      </p>
       <div class="loom-stats loom-storage-stats">
         <div class="loom-stat">
           <span>Hot workflows</span><strong>{display(value(@quota, :hot_workflows))}</strong>

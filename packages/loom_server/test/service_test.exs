@@ -367,8 +367,9 @@ defmodule Loom.Server.ServiceTest do
     assert refused.(%{"LOOM_PG_PORT" => "x"}) =~ "LOOM_PG_PORT must be 1 to 65535"
     assert refused.(%{"LOOM_PG_POOL_SIZE" => "65"}) =~ "LOOM_PG_POOL_SIZE must be 1 to 64"
     assert refused.(%{"LOOM_HTTP_IP" => "all"}) =~ "LOOM_HTTP_IP must be an IP address"
-    assert refused.(%{"LOOM_PG_TLS" => "off"}) =~ "LOOM_PG_TLS must be verify or local"
+    assert refused.(%{"LOOM_PG_TLS" => "plain"}) =~ "LOOM_PG_TLS must be verify, local or off"
     assert refused.(%{"LOOM_PG_HOST" => "db.example.com"}) =~ "LOOM_PG_TLS=local needs"
+    assert refused.(%{"LOOM_PG_TLS" => "off", "LOOM_PG_HOST" => "8.8.8.8"}) =~ "LOOM_PG_TLS=off a private"
     assert refused.(%{"LOOM_APP_TOKEN_FILE" => "/none"}) =~ "LOOM_APP_TOKEN_FILE: /none cannot be"
 
     File.write!(c.environment["LOOM_APP_TOKEN_FILE"], "short")

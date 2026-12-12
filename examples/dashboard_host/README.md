@@ -34,7 +34,7 @@ separately provisioned host, supply these variables directly to its process.
 | `LOOM_PG_PORT` | Database port, default 5432. |
 | `LOOM_PG_PASSWORD_FILE` | Preferred password source. A missing/invalid configured file fails without falling back. |
 | `LOOM_PG_PASSWORD` | Password fallback only when no file is configured. |
-| `LOOM_PG_TLS`, `LOOM_PG_CA_FILE` | TLS verification is the default; optional CA file. `local` permits plaintext only on literal loopback addresses. |
+| `LOOM_PG_TLS`, `LOOM_PG_CA_FILE` | TLS verification is the default; optional CA file. `local` permits plaintext only on literal loopback addresses, `off` only to hosts whose every address is private. |
 | `LOOM_RECEIPT_KEY_FILE` | Retained receipt/signing authority: 64 lowercase hexadecimal characters. Preserve across restarts and restores. |
 | `LOOM_SESSION_KEY_FILE` | Optional retained Phoenix session key. |
 | `LOOM_SERVICE_PORT` | Enables the application/worker service listener; requires `LOOM_APP_TOKEN_FILE` and `LOOM_WORKER_TOKEN_FILE`. Hides the ephemeral Sandbox workspace. |

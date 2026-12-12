@@ -22,6 +22,7 @@ config :service_host,
       case System.get_env("LOOM_PG_TLS", "verify") do
         "verify" -> :verify
         "local" -> :local
-        _ -> raise "invalid LOOM_PG_TLS"
+        "off" -> :off
+        _ -> raise "LOOM_PG_TLS must be verify, local or off"
       end
   }

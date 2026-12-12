@@ -21,7 +21,7 @@ defmodule Loom.Server.Service do
   | `LOOM_PG_HOST`, `LOOM_PG_DATABASE`, `LOOM_PG_USERNAME` | The database and the runtime role |
   | `LOOM_PG_PASSWORD_FILE` | File with the runtime role's password (or `LOOM_PG_PASSWORD`) |
   | `LOOM_PG_PORT`, `LOOM_PG_POOL_SIZE` | Defaults 5432 and 8 |
-  | `LOOM_PG_TLS` | `verify` (default), or `local` for a database on loopback without TLS |
+  | `LOOM_PG_TLS` | `verify` (default); `local` for a database on loopback without TLS; `off` for one on a private network (loopback, 10/8, 172.16/12, 192.168/16, fc00::/7) without TLS, logged as a warning at every start |
   | `LOOM_PG_CA_FILE` | CA certificate of the database, if not a public one |
   | `LOOM_HTTP_IP`, `LOOM_HTTP_PORT` | Listen address, default 127.0.0.1 and 4117 |
   | `LOOM_APPLICATION_NAME`, `LOOM_ENVIRONMENT` | What the dashboard and `GET /v1/resources` call this server, default `Loom` and `default` |
@@ -247,6 +247,9 @@ defmodule Loom.Server.Service do
       "#{environment["LOOM_PG_DATABASE"]} at #{environment["LOOM_PG_HOST"]}:#{environment["LOOM_PG_PORT"] || 5432}"
 
     cond do
+      mentions?(reason, [:postgres_host_not_private]) ->
+        "LOOM_PG_TLS=off connects only to a private address, and #{environment["LOOM_PG_HOST"]} resolves to a public one; use LOOM_PG_TLS=verify"
+
       mentions?(reason, [:postgres_unavailable, :pool_unavailable, :pool_timeout]) ->
         "cannot open the database #{database} as #{environment["LOOM_PG_USERNAME"]}; check the address, the password and LOOM_PG_TLS"
 
@@ -494,7 +497,8 @@ defmodule Loom.Server.Service do
         case Map.get(environment, "LOOM_PG_TLS", "verify") do
           "verify" -> :verify
           "local" -> :local
-          _ -> raise ArgumentError, "LOOM_PG_TLS must be verify or local"
+          "off" -> :off
+          _ -> raise ArgumentError, "LOOM_PG_TLS must be verify, local or off"
         end
     }
 
@@ -509,8 +513,18 @@ defmodule Loom.Server.Service do
         raise(
           ArgumentError,
           "the LOOM_PG_ settings are not valid: LOOM_PG_TLS=local needs LOOM_PG_HOST " <>
-            "127.0.0.1 or ::1, and LOOM_PG_CA_FILE needs LOOM_PG_TLS=verify and an existing file"
+            "127.0.0.1 or ::1, LOOM_PG_TLS=off a private address or a name, and " <>
+            "LOOM_PG_CA_FILE needs LOOM_PG_TLS=verify and an existing file"
         )
+
+    if config.tls == :off do
+      require Logger
+
+      Logger.warning(
+        "LOOM_PG_TLS=off: the database connection to #{config.host} is not encrypted; " <>
+          "Loom connects only while every address of the host is private"
+      )
+    end
 
     config
   end

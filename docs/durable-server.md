@@ -149,7 +149,7 @@ in `packages/loom_server`.
 | `LOOM_PG_HOST`, `LOOM_PG_DATABASE`, `LOOM_PG_USERNAME` | The database and the runtime role |
 | `LOOM_PG_PASSWORD_FILE` or `LOOM_PG_PASSWORD` | The runtime role's password |
 | `LOOM_PG_PORT`, `LOOM_PG_POOL_SIZE` | Default 5432 and 8 |
-| `LOOM_PG_TLS` | `verify` (default) checks the database's certificate; `local` allows no TLS, only for a database at 127.0.0.1 or ::1 |
+| `LOOM_PG_TLS` | `verify` (default) checks the database's certificate; `local` allows no TLS, only for a database at 127.0.0.1 or ::1; `off` allows no TLS to a database on a private network (see below) |
 | `LOOM_PG_CA_FILE` | The CA certificate, when it is not a public one |
 | `LOOM_HTTP_IP`, `LOOM_HTTP_PORT` | Listen address: 127.0.0.1 and 4117; 0.0.0.0 in the image |
 | `LOOM_INSTANCE_ID` | Names this server's runs in the database, default `loom`. Another ID starts empty |
@@ -158,6 +158,15 @@ in `packages/loom_server`.
 
 The server speaks plain HTTP. Put a TLS proxy in front of it before tokens cross a
 network.
+
+**A database without TLS.** Inside one private network (a Compose or Kubernetes
+network, a VPC) the database may not offer TLS. `LOOM_PG_TLS=off` allows that, but
+only to a private address: loopback, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or
+IPv6 unique-local (fc00::/7). A name such as `postgres` is resolved whenever a
+connection opens, and every address it gives must be private; otherwise the server
+does not connect, and says so (`postgres_host_not_private`). The password and the
+runs cross that network unencrypted, so every start logs a warning, and the
+dashboard's storage page shows the connection as not encrypted.
 
 ## When something fails
 

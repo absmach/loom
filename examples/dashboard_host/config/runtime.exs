@@ -37,7 +37,8 @@ case System.get_env("LOOM_STORAGE", "postgres") do
       case System.get_env("LOOM_PG_TLS", "verify") do
         "verify" -> :verify
         "local" -> :local
-        _ -> raise "LOOM_PG_TLS must be verify or local"
+        "off" -> :off
+        _ -> raise "LOOM_PG_TLS must be verify, local or off"
       end
 
     config :dashboard_host,

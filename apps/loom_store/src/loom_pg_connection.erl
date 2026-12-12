@@ -44,7 +44,9 @@ connector(Owner,Token,C) ->
                 Error -> epgsql:close(P), Owner!{Token,Error}
             end;
         _ -> Owner!{Token,{error,postgres_unavailable}}
-    catch _:_ -> Owner!{Token,{error,postgres_unavailable}}
+    catch
+        throw:{loom_pg,Reason} -> Owner!{Token,{error,Reason}};
+        _:_ -> Owner!{Token,{error,postgres_unavailable}}
     after
         %% Successful handoff unlinks the connection. Clean any leftover child
         %% even if type-cache initialization or configuration raised unexpectedly.

@@ -25,7 +25,9 @@ page(S,Scope,Kind,After,Limit) when is_integer(Limit),Limit>0,Limit=<128 ->
     lists:sublist(lists:keysort(2,[R||R=#lifecycle{id={Sc,K,Id}}<-loom_store:list(S,lifecycle),
         Sc=:=Scope,K=:=Kind,Id>After]),Limit).
 
-counts({loom_store_pg,#{instance:=I}}=S,Scope) ->
+%% With PostgreSQL, `database_tls` is how the connection is protected: verify,
+%% local (loopback without TLS) or off (a private network without TLS).
+counts({loom_store_pg,#{instance:=I,pool:=#{config:=C}}}=S,Scope) ->
     loom_store:read_transaction(S,fun()->
         Sc=loom_pg_records:encode(Scope),
         {ok,_,[{Total}]}=loom_pg_tx:query(S,"SELECT count(*) FROM loom.workflows WHERE instance_id=$1 AND scope=$2",[I,Sc]),
@@ -34,7 +36,7 @@ counts({loom_store_pg,#{instance:=I}}=S,Scope) ->
         {_,Pruned}=maps:get(<<"archive">>,K,{0,0}),
         {History,_}=maps:get(<<"history">>,K,{0,0}),
         #{workflows=>Total,hot_workflows=>Total-Pruned,archived_workflows=>Pruned,history_rows=>History,
-          lifecycle_rows=>lists:sum([N||{_,N,_}<-Rows])}
+          lifecycle_rows=>lists:sum([N||{_,N,_}<-Rows]),database_tls=>maps:get(tls,C)}
     end);
 counts(S,Scope) ->
     Total=length([P||P=#project{planning_context=#{workflow:=#{context:=#{scope:=Sc}}}}<-loom_store:list(S,projects),Sc=:=Scope]),

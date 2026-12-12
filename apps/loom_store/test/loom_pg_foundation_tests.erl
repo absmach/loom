@@ -47,6 +47,38 @@ config_test() ->
     Opts=loom_pg_config:connection(T), ?assertEqual(required,maps:get(ssl,Opts)),
     ?assertEqual(verify_peer,proplists:get_value(verify,maps:get(ssl_opts,Opts))).
 
+%% Without TLS on a private network: the host must have only private addresses,
+%% and the connection goes to the address checked.
+plain_private_test() ->
+    C = #{host => <<"10.1.2.3">>,database => <<"fixture">>,username => <<"u">>,password => <<"secret">>,tls => off},
+    [?assertMatch({ok,_},loom_pg_config:validate(C#{host=>H})) || H <- [<<"10.1.2.3">>,<<"172.20.0.5">>,
+        <<"192.168.1.9">>,<<"127.0.0.1">>,<<"::1">>,<<"fd12::7">>,<<"::ffff:10.0.0.1">>,<<"postgres">>]],
+    [?assertEqual({error,invalid_postgres_config},loom_pg_config:validate(C#{host=>H})) || H <- [<<"8.8.8.8">>,
+        <<"172.32.0.1">>,<<"169.254.169.254">>,<<"2001:db8::1">>,<<"::ffff:8.8.8.8">>]],
+    ?assertEqual({error,invalid_postgres_config},loom_pg_config:validate(C#{cacertfile=>"/dev/null"})),
+    {ok,T}=loom_pg_config:validate(C),
+    ?assertEqual(#{host=>{10,1,2,3},ssl=>false},maps:with([host,ssl],loom_pg_config:connection(T))),
+    {ok,Local}=loom_pg_config:validate(C#{host=><<"localhost">>}),
+    ?assert(loom_pg_config:private(maps:get(host,loom_pg_config:connection(Local)))),
+    %% A name with no address is unavailable; one that resolves to a public
+    %% address is refused when connecting.
+    {ok,Nowhere}=loom_pg_config:validate(C#{host=><<"nowhere.loom.invalid">>}),
+    ?assertThrow({loom_pg,postgres_unavailable},loom_pg_config:connection(Nowhere)),
+    Lookup=inet_db:res_option(lookup),
+    try
+        ok=inet_db:add_host({8,8,8,8},["public.loom.test"]),
+        ok=inet_db:add_host({10,9,9,9},["mixed.loom.test"]),
+        ok=inet_db:add_host({0,0,0,0,0,0,0,16#8888},["mixed.loom.test"]),
+        ok=inet_db:set_lookup([file]),
+        {ok,Public}=loom_pg_config:validate(C#{host=><<"public.loom.test">>}),
+        ?assertThrow({loom_pg,postgres_host_not_private},loom_pg_config:connection(Public)),
+        {ok,Mixed}=loom_pg_config:validate(C#{host=><<"mixed.loom.test">>}),
+        ?assertThrow({loom_pg,postgres_host_not_private},loom_pg_config:connection(Mixed))
+    after
+        inet_db:set_lookup(Lookup),
+        inet_db:del_host({8,8,8,8}), inet_db:del_host({10,9,9,9}), inet_db:del_host({0,0,0,0,0,0,0,16#8888})
+    end.
+
 postgres_test_() ->
     case os:getenv("LOOM_PG_TEST_PORT") of false -> []; _ -> {timeout,90,fun postgres/0} end.
 
@@ -71,6 +103,9 @@ postgres() ->
     ?assertEqual({error,invalid_role},loom_pg_migrations:grant_runtime(Admin,<<"x; DROP SCHEMA loom">>)),
     ?assertEqual({ok,#{schema_version=>21}},loom_pg_migrations:check(Runtime)),
     {ok,P}=loom_pg_connection:open(Runtime), unlink(P),
+    %% Without TLS on a private network: a name that resolves to loopback connects.
+    {ok,Plain}=loom_pg_connection:open(Runtime#{tls=>off,host=><<"localhost">>}),
+    {ok,_,[{1}]}=q(Plain,"SELECT 1"), epgsql:close(Plain),
     ?assertEqual({error,forbidden},q(P,"CREATE TABLE loom.forbidden(id integer)")),
     ?assertEqual({error,forbidden},q(P,"DELETE FROM loom.schema_migrations")),
     ?assertEqual({error,forbidden},q(P,"UPDATE loom.instances SET activation='ready'")),
