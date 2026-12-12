@@ -9,6 +9,26 @@ defmodule LoomSleepUntilTest do
     def authorize(_, _, _, _), do: :allow
   end
 
+  # Sleeps until a time more than a year away: refused, not cut short.
+  defmodule NextYear do
+    @behaviour Loom.Operation
+    def execute(envelope, %{owner: owner} = options) do
+      year = 365 * 86_400_000
+
+      send(
+        owner,
+        {:slept,
+         Loom.Journal.sleep_until(
+           options,
+           "far",
+           System.system_time(:millisecond) + year + 60_000
+         )}
+      )
+
+      Loom.Operation.result(envelope, :completed, %{})
+    end
+  end
+
   # Sleeps until a fixed time from the run input, then answers.
   defmodule Wake do
     @behaviour Loom.Operation
@@ -61,5 +81,46 @@ defmodule LoomSleepUntilTest do
     assert hd(done.steps).output["woke"] >= at
     statuses = hd(done.steps).attempts |> Enum.sort_by(& &1.number) |> Enum.map(& &1.status)
     assert statuses == [:yielded, :completed]
+  end
+
+  test "sleep_until refuses a time more than a year away" do
+    i =
+      start_supervised!(
+        {Loom,
+         id: "sleep-year-#{System.unique_integer([:positive])}",
+         storage: :ets,
+         authorization: %{module: Policy, options: %{}},
+         operations: %{
+           {"far", "1"} => %{
+             module: NextYear,
+             options: %{owner: self()},
+             effect: :read_only,
+             journaled: true
+           }
+         }}
+      )
+
+    context = %{
+      schema_version: 1,
+      scope: %{application: "sdk", tenant: "t", resource: "sleep"},
+      actor: %{id: "user", authority_ref: "grant"}
+    }
+
+    definition =
+      Loom.Workflow.new("far",
+        definition_version: "1",
+        policy_version: "1",
+        limits: %{
+          max_steps: 2,
+          max_attempts: 1,
+          max_duration_ms: 60_000,
+          max_output_bytes: 4096,
+          max_cost_microunits: 0
+        }
+      )
+      |> Loom.Workflow.operation("far", "far", "1")
+
+    {:ok, _} = Loom.submit(i, context, Loom.Workflow.submission(definition, "f", "f", %{}))
+    assert_receive {:slept, {:error, _}}, 5_000
   end
 end

@@ -47,7 +47,7 @@ defmodule Loom.Journal do
   @doc """
   Pause until `unix_ms` without holding a worker, like `sleep/3`. The journal
   records the time, so every attempt matches it; the duration is fixed when first
-  recorded (a past time sleeps 1 ms).
+  recorded (a past time sleeps 1 ms; one more than a year away is refused).
   """
   def sleep_until(options, key, unix_ms) when is_integer(unix_ms) do
     pause(
@@ -58,7 +58,7 @@ defmodule Loom.Journal do
   end
 
   @doc """
-  Pause the step for `duration_ms` (1 ms to 7 days) without holding a worker.
+  Pause the step for `duration_ms` (1 ms to a year) without holding a worker.
 
   The first time, this records the sleep and ends the attempt (it does not
   return); the engine resumes the step with a new attempt once the sleep is due,
@@ -119,7 +119,7 @@ defmodule Loom.Journal do
   `answer_schema:` (the input_schema subset of JSON Schema) when one is given.
   The attempt ends at the question, like `wait/4`, and the step resumes with the
   answer on a new attempt; later attempts get the recorded answer back.
-  `timeout_ms:` (default and at most 7 days) returns `:timeout` when nobody
+  `timeout_ms:` (default 7 days, at most a year) returns `:timeout` when nobody
   answers in time.
   """
   def ask(options, key, question, ask_options \\ []) do

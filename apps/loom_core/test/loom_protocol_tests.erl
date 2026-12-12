@@ -285,7 +285,9 @@ sleep_wait_and_condition_schema_test() ->
     Sleep = #{id => <<"pause">>, kind => sleep, dependencies => [<<"draft">>], duration_ms => 1000},
     ?assertMatch({ok, _}, loom_protocol:validate(definition, D#{steps => [A, Sleep]})),
     [?assertMatch({error, _}, loom_protocol:validate(definition, D#{steps => [A, Sleep#{duration_ms => V}]}))
-        || V <- [0, 604800001, <<"1">>]],
+        || V <- [0, 31536000001, <<"1">>]],
+    %% A year is the longest.
+    ?assertMatch({ok, _}, loom_protocol:validate(definition, D#{steps => [A, Sleep#{duration_ms => 31536000000}]})),
     Wait = #{id => <<"review">>, kind => wait, dependencies => [], signal_name => <<"reviewed">>, timeout_ms => 10},
     [?assertMatch({ok, _}, loom_protocol:validate(definition, D#{steps => [Wait#{on_timeout => V}]})) || V <- [fail, continue]],
     ?assertMatch({error, _}, loom_protocol:validate(definition, D#{steps => [Wait#{on_timeout => retry}]})),

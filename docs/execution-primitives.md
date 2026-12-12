@@ -1163,7 +1163,7 @@ effect, items, fn, loom.MapOptions{Concurrency: 5})` in Go and
 
 Native `Loom.signal/3` also includes `schema_version: 1` and `workflow_id`.
 Signals require current native `:signal` authority. The wait commits an absolute
-deadline when entered (timeout 1 ms–7 days, clamped to the workflow deadline).
+deadline when entered (timeout 1 ms–1 year, clamped to the workflow deadline).
 Restart cannot renew it. Payload, task completion, event and command receipt commit
 together. Exact replay returns the original reply; conflicting replay, wrong names,
 late signals and stale revisions are rejected. Signals are single-consumption waits;
@@ -1234,7 +1234,7 @@ A child that loses keeps running; cancel it, or join it later.
 
 By default a wait that passes its timeout fails its step and the run. Declare
 `on_timeout: :continue` to complete it instead with output `%{"timed_out" => true}`.
-A `sleep` step pauses for `duration_ms` (1 ms–7 days) without a worker, attempt or
+A `sleep` step pauses for `duration_ms` (1 ms–1 year) without a worker, attempt or
 capacity. Its absolute wake time commits when it starts sleeping, clamped to the
 workflow deadline; it completes with `%{"woke_at_unix_ms" => ms}`.
 
@@ -1492,7 +1492,7 @@ Elixir do the same.
   satisfy `answer_schema` (the input_schema subset, checked before it is accepted:
   `answer_schema_mismatch`) and fit `max_output_bytes`. One with no open question
   is `question_not_waiting`; one after the deadline `wait_expired`.
-- **Timeout:** at most 7 days (the default). When it passes, `ask` returns not
+- **Timeout:** 7 days unless given, at most a year. When it passes, `ask` returns not
   answered (`:timeout` in Elixir, `(False, None)` in Python, `answered: false` in
   JavaScript, `ok == false` in Go) and the code decides what to do.
 - **Recorded:** the answer is the journal entry's result, so a later attempt gets

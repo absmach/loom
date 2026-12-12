@@ -5,6 +5,8 @@
 %% Schema keys/enums are fixed atoms; opaque input/output objects use binary keys.
 -module(loom_protocol).
 
+%% The longest a run may last, a step wait or sleep: a year (loom_journal's MAX_PAUSE_MS).
+-define(MAX_WAIT_MS, 31536000000).
 -export([labels/1]).
 %% Condition shapes for the authoring schema (loom_condition).
 -export([condition_descriptor/0, group_descriptor/0]).
@@ -67,10 +69,10 @@ step_descriptor(map) -> object(#{id => id, kind => {enum, [map]},
 %% satisfy it is refused (signal_schema_mismatch) instead of waking the step.
 step_descriptor(wait) -> object(#{id => id, kind => {enum, [wait]},
     dependencies => {list, id, 0, 256}, signal_name => id,
-    timeout_ms => {integer, 1, 604800000}, signal_schema => {optional, json},
+    timeout_ms => {integer, 1, ?MAX_WAIT_MS}, signal_schema => {optional, json},
     on_timeout => {optional, {enum, [fail, continue]}}, run_if => {optional, run_if()}});
 step_descriptor(sleep) -> object(#{id => id, kind => {enum, [sleep]},
-    dependencies => {list, id, 0, 256}, duration_ms => {integer, 1, 604800000},
+    dependencies => {list, id, 0, 256}, duration_ms => {integer, 1, ?MAX_WAIT_MS},
     run_if => {optional, run_if()}});
 step_descriptor(loop) ->
     Op = object(#{operation => id, operation_version => id, input => json}),
@@ -94,7 +96,7 @@ flow() -> object(#{key => {optional, {list, {text, 256}, 0, 16}},
     strategy => {optional, {enum, [queue, cancel_newest, cancel_in_progress]}},
     rate => {optional, object(#{limit => {integer, 1, 1000}, period_ms => {integer, 100, 86400000}})},
     debounce => {optional, object(#{wait_ms => {integer, 1, 86400000},
-        max_wait_ms => {optional, {integer, 1, 604800000}}})},
+        max_wait_ms => {optional, {integer, 1, ?MAX_WAIT_MS}}})},
     max_queued => {optional, {integer, 1, 1000}}}).
 
 %% A path and operator, or an `any_of` / `all_of` group of these (loom_condition).
@@ -413,7 +415,7 @@ schema(budget_query) -> object(#{schema_version => version});
 schema(set_definition_pause) -> object(#{schema_version => version, command_id => id,
     name => id, expected_revision => revision, paused => {enum, [true, false]}, reason => {text, 4096},
     mode => {optional, {enum, [hold, reject]}}, max_held => {optional, {integer, 1, 10000}},
-    max_hold_ms => {optional, {integer, 1000, 604800000}},
+    max_hold_ms => {optional, {integer, 1000, ?MAX_WAIT_MS}},
     release_per_second => {optional, {integer, 1, 1000}}});
 schema(definition_pause_query) -> object(#{schema_version => version, name => id});
 %% The worker build new runs of the caller's scope are pinned to (null: none).
@@ -695,7 +697,7 @@ selection_schema() ->
         created_from_unix_ms, created_before_unix_ms, scan_limit], Fields)).
 limits_schema() -> object(#{max_steps => {integer, 1, 1024},
     max_tokens => {optional, {integer, 0, ?MAX_INTEGER}},
-    max_attempts => {integer, 1, 100}, max_duration_ms => {integer, 1, 604800000},
+    max_attempts => {integer, 1, 100}, max_duration_ms => {integer, 1, ?MAX_WAIT_MS},
     max_output_bytes => {integer, 1, ?MAX_BYTES},
     max_cost_microunits => {integer, 0, ?MAX_INTEGER}}).
 object(Fields) -> {object, Fields}.
