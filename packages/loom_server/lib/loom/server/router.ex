@@ -149,10 +149,15 @@ defmodule Loom.Server.Router do
 
     reply =
       case body(conn) do
-        {:ok, _conn, %{"value" => value} = b} when map_size(b) == 1 ->
-          case Command.input(value) do
-            {:ok, native} -> Loom.complete_waitpoint(config.instance, token, native)
-            _ -> {:error, %{code: :invalid_request}}
+        # `wait_ms`: completed before the step waits, the token is held until it does.
+        {:ok, _conn, %{"value" => value} = b}
+        when map_size(b) == 1 or (map_size(b) == 2 and is_map_key(b, "wait_ms")) ->
+          case {Command.input(value), Map.get(b, "wait_ms", 0)} do
+            {{:ok, native}, wait} when is_integer(wait) and wait in 0..60_000 ->
+              Loom.complete_waitpoint(config.instance, token, native, wait_ms: wait)
+
+            _ ->
+              {:error, %{code: :invalid_request}}
           end
 
         {:ok, _conn, _} ->
@@ -1689,6 +1694,7 @@ defmodule Loom.Server.Router do
                :definition_version_conflict,
                :command_conflict,
                :stale_revision,
+               :wait_closed,
                :memory_store_full,
                :cursor_expired,
                :cursor_ahead,
@@ -1708,7 +1714,16 @@ defmodule Loom.Server.Router do
     # These public cursor bounds let clients recover a snapshot after retention.
     # Do not serialize arbitrary exception terms or host policy details.
     public =
-      Map.take(detail, [:oldest_cursor, :latest_cursor, :steps, :retry_after_ms])
+      Map.take(detail, [
+        :oldest_cursor,
+        :latest_cursor,
+        :steps,
+        :retry_after_ms,
+        # A refused signal: whether to try again, without reading the run.
+        :run_status,
+        :revision,
+        :step_status
+      ])
       |> Map.put(:code, code)
       |> then(
         &if(code == :deployment_refused, do: Map.put(&1, :problems, detail.problems), else: &1)

@@ -46,7 +46,9 @@ defmodule Loom.Server.Command do
     lease_prepare: [:resource_id, :command_id, :expected_fence, :holder_id, :ttl_ms],
     lease_activate: [:resource_id, :command_id, :expected_fence, :receipt_ref],
     lease_release: [:resource_id, :command_id, :expected_fence, :receipt_ref],
-    signal: @revision ++ [:step_id, :signal_name, {:value, :json}],
+    signal:
+      @revision ++
+        [:step_id, :signal_name, {:value, :json}, {:wait_ms, :optional}, {:wait_key, :optional}],
     message: [:message_id, {:value, :json}],
     run_query: [:name, {:args, {:optional, :json}}, {:timeout_ms, :optional}],
     set_capacity: @revision ++ [:max_workers, :reason],

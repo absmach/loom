@@ -18,7 +18,12 @@ defmodule Loom do
   defdelegate child_spec(options), to: Loom.Instance
   defdelegate start_link(options), to: Loom.Instance
 
-  @doc "Deliver a named signal to a reviewed waiting step. Exact command replay is idempotent."
+  @doc """
+  Deliver a named signal to a reviewed waiting step. Exact command replay is idempotent.
+  With `wait_ms` (up to 60000) a signal that comes before its step waits is held until
+  it does; `wait_key` names a journaled wait. A refusal carries `run_status`, `revision`
+  and `step_status`: `signal_not_waiting` may change later, `wait_closed` will not.
+  """
   def signal(instance, context, command),
     do: call(fn -> :loom_control.signal(instance, context, command) end)
 
@@ -556,10 +561,11 @@ defmodule Loom do
   (`Loom.Journal.create_waitpoint/3`), delivering `value` as that step's signal.
   Possession of the token is the authority, so the token must stay secret. A
   token completes at most once: a later call returns `idempotency_conflict` or the
-  original receipt. Returns `signal_not_waiting` if the step is not waiting yet.
+  original receipt. Returns `signal_not_waiting` if the step is not waiting yet, unless
+  `options` gives `wait_ms:` (up to 60000): then it is held until the step waits.
   """
-  def complete_waitpoint(instance, token, value),
-    do: call(fn -> :loom_waitpoint.complete(instance, token, value) end)
+  def complete_waitpoint(instance, token, value, options \\ []),
+    do: call(fn -> :loom_waitpoint.complete(instance, token, value, Map.new(options)) end)
 
   @doc """
   Submits 1..100 workflows in one call. Each submission is handled exactly as by

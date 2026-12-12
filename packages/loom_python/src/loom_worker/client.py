@@ -193,23 +193,33 @@ class Client:
         return self._revised(run_id, "resume", {"command_id": command_id}, expected_revision)
 
     def signal(self, run_id: str, step_id: str, signal_name: str, value: Any, command_id: str,
-               expected_revision: Optional[int] = None) -> Any:
+               expected_revision: Optional[int] = None, wait_ms: int = 10_000,
+               wait_key: Optional[str] = None) -> Any:
         """Deliver a signal to a step waiting for it (a wait step or ``ctx.wait``).
-        Without ``expected_revision`` it acts on the current revision."""
-        return self._revised(run_id, "signals", {"command_id": command_id, "step_id": step_id,
-                                                 "signal_name": signal_name, "value": self._encode(value)},
-                             expected_revision)
+        Without ``expected_revision`` it acts on the current revision. One that comes
+        before its step waits is held until the step does, for up to ``wait_ms``
+        (at most 60000; 0 answers at once). Refusals (``LoomError.code``):
+        ``signal_not_waiting`` (not waiting yet: try again later), ``wait_closed`` (the
+        wait is over), ``workflow_not_active`` (the run is not active); each body's
+        ``error`` carries ``run_status``, ``revision`` and ``step_status``. ``wait_key``
+        names the journaled wait it is for, when code waits for a signal more than once."""
+        body = {"command_id": command_id, "step_id": step_id, "signal_name": signal_name,
+                "value": self._encode(value), "wait_ms": wait_ms}
+        if wait_key is not None:
+            body["wait_key"] = wait_key
+        return self._revised(run_id, "signals", body, expected_revision, timeout=self.timeout + wait_ms / 1000)
 
-    def _revised(self, run_id: str, action: str, body: dict, given: Optional[int]) -> Any:
+    def _revised(self, run_id: str, action: str, body: dict, given: Optional[int],
+                 timeout: Optional[float] = None) -> Any:
         """A command naming a revision. Given one, a stale revision is the caller's
         to handle; otherwise the current one is read, and read again if the run moved
         on before the command arrived (a step's own progress)."""
         path = f"/v1/runs/{self._id(run_id)}/{action}"
         if given is not None:
-            return self.post(path, {**body, "expected_revision": given})
+            return self.post(path, {**body, "expected_revision": given}, timeout)
         for attempt in range(5):
             try:
-                return self.post(path, {**body, "expected_revision": self.get_run(run_id)["revision"]})
+                return self.post(path, {**body, "expected_revision": self.get_run(run_id)["revision"]}, timeout)
             except LoomError as error:
                 if error.code != "stale_revision" or attempt == 4:
                     raise
@@ -230,9 +240,11 @@ class Client:
         return self.post(f"/v1/runs/{self._id(run_id)}/read-tokens",
                          {"ttl_seconds": ttl_seconds} if ttl_seconds else {})
 
-    def complete_waitpoint(self, token: str, value: Any = None) -> Any:
-        """Deliver ``value`` to the step that created the waitpoint ``token``."""
-        return self.post(f"/v1/waitpoints/{self._id(token)}", {"value": self._encode(value)})
+    def complete_waitpoint(self, token: str, value: Any = None, wait_ms: int = 10_000) -> Any:
+        """Deliver ``value`` to the step that created the waitpoint ``token``; held
+        until the step waits, for up to ``wait_ms``."""
+        return self.post(f"/v1/waitpoints/{self._id(token)}", {"value": self._encode(value), "wait_ms": wait_ms},
+                         timeout=self.timeout + wait_ms / 1000)
 
     # Schedules -------------------------------------------------------------
 

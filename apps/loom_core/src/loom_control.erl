@@ -275,7 +275,8 @@ apply_command(Type, Service, Options, Context, Command) ->
 ask(Sup, Type, Service, Options, Context, Command) ->
     try
         {_, Coordinator, _, _} = lists:keyfind(loom_project_coordinator, 1, supervisor:which_children(Sup)),
-        gen_server:call(Coordinator, {workflow_command, Type, Context, Command}, 10000)
+        %% A signal may be held until its step waits (`wait_ms`).
+        gen_server:call(Coordinator, {workflow_command, Type, Context, Command}, 10000 + maps:get(wait_ms, Command, 0))
     catch exit:{Reason, {gen_server, call, _}} = Exit when Reason =:= noproc; Reason =:= shutdown; Reason =:= normal ->
         case loom_store:get(loom_services:store(Options), projects, maps:get(workflow_id, Command)) of
             {ok, #project{status = S}} when S =/= active, S =/= cancelling ->

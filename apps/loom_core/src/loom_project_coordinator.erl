@@ -15,9 +15,11 @@
 %% only bounds a missed wake-up.
 -define(POLL_MS, 100).
 -define(MAX_POLL_MS, 1000).
+%% Signals held until their step waits (`wait_ms`), at most this many per run.
+-define(MAX_HELD, 32).
 -record(state, {project_sup, project, options, task_sup, task_pids = #{},
     task_status = #{}, task_deps = #{}, subscribers = [], polling = false,
-    poll_ms = ?POLL_MS, poll_timer = undefined}).
+    poll_ms = ?POLL_MS, poll_timer = undefined, held = []}).
 start_link(Sup, P, T, O) -> gen_server:start_link(?MODULE, {Sup, P, T, O}, [{hibernate_after, 1000}]).
 get_status(P) -> gen_server:call(P, get_status).
 get_task_pid(P, Id) -> gen_server:call(P, {get_task_pid, Id}).
@@ -61,16 +63,62 @@ init({Sup, P, Tasks, O}) ->
     end,
     {ok, #state{project_sup = Sup, project = Project, options = O,
         task_status = maps:get(statuses, W), polling = Polling, poll_timer = Timer}}.
+%% A signal with `wait_ms` that comes before its step waits is held, without a
+%% reply, and tried again each time a step of the run changes status: the step
+%% reaching its wait (delivered), finishing (wait_closed) or the run ending
+%% (workflow_not_active) answers it, as the time running out does with the refusal it last
+%% had. Holding it here, where the run changes, gives it the step's first wait
+%% before anything else can answer it. A run whose process ends answers its held
+%% callers by their exit (loom_control:ask/6 asks again).
+handle_call({workflow_command, signal, _, #{wait_ms := Wait}} = Request, From, State) when Wait > 0 ->
+    case call(Request, From, State) of
+        {reply, {error, #{code := signal_not_waiting}} = Refused, Next} when length(Next#state.held) < ?MAX_HELD ->
+            Ref = make_ref(),
+            Held = #{ref => Ref, from => From, request => Request, refused => Refused,
+                timer => erlang:send_after(Wait, self(), {held_expired, Ref}), seen => Next#state.task_status},
+            {noreply, Next#state{held = Next#state.held ++ [Held]}};
+        Other -> retry_held(Other)
+    end;
+handle_call(Request, From, State) -> retry_held(call(Request, From, State)).
+
+handle_info({held_expired, Ref}, State) ->
+    case lists:partition(fun(#{ref := R}) -> R =:= Ref end, State#state.held) of
+        {[#{from := From, refused := Refused}], Rest} ->
+            gen_server:reply(From, Refused),
+            {noreply, State#state{held = Rest}};
+        _ -> {noreply, State}
+    end;
+handle_info(Message, State) -> retry_held(info(Message, State)).
+
+retry_held({reply, Reply, S}) -> {reply, Reply, retry_held(S)};
+retry_held({noreply, S}) -> {noreply, retry_held(S)};
+retry_held(S = #state{held = []}) -> S;
+retry_held(S = #state{held = Held}) ->
+    lists:foldl(fun(H = #{seen := Seen}, Acc) when Seen =:= Acc#state.task_status ->
+            Acc#state{held = Acc#state.held ++ [H]};
+        (H = #{from := From, request := Request, timer := Timer}, Acc) ->
+            case call(Request, From, Acc) of
+                {reply, {error, #{code := signal_not_waiting}} = Refused, Next} ->
+                    Next#state{held = Next#state.held ++ [H#{refused => Refused, seen => Next#state.task_status}]};
+                {reply, Reply, Next} ->
+                    _ = erlang:cancel_timer(Timer),
+                    gen_server:reply(From, Reply),
+                    Next;
+                {noreply, Next} -> Next#state{held = Next#state.held ++ [H]}
+            end
+    end, S#state{held = []}, Held);
+retry_held(Other) -> Other.
+
 %% Pause and unpause without an expected revision act on whatever the run's
 %% revision is: one that moved on while committing (a step's own progress) is
 %% tried again rather than refused. A refused save committed nothing.
-handle_call({workflow_command, Type, Context, Command}, From, State = #state{options = #{profile := embedded}})
+call({workflow_command, Type, Context, Command}, From, State = #state{options = #{profile := embedded}})
         when (Type =:= pause orelse Type =:= unpause orelse Type =:= resolve_step orelse Type =:= reschedule_timer
                  orelse Type =:= set_breakpoints orelse Type =:= answer
                  orelse Type =:= signal orelse Type =:= cancel),
              not is_map_key(expected_revision, Command) ->
     unrevised({workflow_command_once, Type, Context, Command}, From, State, 5);
-handle_call({Tag, Type, Context, Command}, _, State = #state{options = #{profile := embedded}})
+call({Tag, Type, Context, Command}, _, State = #state{options = #{profile := embedded}})
         when Tag =:= workflow_command; Tag =:= workflow_command_once ->
     {ok, Current} = loom_store:get(loom_services:store(State#state.options), projects, (State#state.project)#project.id),
     case loom_workflow:prepare_command(Type, Current, Context, Command, State#state.options) of
@@ -169,7 +217,7 @@ handle_call({Tag, Type, Context, Command}, _, State = #state{options = #{profile
         Error -> {reply, Error, State}
     end;
 %% Flow control superseded this run (cancel_in_progress). Internal, not a command.
-handle_call({flow_cancel, Reason}, _, S = #state{project = P}) ->
+call({flow_cancel, Reason}, _, S = #state{project = P}) ->
     case P#project.status of
         active ->
             %% Not stopped (the store failed): loom_flow asks again.
@@ -183,15 +231,15 @@ handle_call({flow_cancel, Reason}, _, S = #state{project = P}) ->
             end;
         _ -> {reply, ok, S}
     end;
-handle_call(get_status, _, S) ->
+call(get_status, _, S) ->
     {reply, #{project => S#state.project, task_status => S#state.task_status,
         task_pids => S#state.task_pids, task_deps => S#state.task_deps}, S};
-handle_call({get_task_pid, Id}, _, S) -> {reply, maps:get(Id, S#state.task_pids), S};
-handle_call({subscribe, P}, _, S) ->
+call({get_task_pid, Id}, _, S) -> {reply, maps:get(Id, S#state.task_pids), S};
+call({subscribe, P}, _, S) ->
     monitor(process, P), {reply, ok, S#state{subscribers = lists:usort([P | S#state.subscribers])}};
-handle_call(_, _, S) -> {reply, {error, unknown_call}, S}.
+call(_, _, S) -> {reply, {error, unknown_call}, S}.
 handle_cast(_, S) -> {noreply, S}.
-handle_info({bootstrap, Tasks}, S) ->
+info({bootstrap, Tasks}, S) ->
     Sup = find_sibling(S#state.project_sup, loom_task_sup),
     Pids = maps:from_list([begin
         T = unwrap(Spec),
@@ -206,9 +254,9 @@ handle_info({bootstrap, Tasks}, S) ->
     %% not emit a new status transition, so settle the workflow at bootstrap too.
     Ready = S#state{task_sup = Sup, task_pids = Pids, task_deps = Deps},
     {noreply, workflow_status(Ready#state.project, Ready#state.task_status, Ready)};
-handle_info(workflow_deadline, S = #state{project = #project{status = active}}) ->
+info(workflow_deadline, S = #state{project = #project{status = active}}) ->
     {noreply, stop_workflow(S, failed, <<"deadline_exceeded">>)};
-handle_info(child_poll, S0) ->
+info(child_poll, S0) ->
     S = unschedule(S0),
     Actions = loom_children:tick(S#state.project, S#state.options)
         ++ loom_children:waiting_runtime(S#state.project, S#state.options),
@@ -238,14 +286,14 @@ handle_info(child_poll, S0) ->
     {noreply, S#state{polling = Continue, poll_ms = Ms, poll_timer = Timer}};
 %% A run this one waits on (or this run) changed: poll now, then soon again,
 %% in case the change was announced before its commit.
-handle_info({loom_remote_wake, run_changed}, S = #state{polling = true}) ->
+info({loom_remote_wake, run_changed}, S = #state{polling = true}) ->
     self() ! child_poll,
     {noreply, (unschedule(S))#state{poll_ms = ?POLL_MS div 2}};
 %% A step that starts waiting on runtime children starts the poll if idle.
-handle_info({task_status, _, waiting_children} = Message, S = #state{polling = false}) ->
+info({task_status, _, waiting_children} = Message, S = #state{polling = false}) ->
     self() ! child_poll,
-    handle_info(Message, S#state{polling = true, poll_ms = ?POLL_MS div 2});
-handle_info({task_status, Id, Status}, S0) ->
+    info(Message, S#state{polling = true, poll_ms = ?POLL_MS div 2});
+info({task_status, Id, Status}, S0) ->
     %% So does a step that starts a wait_any with child branches.
     S = case Status =:= waiting_signal andalso S0#state.polling =:= false
             andalso loom_children:any_child_waiting(S0#state.project, S0#state.options) of
@@ -264,8 +312,8 @@ handle_info({task_status, Id, Status}, S0) ->
             lists:foreach(fun(P) -> P ! {task_status, Id, CurrentStatus} end, S#state.subscribers),
             {noreply, Next}
     end;
-handle_info({'DOWN', _, process, P, _}, S) -> {noreply, S#state{subscribers = lists:delete(P, S#state.subscribers)}};
-handle_info(_, S) -> {noreply, S}.
+info({'DOWN', _, process, P, _}, S) -> {noreply, S#state{subscribers = lists:delete(P, S#state.subscribers)}};
+info(_, S) -> {noreply, S}.
 %% A rewound run's reused step starts settled; every other step starts waiting.
 admitted(T = #task{status = Status}) when Status =:= completed; Status =:= skipped -> T;
 admitted(T) -> T#task{status = waiting_dependencies}.
@@ -288,7 +336,7 @@ evaluate_readiness(S = #state{project = #project{status = active}}) ->
 evaluate_readiness(S) -> S.
 
 unrevised(Call, From, State, Tries) ->
-    case handle_call(Call, From, State) of
+    case call(Call, From, State) of
         {reply, {error, #{code := stale_revision}}, Same} when Tries > 1 -> unrevised(Call, From, Same, Tries - 1);
         Reply -> Reply
     end.

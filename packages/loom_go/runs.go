@@ -273,14 +273,56 @@ func (c *Client) Resume(ctx context.Context, id, commandID string) (map[string]a
 	return c.revised(ctx, id, "resume", map[string]any{"command_id": commandID})
 }
 
-// Signal delivers a signal to a step waiting for it, at the run's current revision.
-func (c *Client) Signal(ctx context.Context, id, stepID, signalName string, value any, commandID string) (map[string]any, error) {
+// SignalOptions: Wait is how long a signal that comes before its step waits is
+// held until the step does (default 10 s, at most 1 minute; a negative Wait answers
+// at once). WaitKey names the journaled wait it is for, when code waits for the
+// same signal more than once.
+type SignalOptions struct {
+	Wait    time.Duration
+	WaitKey string
+}
+
+func (o SignalOptions) wait() time.Duration {
+	switch {
+	case o.Wait < 0:
+		return 0
+	case o.Wait == 0:
+		return 10 * time.Second
+	}
+	return o.Wait
+}
+
+// held is the client for a request the server may hold for wait.
+func (c *Client) held(wait time.Duration) *Client {
+	if c.HTTP == nil || c.HTTP.Timeout == 0 || wait == 0 {
+		return c
+	}
+	h, hc := *c, *c.HTTP
+	hc.Timeout += wait
+	h.HTTP = &hc
+	return &h
+}
+
+// Signal delivers a signal to a step, at the run's current revision; one that comes
+// before the step waits is held until it does (SignalOptions). Refusals
+// (ErrorCode): signal_not_waiting (not waiting yet: try again later), wait_closed
+// (the wait is over), workflow_not_active (the run is not active); each error
+// body carries run_status, revision and step_status.
+func (c *Client) Signal(ctx context.Context, id, stepID, signalName string, value any, commandID string, opts ...SignalOptions) (map[string]any, error) {
+	var o SignalOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
 	v, err := c.encode(value)
 	if err != nil {
 		return nil, err
 	}
-	return c.revised(ctx, id, "signals", map[string]any{"command_id": commandID, "step_id": stepID,
-		"signal_name": signalName, "value": v})
+	body := map[string]any{"command_id": commandID, "step_id": stepID, "signal_name": signalName, "value": v,
+		"wait_ms": o.wait().Milliseconds()}
+	if o.WaitKey != "" {
+		body["wait_key"] = o.WaitKey
+	}
+	return c.held(o.wait()).revised(ctx, id, "signals", body)
 }
 
 func (c *Client) command(ctx context.Context, path string, body any) (map[string]any, error) {
@@ -595,13 +637,19 @@ func (c *Client) CreateReadToken(ctx context.Context, id string, ttl time.Durati
 	return c.command(ctx, "/v1/runs/"+escape(id)+"/read-tokens", body)
 }
 
-// CompleteWaitpoint delivers value to the step that created the waitpoint token.
-func (c *Client) CompleteWaitpoint(ctx context.Context, token string, value any) (map[string]any, error) {
+// CompleteWaitpoint delivers value to the step that created the waitpoint token,
+// held until the step waits as a signal is (SignalOptions.Wait).
+func (c *Client) CompleteWaitpoint(ctx context.Context, token string, value any, opts ...SignalOptions) (map[string]any, error) {
+	var o SignalOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
 	v, err := c.encode(value)
 	if err != nil {
 		return nil, err
 	}
-	return c.command(ctx, "/v1/waitpoints/"+escape(token), map[string]any{"value": v})
+	return c.held(o.wait()).command(ctx, "/v1/waitpoints/"+escape(token),
+		map[string]any{"value": v, "wait_ms": o.wait().Milliseconds()})
 }
 
 // PublishEvent publishes an event; eventID makes a resend harmless.

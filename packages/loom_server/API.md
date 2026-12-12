@@ -152,8 +152,10 @@ recorded by then. See [Forking a run](../../docs/execution-primitives.md#forking
 
 `POST /v1/waitpoints/:token` with `{"value": <JSON>}` completes a waitpoint token
 created by a journaled step and needs no credential: the token is the authority.
-It returns 200 `{completed: true}`, 404 `waitpoint_not_found`, or 409 when the step
-is not waiting yet or the token was already used. See
+It returns 200 `{completed: true}`, 404 `waitpoint_not_found`, 422 `signal_not_waiting`
+when the step is not waiting yet, or 409 `idempotency_conflict` when the token was
+already used with another value (the same value returns the first reply). With `"wait_ms"` (0–60000) a token
+completed before its step waits is held until it does. See
 [execution primitives](../../docs/execution-primitives.md#waitpoint-tokens).
 
 ### Run inbox
@@ -945,7 +947,7 @@ specifies command fields, authority, replay, bounds and recovery semantics.
 
 | Route | Contract | Native authority |
 | --- | --- | --- |
-| POST `/v1/runs/{id}/signals` | Revision-bound named signal; a value its wait's schema does not accept is refused (`signal_schema_mismatch`, [schemas](../../docs/execution-primitives.md#signal-and-message-schemas)) | `signal` |
+| POST `/v1/runs/{id}/signals` | Revision-bound named signal; a value its wait's schema does not accept is refused (`signal_schema_mismatch`, [schemas](../../docs/execution-primitives.md#signal-and-message-schemas)). Optional `wait_ms` (0–60000) holds one that comes before its step waits until it does, and `wait_key` names a journaled wait. Refusals carry `run_status`, `revision` and `step_status`; `wait_closed` (409) means the wait is over ([named signals](../../docs/execution-primitives.md#named-signals)) | `signal` |
 | POST `/v1/worker/presence` | Session, sequence, operations and occupancy | `worker_presence` |
 | POST `/v1/worker/journal_begin` | Claimed identity, `key`, and either `effect` with optional JSON `input` (a call) or `kind` `sleep` with `duration_ms` / `wait` with `signal_name` and `timeout_ms` /
 `spawn` with `child` (a name declared in the step's `spawn`) and optional `input` /

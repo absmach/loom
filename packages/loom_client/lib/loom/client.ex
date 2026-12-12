@@ -3,14 +3,20 @@
 
 defmodule Loom.Client do
   @doc "Deliver a named signal to the reviewed waiting step; preserve the command on transport retry."
+  # A signal with "wait_ms" may be held until its step waits: wait that long more.
   def signal(client, id, command),
     do:
       Loom.Client.Transport.request(
-        client,
+        held(client, Map.get(command, "wait_ms", Map.get(command, :wait_ms, 0))),
         :post,
         "/v1/runs/" <> URI.encode_www_form(id) <> "/signals",
         command
       )
+
+  defp held(client, wait) when is_integer(wait) and wait > 0,
+    do: Map.update(client, :timeout, 10_000 + wait, &(&1 + wait))
+
+  defp held(client, _), do: client
 
   @moduledoc """
   Engine-independent v1 HTTP client. Returns string-keyed JSON maps.
@@ -226,9 +232,11 @@ defmodule Loom.Client do
   def fork(client, id, body), do: request(client, :post, path(id) <> "/fork", body)
 
   @doc "Complete a waitpoint token with a JSON `value`; the token itself is the authority."
-  def complete_waitpoint(client, token, value),
-    do:
-      request(client, :post, "/v1/waitpoints/" <> URI.encode_www_form(token), %{"value" => value})
+  def complete_waitpoint(client, token, value, options \\ []) do
+    wait = Keyword.get(options, :wait_ms, 0)
+    body = if wait > 0, do: %{"value" => value, "wait_ms" => wait}, else: %{"value" => value}
+    request(held(client, wait), :post, "/v1/waitpoints/" <> URI.encode_www_form(token), body)
+  end
 
   def stream(client, id, options \\ []),
     do: get_query(client, path(id) <> "/stream", options)

@@ -136,6 +136,46 @@ func TestSendRequestEncryptsTheValueAndDecryptsTheResponse(t *testing.T) {
 	}
 }
 
+func TestASignalIsHeldUntilItsStepWaits(t *testing.T) {
+	var sent []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(map[string]any{"revision": 7})
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		sent = append(sent, body)
+		_ = json.NewEncoder(w).Encode(map[string]any{"accepted": true})
+	}))
+	defer srv.Close()
+	app := NewClient(srv.URL, "app")
+	ctx := context.Background()
+	if _, err := app.Signal(ctx, "r", "a", "go", 1, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	if sent[0]["wait_ms"] != float64(10000) || sent[0]["expected_revision"] != float64(7) || sent[0]["wait_key"] != nil {
+		t.Fatalf("sent %v", sent[0])
+	}
+	if _, err := app.Signal(ctx, "r", "a", "go", 1, "s2", SignalOptions{Wait: -1, WaitKey: "second"}); err != nil {
+		t.Fatal(err)
+	}
+	if sent[1]["wait_ms"] != float64(0) || sent[1]["wait_key"] != "second" {
+		t.Fatalf("sent %v", sent[1])
+	}
+	if _, err := app.CompleteWaitpoint(ctx, "tok", 1, SignalOptions{Wait: 2500 * time.Millisecond}); err != nil {
+		t.Fatal(err)
+	}
+	if sent[2]["wait_ms"] != float64(2500) {
+		t.Fatalf("sent %v", sent[2])
+	}
+	// A held request's HTTP timeout grows by the wait; the client's own does not.
+	if held := app.held(5 * time.Second); held.HTTP.Timeout != 15*time.Second || app.HTTP.Timeout != 10*time.Second {
+		t.Fatalf("timeouts %v, %v", held.HTTP.Timeout, app.HTTP.Timeout)
+	}
+}
+
 func TestForkPostsToTheForkRoute(t *testing.T) {
 	var path string
 	var sent map[string]any

@@ -312,9 +312,19 @@ export class Client {
     return this.post("/v1/dev/faults/clear", {});
   }
 
-  /** Deliver a signal: { command_id, step_id, signal_name, value, expected_revision? }. */
+  /**
+   * Deliver a signal: { command_id, step_id, signal_name, value, expected_revision?,
+   * wait_ms?, wait_key? }. One that comes before its step waits is held until the
+   * step does, for up to `wait_ms` (default 10000, at most 60000; 0 answers at once).
+   * Refusals: `signal_not_waiting` (not waiting yet: try again later),
+   * `wait_closed` (the wait is over), `workflow_not_active` (the run is not active;
+   * `error.body.error.run_status` says whether it ended). Each refusal carries
+   * `run_status`, `revision` and `step_status`. `wait_key` names the journaled wait
+   * it is for, when code waits for the same signal more than once.
+   */
   async signal(runId, body) {
-    return this.#revised(runId, "signals", await this.#encodeValue(body));
+    const held = { wait_ms: 10_000, ...body };
+    return this.#revised(runId, "signals", await this.#encodeValue(held), { timeoutMs: this.timeoutMs + held.wait_ms });
   }
 
   /** Cancel a run: { command_id, reason, expected_revision? } (the current revision when omitted). */
@@ -330,12 +340,12 @@ export class Client {
   // A command naming a revision. Given one, a stale revision is the caller's to
   // handle; otherwise the current one is read, and read again if the run moved on
   // before the command arrived (a step's own progress).
-  async #revised(runId, action, body) {
+  async #revised(runId, action, body, options) {
     const path = `/v1/runs/${encodeURIComponent(runId)}/${action}`;
-    if (body.expected_revision !== undefined) return this.post(path, body);
+    if (body.expected_revision !== undefined) return this.post(path, body, options);
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.post(path, { ...body, expected_revision: (await this.getRun(runId)).revision });
+        return await this.post(path, { ...body, expected_revision: (await this.getRun(runId)).revision }, options);
       } catch (error) {
         if (!(error instanceof LoomError) || error.code !== "stale_revision" || attempt === 4) throw error;
         await sleep(50 * (attempt + 1));
@@ -370,8 +380,9 @@ export class Client {
   }
 
   /** Deliver `value` to the step that created the waitpoint `token`. */
-  async completeWaitpoint(token, value = null) {
-    return this.post(`/v1/waitpoints/${encodeURIComponent(token)}`, { value: await this.codec.encode(value) });
+  async completeWaitpoint(token, value = null, { waitMs = 10_000 } = {}) {
+    return this.post(`/v1/waitpoints/${encodeURIComponent(token)}`,
+      { value: await this.codec.encode(value), wait_ms: waitMs }, { timeoutMs: this.timeoutMs + waitMs });
   }
 
   /** Publish an event: { event_id, type, payload }; starts matching triggers and wakes matching waits. */

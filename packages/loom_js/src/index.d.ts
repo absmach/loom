@@ -105,7 +105,8 @@ export class Client {
   getRun(runId: string): Promise<any>;
   /** `where`: up to 8 conditions on paths rooted at "metadata" or "input", e.g. { path: ["metadata", "stage"], equals: "review" }. */
   listRuns(query?: { where?: SearchCondition[] } & Record<string, string | number | boolean | Array<string | number> | SearchCondition[] | undefined>): Promise<any>;
-  signal(runId: string, body: { command_id: string; expected_revision?: number; step_id: string; signal_name: string; value: Json }): Promise<any>;
+  /** Held until the step waits, up to `wait_ms` (default 10000, at most 60000). Refusals carry `run_status`, `revision` and `step_status`. */
+  signal(runId: string, body: { command_id: string; expected_revision?: number; step_id: string; signal_name: string; value: Json; wait_ms?: number; wait_key?: string }): Promise<any>;
   /** expected_revision defaults to the run's current revision. */
   cancel(runId: string, body: { command_id: string; expected_revision?: number; reason: string }): Promise<any>;
   resume(runId: string, body: { command_id: string; expected_revision?: number }): Promise<any>;
@@ -141,7 +142,7 @@ export class Client {
   waitFor(runId: string, options?: { statuses?: string[]; timeoutMs?: number; intervalMs?: number }): Promise<any>;
   events(runId: string, options?: { afterSequence?: number; limit?: number; types?: string[] }): Promise<any>;
   journal(runId: string, stepId: string): Promise<any>;
-  completeWaitpoint(token: string, value?: Json): Promise<any>;
+  completeWaitpoint(token: string, value?: Json, options?: { waitMs?: number }): Promise<any>;
   publishEvent(body: { event_id: string; type: string; payload: Json }): Promise<any>;
   pause(runId: string, body: { command_id: string; reason: string; expected_revision?: number }): Promise<any>;
   unpause(runId: string, body: { command_id: string; reason: string; expected_revision?: number }): Promise<any>;
