@@ -318,6 +318,7 @@ defmodule LoomJournalSpawnTest do
     child_id = Enum.find(entries, &(&1.kind == :spawn)).result.workflow_id
     {:ok, child} = Loom.Testing.await_status(i, @context, child_id, :running)
 
+    # Running is not yet waiting: the signal is held until the step waits.
     {:ok, _} =
       Loom.signal(i, @context, %{
         schema_version: 1,
@@ -326,7 +327,8 @@ defmodule LoomJournalSpawnTest do
         expected_revision: child.revision,
         step_id: "hold",
         signal_name: "never",
-        value: %{"released" => true}
+        value: %{"released" => true},
+        wait_ms: 10_000
       })
 
     {:ok, done} = Loom.Testing.await_status(i, @context, run, :completed)
