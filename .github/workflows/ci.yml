@@ -28,12 +28,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: erlef/setup-beam@v1
         with:
           otp-version: ${{ env.OTP_VERSION }}
           rebar3-version: ${{ env.REBAR3_VERSION }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - uses: actions/cache@v4
@@ -55,12 +55,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [loom_elixir, loom_server, loom_dashboard, loom_authoring, loom_client]
+        package: [loom_elixir, loom_server, loom_service, loom_dashboard, loom_authoring, loom_client, loom_code]
     defaults:
       run:
         working-directory: packages/${{ matrix.package }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: erlef/setup-beam@v1
         with:
           otp-version: ${{ env.OTP_VERSION }}
@@ -81,18 +81,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: erlef/setup-beam@v1
         with:
           otp-version: ${{ env.OTP_VERSION }}
           elixir-version: ${{ env.ELIXIR_VERSION }}
           rebar3-version: ${{ env.REBAR3_VERSION }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: |
             3.9
             3.13
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: "22"
       - uses: actions/cache@v4
@@ -113,18 +113,34 @@ jobs:
         env:
           LOOM_AI_SDK_DIR: ${{ runner.temp }}/ai-sdk
 
+  go:
+    name: Go SDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/loom_go
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: packages/loom_go/go.mod
+          cache: false  # no dependencies
+      - run: go vet ./...
+      - run: go test -race ./...
+
   postgres-engine:
     name: PostgreSQL engine runner
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: erlef/setup-beam@v1
         with:
           otp-version: ${{ env.OTP_VERSION }}
           elixir-version: ${{ env.ELIXIR_VERSION }}
           rebar3-version: ${{ env.REBAR3_VERSION }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - uses: actions/cache@v4
@@ -140,7 +156,7 @@ jobs:
         working-directory: packages/loom_elixir
       - run: python3 scripts/check_postgres_engine.py --output "$RUNNER_TEMP/engine-check"
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: postgres-engine-evidence
           path: ${{ runner.temp }}/engine-check
@@ -150,21 +166,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: erlef/setup-beam@v1
         with:
           otp-version: ${{ env.OTP_VERSION }}
           elixir-version: ${{ env.ELIXIR_VERSION }}
           rebar3-version: ${{ env.REBAR3_VERSION }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
+      # The check builds the server's release from packages/loom_service.
       - run: mix deps.get
-        working-directory: packages/loom_server
+        working-directory: packages/loom_service
       - run: python3 scripts/check_durable_server.py --output "$RUNNER_TEMP/durable-server"
       # Not the token and password files next to them.
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: durable-server-evidence
           path: |
@@ -184,11 +201,11 @@ jobs:
         run: echo "::warning::AIRLOCK_TOKEN is not set; the PostgreSQL server runner did not run."
       # Mirror the local layout: loom and airlock are sibling checkouts.
       - if: env.AIRLOCK_TOKEN != ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           path: loom
       - if: env.AIRLOCK_TOKEN != ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           repository: absmach/airlock
           token: ${{ secrets.AIRLOCK_TOKEN }}
@@ -200,7 +217,7 @@ jobs:
           elixir-version: ${{ env.ELIXIR_VERSION }}
           rebar3-version: ${{ env.REBAR3_VERSION }}
       - if: env.AIRLOCK_TOKEN != ''
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - if: env.AIRLOCK_TOKEN != ''
@@ -217,7 +234,7 @@ jobs:
         working-directory: loom
         run: python3 scripts/check_postgres_server.py --output "$RUNNER_TEMP/server-check"
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: postgres-server-evidence
           path: ${{ runner.temp }}/server-check
