@@ -2,8 +2,15 @@
 %% SPDX-License-Identifier: Apache-2.0
 
 %% Trusted host configuration only. No environment/URL parsing or secret logging.
+%%
+%% `tls`: `verify` (the default) checks the server's certificate and name;
+%% `local` connects without TLS to 127.0.0.1 or ::1 only; `off` connects without
+%% TLS to a host on a private network: a loopback, RFC 1918 or IPv6 unique-local
+%% address. A host name is resolved when each connection opens and every address
+%% it gives must be private, so a name that moves to a public address cannot take
+%% the password and data there in plain text.
 -module(loom_pg_config).
--export([validate/1, connection/1]).
+-export([validate/1, connection/1, private/1]).
 
 validate(C) when is_map(C) ->
     try
@@ -18,7 +25,8 @@ validate(C) when is_map(C) ->
             P when is_binary(P), byte_size(P) > 0 -> fun() -> P end
         end,
         TLS = maps:get(tls, C, verify),
-        true = TLS =:= verify orelse (TLS =:= local andalso lists:member(Host, ["127.0.0.1", "::1"])),
+        true = TLS =:= verify orelse (TLS =:= local andalso lists:member(Host, ["127.0.0.1", "::1"]))
+            orelse (TLS =:= off andalso private_host(Host)),
         CA = maps:get(cacertfile, C, undefined),
         true = CA =:= undefined orelse (TLS =:= verify andalso filelib:is_regular(CA)),
         Defaults = #{port => 5432, connect_timeout_ms => 5000, statement_timeout_ms => 5000,
@@ -45,6 +53,7 @@ connection(C) ->
         timeout => maps:get(connect_timeout_ms,C), application_name => "loom", nulls => [null]},
     case maps:get(tls,C) of
         local -> Base#{ssl => false};
+        off -> Base#{host => private_address(maps:get(host,C)), ssl => false};
         verify ->
             Roots = case maps:get(cacertfile,C,undefined) of
                 undefined -> {cacerts, public_key:cacerts_get()};
@@ -54,3 +63,34 @@ connection(C) ->
                 {server_name_indication,maps:get(host,C)},
                 {customize_hostname_check,[{match_fun,public_key:pkix_verify_hostname_match_fun(https)}]}]}
     end.
+
+%% Valid for `off`: a private address, or a name (checked when connecting).
+private_host(Host) ->
+    case inet:parse_address(Host) of
+        {ok, Ip} -> private(Ip);
+        {error, _} -> true
+    end.
+
+%% The address to connect to without TLS: the host's, when every address it has is
+%% private. Throws {loom_pg, Reason}, which the connection reports as the error.
+private_address(Host) ->
+    Addresses = case inet:parse_address(Host) of
+        {ok, Ip} -> [Ip];
+        {error, _} -> [A || Family <- [inet, inet6], {ok, As} <- [inet:getaddrs(Host, Family)], A <- As]
+    end,
+    case {Addresses, lists:all(fun private/1, Addresses)} of
+        {[], _} -> throw({loom_pg, postgres_unavailable});
+        {[First | _], true} -> First;
+        {_, false} -> throw({loom_pg, postgres_host_not_private})
+    end.
+
+%% Loopback, RFC 1918 and IPv6 unique-local (fc00::/7) addresses, and IPv4 ones
+%% mapped into IPv6.
+private({127, _, _, _}) -> true;
+private({10, _, _, _}) -> true;
+private({172, B, _, _}) when B >= 16, B =< 31 -> true;
+private({192, 168, _, _}) -> true;
+private({0, 0, 0, 0, 0, 0, 0, 1}) -> true;
+private({0, 0, 0, 0, 0, 16#ffff, AB, CD}) -> private({AB bsr 8, AB band 255, CD bsr 8, CD band 255});
+private({A, _, _, _, _, _, _, _}) when A band 16#fe00 =:= 16#fc00 -> true;
+private(_) -> false.

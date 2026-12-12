@@ -36,6 +36,19 @@ defmodule Loom.Dashboard.LifecycleTest do
     refute html =~ "<dt>Unresolved usage</dt><dd>No</dd>"
   end
 
+  test "a database connection without TLS is called out; a verified one is not" do
+    page = fn tls ->
+      render_component(&Lifecycle.page/1,
+        data: %{status: %{storage: %{database_tls: tls}}, archives: %{}, recovery: %{}}
+      )
+    end
+
+    assert page.(:off) =~ ~s(id="database-tls-off")
+    assert page.("off") =~ "not encrypted"
+    refute page.(:verify) =~ "database-tls-off"
+    refute page.(nil) =~ "database-tls-off"
+  end
+
   test "wire records retain archive and import evidence and distinguish zero from unlimited" do
     html =
       render_component(&Lifecycle.page/1,

@@ -22,7 +22,7 @@ MIX_ENV=prod mix release
 Configure `LOOM_INSTANCE_ID` (stable across restarts), `LOOM_HTTP_PORT`,
 `LOOM_PG_HOST`, `LOOM_PG_PORT`, `LOOM_PG_DATABASE`, `LOOM_PG_USERNAME`, and
 `LOOM_PG_PASSWORD`. `LOOM_PG_TLS` defaults to `verify`; `local` is accepted only
-for loopback fixtures. Set distinct `LOOM_APP_TOKEN` and `LOOM_WORKER_TOKEN`
+for loopback fixtures, and `off` only for a database whose every address is private. Set distinct `LOOM_APP_TOKEN` and `LOOM_WORKER_TOKEN`
 secrets of at least 24 bytes. Supply secrets through your deployment environment,
 not versioned files or command-line arguments.
 
