@@ -71,7 +71,13 @@ out in the file is stored in the database with the destination.
 
 You need a PostgreSQL database with two roles: an administrative one that owns the
 schema, and a runtime one for the server that cannot create anything.
-[init.sh](../examples/postgres/init.sh) shows the SQL for the runtime role.
+[init.sh](../examples/postgres/init.sh) creates the runtime role. Mounted in the
+official `postgres` image's `/docker-entrypoint-initdb.d/`, it takes the role's password
+from `LOOM_PG_RUNTIME_PASSWORD` or, for Docker and Kubernetes secrets, from the file
+`LOOM_PG_RUNTIME_PASSWORD_FILE` names; the image itself reads `POSTGRES_PASSWORD_FILE`.
+Both are read as the `postgres` user, so the files must be readable by it: Docker and
+Kubernetes secrets are; a private bind-mounted file is not, and
+[postgres-start.sh](../docker/postgres-start.sh) shows how Compose copies one first.
 
 Build the image once from a checkout of Loom:
 

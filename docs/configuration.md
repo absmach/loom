@@ -22,7 +22,7 @@ option for tests and demos. Missing storage and Mnesia selection are rejected.
 The dashboard example defaults to PostgreSQL; the generic SDK does not choose a
 backend or start a database automatically.
 
-Current core schema is **20**. Administrative setup is explicit:
+Current core schema is **21**. Administrative setup is explicit:
 
 ```elixir
 {:ok, _} = Application.ensure_all_started(:loom_elixir)
