@@ -1,0 +1,107 @@
+{
+  "phase": "PG-4 effects",
+  "result": "passed",
+  "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+  "steps": [
+    {
+      "name": "database",
+      "result": "passed",
+      "seconds": 2.12,
+      "log": "database.log"
+    },
+    {
+      "name": "version",
+      "result": "passed",
+      "seconds": 0.19,
+      "log": "version.log"
+    },
+    {
+      "name": "tls-ca",
+      "result": "passed",
+      "seconds": 0.05,
+      "log": "tls-ca.log"
+    },
+    {
+      "name": "tls-request",
+      "result": "passed",
+      "seconds": 0.05,
+      "log": "tls-request.log"
+    },
+    {
+      "name": "tls-sign",
+      "result": "passed",
+      "seconds": 0.02,
+      "log": "tls-sign.log"
+    },
+    {
+      "name": "tls-copy-key",
+      "result": "passed",
+      "seconds": 0.13,
+      "log": "tls-copy-key.log"
+    },
+    {
+      "name": "tls-copy-crt",
+      "result": "passed",
+      "seconds": 0.13,
+      "log": "tls-copy-crt.log"
+    },
+    {
+      "name": "tls-install",
+      "result": "passed",
+      "seconds": 0.18,
+      "log": "tls-install.log"
+    },
+    {
+      "name": "tls-enable",
+      "result": "passed",
+      "seconds": 0.19,
+      "log": "tls-enable.log"
+    },
+    {
+      "name": "foundation",
+      "result": "passed",
+      "seconds": 3.62,
+      "log": "foundation.log"
+    },
+    {
+      "name": "store-database",
+      "result": "passed",
+      "seconds": 0.28,
+      "log": "store-database.log"
+    },
+    {
+      "name": "store",
+      "result": "passed",
+      "seconds": 16.87,
+      "log": "store.log"
+    },
+    {
+      "name": "effects-database",
+      "result": "passed",
+      "seconds": 0.26,
+      "log": "effects-database.log"
+    },
+    {
+      "name": "effects",
+      "result": "passed",
+      "seconds": 3.44,
+      "log": "effects.log"
+    },
+    {
+      "name": "sdk-effects",
+      "result": "passed",
+      "seconds": 203.96,
+      "log": "sdk-effects.log"
+    },
+    {
+      "name": "cleanup",
+      "result": "passed",
+      "seconds": 0.66,
+      "log": "cleanup.log"
+    }
+  ],
+  "revision": "b589ffab5e9aeb05c51b50b4809a50b43364d50a",
+  "source_sha256": "66c877a4a171c8fb0c408998ee1580c21bb8768a22246b24006b8e00cb11c5d2",
+  "lost_commit_replies": 1,
+  "lost_effect_commit_replies": 1
+}

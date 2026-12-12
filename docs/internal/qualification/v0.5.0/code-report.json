@@ -1,0 +1,147 @@
+{
+  "phase": "PG-6.1 coding",
+  "result": "passed",
+  "image": "postgres:18.6@sha256:86c951e05bf56c93d95d397747fb8820ac76cc3bedb78f43abd83eedbe3666ae",
+  "steps": [
+    {
+      "name": "database",
+      "result": "passed",
+      "seconds": 2.12,
+      "log": "database.log"
+    },
+    {
+      "name": "version",
+      "result": "passed",
+      "seconds": 0.2,
+      "log": "version.log"
+    },
+    {
+      "name": "tls-ca",
+      "result": "passed",
+      "seconds": 0.06,
+      "log": "tls-ca.log"
+    },
+    {
+      "name": "tls-request",
+      "result": "passed",
+      "seconds": 0.11,
+      "log": "tls-request.log"
+    },
+    {
+      "name": "tls-sign",
+      "result": "passed",
+      "seconds": 0.02,
+      "log": "tls-sign.log"
+    },
+    {
+      "name": "tls-copy-key",
+      "result": "passed",
+      "seconds": 0.14,
+      "log": "tls-copy-key.log"
+    },
+    {
+      "name": "tls-copy-crt",
+      "result": "passed",
+      "seconds": 0.12,
+      "log": "tls-copy-crt.log"
+    },
+    {
+      "name": "tls-install",
+      "result": "passed",
+      "seconds": 0.18,
+      "log": "tls-install.log"
+    },
+    {
+      "name": "tls-enable",
+      "result": "passed",
+      "seconds": 0.2,
+      "log": "tls-enable.log"
+    },
+    {
+      "name": "foundation",
+      "result": "passed",
+      "seconds": 3.69,
+      "log": "foundation.log"
+    },
+    {
+      "name": "code-db-test",
+      "result": "passed",
+      "seconds": 0.29,
+      "log": "code-db-test.log"
+    },
+    {
+      "name": "code-db-crash",
+      "result": "passed",
+      "seconds": 0.26,
+      "log": "code-db-crash.log"
+    },
+    {
+      "name": "code-db-inspection",
+      "result": "passed",
+      "seconds": 0.23,
+      "log": "code-db-inspection.log"
+    },
+    {
+      "name": "code-db-release",
+      "result": "passed",
+      "seconds": 0.23,
+      "log": "code-db-release.log"
+    },
+    {
+      "name": "code-dependencies",
+      "result": "passed",
+      "seconds": 1.12,
+      "log": "code-dependencies.log"
+    },
+    {
+      "name": "code-compile",
+      "result": "passed",
+      "seconds": 4.55,
+      "log": "code-compile.log"
+    },
+    {
+      "name": "code-migrate",
+      "result": "passed",
+      "seconds": 2.34,
+      "log": "code-migrate.log"
+    },
+    {
+      "name": "code-tests",
+      "result": "passed",
+      "seconds": 40.22,
+      "log": "code-tests.log"
+    },
+    {
+      "name": "code-inspection",
+      "result": "passed",
+      "seconds": 42.52,
+      "log": "code-inspection.log"
+    },
+    {
+      "name": "code-release",
+      "result": "passed",
+      "seconds": 4.75,
+      "log": "code-release.log"
+    },
+    {
+      "name": "code-release-create",
+      "result": "passed",
+      "seconds": 3.21,
+      "log": "code-release-create.log"
+    },
+    {
+      "name": "code-release-reopen",
+      "result": "passed",
+      "seconds": 1.0,
+      "log": "code-release-reopen.log"
+    },
+    {
+      "name": "cleanup",
+      "result": "passed",
+      "seconds": 0.65,
+      "log": "cleanup.log"
+    }
+  ],
+  "revision": "b589ffab5e9aeb05c51b50b4809a50b43364d50a",
+  "source_sha256": "66c877a4a171c8fb0c408998ee1580c21bb8768a22246b24006b8e00cb11c5d2"
+}
