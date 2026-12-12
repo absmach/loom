@@ -35,6 +35,12 @@
     "node": ">=18"
   },
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/absmach/loom.git",
+    "directory": "packages/loom_js"
+  },
+  "homepage": "https://github.com/absmach/loom/tree/main/packages/loom_js#readme",
   "scripts": {
     "test": "node --test --test-concurrency=1 test/*.test.js"
   },

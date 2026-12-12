@@ -79,9 +79,12 @@ Both are read as the `postgres` user, so the files must be readable by it: Docke
 Kubernetes secrets are; a private bind-mounted file is not, and
 [postgres-start.sh](../docker/postgres-start.sh) shows how Compose copies one first.
 
-Build the image once from a checkout of Loom:
+Pull a release's image, or build it from a checkout of Loom:
 
 ```sh
+docker pull ghcr.io/absmach/loom-server:v0.4.0
+docker tag ghcr.io/absmach/loom-server:v0.4.0 loom-server
+
 docker build -f docker/Dockerfile --target server -t loom-server .
 ```
 

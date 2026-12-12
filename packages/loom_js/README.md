@@ -8,8 +8,12 @@ tool call, so a later attempt reuses completed work instead of repeating it. The
 also sleep, wait for signals and start child runs without holding a worker.
 
 ```sh
+npm install loom-sdk               # a release, from npm
 npm install ./packages/loom_js     # from this checkout
 ```
+
+Each release also carries the package as `loom-sdk-<version>.tgz`, which
+`npm install` takes as a path or URL.
 
 ## Start runs
 
