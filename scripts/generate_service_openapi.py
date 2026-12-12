@@ -353,6 +353,7 @@ def generate():
         "restore_settle": {"command_id": ID, "workflow_id": ID, "expected_revision": integer(), "expected_epoch": integer(), "receipt_ref": ID},
         "scope_status": {}, "scope_retire": {"command_id": ID},
         "scope_expire": {"command_id": ID, "limit": integer(1, 8)},
+        "retention_expire": {"after_id": string(256), "limit": integer(1, 8)},
         "service_status": {}, "service_configure": {"command_id": ID, "expected_revision": integer(), "state": {"enum": ["open", "draining"], "type": "string"}},
         "policy_set": {**REV, "min_age_ms": integer(0, 315360000000), "max_workflows": integer(0, 1000000),
                        "max_hot_workflows": integer(0, 1000000), "max_history_rows": integer(0, 1000000), "max_lifecycle_rows": integer(100, 1000000)},

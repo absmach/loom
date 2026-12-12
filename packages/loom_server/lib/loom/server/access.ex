@@ -103,7 +103,7 @@ defmodule Loom.Server.Access do
 
     if(:operator in roles,
       do:
-        ~w(status policy_get policy_set archive_prepare archive_prune retention_candidates restore_status restore_begin restore_reconcile restore_open restore_preview restore_settle scope_status scope_retire scope_expire service_status service_configure archive_gc_preview archive_gc_prune),
+        ~w(status policy_get policy_set archive_prepare archive_prune retention_candidates restore_status restore_begin restore_reconcile restore_open restore_preview restore_settle scope_status scope_retire scope_expire service_status service_configure archive_gc_preview archive_gc_prune retention_expire),
       else: []
     ) ++
       if(:operator in roles or :application in roles, do: ~w(archive_read archive_list), else: []) ++
@@ -150,6 +150,7 @@ defmodule Loom.Server.Access do
         "active_checkpoint_settlement",
         "retired_namespaces",
         "archive_gc",
+        "rolling_retention",
         "storage_lifecycle",
         "historical_accounting",
         "controlled_restore",

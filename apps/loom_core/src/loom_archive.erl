@@ -3,7 +3,7 @@
 
 -module(loom_archive).
 -include_lib("loom_store/include/loom_store.hrl").
--export([run/4]).
+-export([run/4, settled/2, unmeasured/1]).
 
 run(archive_read,O,C,Cmd)->read(O,loom_services:store(O),maps:get(scope,C),maps:get(workflow_id,Cmd));
 run(archive_list,O,C,Cmd)->
@@ -121,22 +121,36 @@ eligible(P,S,Sc,Cmd)->
             not maps:is_key(archive_digest,W) andalso maps:get(revision,W)=:=maps:get(expected_revision,Cmd) andalso
             maps:get(finished_at,W,9007199254740991)+Age=<loom_clock:now_ms() of
         false->err(archive_ineligible);
-        true->
-            Es=loom_store:workflow_records(S,executions,P#project.id),
-            Safe=lists:all(fun(E)->
-                not loom_store_accounting:held(E) andalso not loom_store_accounting:pool_held(E) andalso
-                is_integer(loom_store_accounting:charge(E)) andalso
-                (maps:is_key(budget_usage,E#execution.result) orelse loom_store_accounting:charge(E)=:=0) andalso
-                case maps:get(runtime_session,maps:get(remote_worker,E#execution.result,#{}),none) of
-                    none->true;#{state:=stopped}->true;_->false end andalso
-                lists:all(fun(#usage_call{data=D})->maps:is_key(settlement,D) end,loom_store:usage_calls(S,E#execution.id))
-            end,Es),
-            PendingNotifications=lists:any(fun
-                ({notifications,_,B})->N=loom_pg_records:decode(B),N#notification.status=:=pending;
-                (_)->false
-            end,loom_store_lifecycle:bundle(S,P#project.id)),
-            case Safe andalso not PendingNotifications of true->ok;false->err(archive_unsettled) end
+        true->case settled(P,S) of true->ok;false->err(archive_unsettled) end
     end.
+
+%% Nothing of the run is still open: no held reservation, an exactly known charge
+%% (or none measured at all), no live remote session, every provider call settled,
+%% no pending notification.
+settled(P,S)->
+    Es=loom_store:workflow_records(S,executions,P#project.id),
+    Safe=lists:all(fun(E)->
+        not loom_store_accounting:held(E) andalso not loom_store_accounting:pool_held(E) andalso
+        case loom_store_accounting:charge(E) of
+            N when is_integer(N)->maps:is_key(budget_usage,E#execution.result) orelse N=:=0;
+            unknown->unmeasured(E)
+        end andalso
+        case maps:get(runtime_session,maps:get(remote_worker,E#execution.result,#{}),none) of
+            none->true;#{state:=stopped}->true;_->false end andalso
+        lists:all(fun(#usage_call{data=D})->maps:is_key(settlement,D) end,loom_store:usage_calls(S,E#execution.id))
+    end,Es),
+    PendingNotifications=lists:any(fun
+        ({notifications,_,B})->N=loom_pg_records:decode(B),N#notification.status=:=pending;
+        (_)->false
+    end,loom_store_lifecycle:bundle(S,P#project.id)),
+    Safe andalso not PendingNotifications.
+
+%% An attempt of an instance that accounts for no cost (no budget, no provider
+%% call liability): its charge is unknown because nothing measures it, not because
+%% it is unsettled. It counts as nothing.
+unmeasured(#execution{result=R})->
+    not lists:any(fun(K)->maps:is_key(K,R) end,[budget,budget_usage,call_liability,call_usage_overflow]).
+
 compact(S,projects,_,P,Hash)->
     W=loom_workflow:metadata(P),Small=loom_workflow:metadata(loom_store_query:compact(P)),
     Keep=maps:with([digest,orchestrated_parent,orchestrated_step,orchestrated_item],W),
