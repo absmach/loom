@@ -155,9 +155,14 @@ export function offloadingCodec({ store, thresholdBytes = 16_384, inner = plainC
       throw new Error(`offloaded value ${ref.sha256} does not match its digest`);
     }
     const value = JSON.parse(td.decode(bytes));
-    if (cache.size >= cacheEntries) cache.delete(cache.keys().next().value);
-    cache.set(ref.sha256, value);
+    remember(ref.sha256, value);
     return value;
+  }
+
+  function remember(sha256, value) {
+    cache.delete(sha256);
+    if (cache.size >= cacheEntries) cache.delete(cache.keys().next().value);
+    cache.set(sha256, value);
   }
 
   async function resolve(value) {
@@ -177,6 +182,8 @@ export function offloadingCodec({ store, thresholdBytes = 16_384, inner = plainC
       if (bytes.length <= thresholdBytes) return encoded;
       const sha256 = await sha256hex(bytes);
       await store.put(sha256, bytes);
+      // Reading it back right away (a step's recorded result) needs no fetch.
+      remember(sha256, JSON.parse(td.decode(bytes)));
       return { [OFFLOADED]: { v: 1, sha256, size: bytes.length } };
     },
     async decode(value) {

@@ -124,6 +124,10 @@ func (c *OffloadingCodec) Encode(v any) (any, error) {
 	if err := c.Store.Put(key, data); err != nil {
 		return nil, err
 	}
+	// Reading it back right away (a step's recorded result) needs no fetch.
+	if value, err := decodeNumbers(data); err == nil {
+		c.remember(key, value)
+	}
 	return map[string]any{offloadedMark: map[string]any{"v": 1, "sha256": key, "size": len(data)}}, nil
 }
 
@@ -208,17 +212,25 @@ func (c *OffloadingCodec) fetch(ref map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	c.remember(key, value)
+	return value, nil
+}
+
+func (c *OffloadingCodec) remember(key string, value any) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.cache == nil {
 		c.cache = map[string]any{}
+	}
+	if _, ok := c.cache[key]; ok {
+		c.cache[key] = value
+		return
 	}
 	if len(c.order) >= 64 {
 		delete(c.cache, c.order[0])
 		c.order = c.order[1:]
 	}
 	c.cache[key], c.order = value, append(c.order, key)
-	c.mu.Unlock()
-	return value, nil
 }
 
 // canonicalJSON encodes v with object keys sorted (Go sorts map keys; structs

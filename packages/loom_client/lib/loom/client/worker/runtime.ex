@@ -98,9 +98,19 @@ defmodule Loom.Client.Worker.Runtime do
 
         commit = %{"key" => key, "outcome" => outcome, "result" => result}
 
+        # Loom sends back the result as it recorded it, which is what a later
+        # attempt reads (string keys, JSON values): return that, so the first run
+        # and a replay see the same value. A server before 0.5 sends none.
         case GenServer.call(session, {:usage, :journal_commit, commit}, 5000) do
-          {:ok, _} -> if outcome == "completed", do: {:ok, result}, else: {:error, result}
-          error -> error
+          {:ok, reply} ->
+            recorded = Map.get(reply, "result", result)
+
+            if outcome == "completed" and reply["state"] != "failed",
+              do: {:ok, recorded},
+              else: {:error, recorded}
+
+          error ->
+            error
         end
 
       error ->

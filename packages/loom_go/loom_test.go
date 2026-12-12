@@ -4,6 +4,7 @@
 package loom
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -31,10 +32,12 @@ type fakeLoom struct {
 	commitReplies []map[string]any
 	// beginError, when set, refuses every journal_begin with this error code.
 	beginError string
-	envelope   map[string]any
-	completed  map[string]any
-	discover   []Attempt
-	bodies     map[string]map[string]any // the last request body per worker action
+	// echo answers journal_commit with the recorded result, as Loom 0.5 does.
+	echo      bool
+	envelope  map[string]any
+	completed map[string]any
+	discover  []Attempt
+	bodies    map[string]map[string]any // the last request body per worker action
 }
 
 func newFake() *fakeLoom {
@@ -94,6 +97,8 @@ func (f *fakeLoom) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply, f.commitReplies = f.commitReplies[0], f.commitReplies[1:]
 		} else if f.commitReply != nil {
 			reply = f.commitReply
+		} else if f.echo {
+			reply = map[string]any{"state": body["outcome"], "result": body["result"]}
 		}
 	}
 	_ = json.NewEncoder(w).Encode(reply)
@@ -662,5 +667,40 @@ func TestStepSendsItsCacheRequest(t *testing.T) {
 	cache, _ := f.bodies["journal_begin"]["cache"].(map[string]any)
 	if cache["ttl_ms"] != float64(60000) || cache["name"] != "answers" {
 		t.Fatalf("sent %v", f.bodies["journal_begin"])
+	}
+}
+
+// The first run decodes the result Loom recorded, as a replay does: a number in
+// a map[string]any is a float64 both times, and raw JSON has Loom's key order.
+func TestTheFirstRunSeesTheRecordedResult(t *testing.T) {
+	f, client := setup(t)
+	f.echo = true
+	run := func(id string) (map[string]any, json.RawMessage) {
+		c := attempt(t, client, id)
+		m, err := Step(c, "m", ReadOnly, func(StepInfo) (map[string]any, error) { return map[string]any{"n": 1}, nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := Step(c, "raw", ReadOnly, func(StepInfo) (json.RawMessage, error) {
+			return json.RawMessage(`{"b": 1, "a": 2}`), nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m, raw
+	}
+	firstMap, firstRaw := run("a1")
+	if _, ok := firstMap["n"].(float64); !ok {
+		t.Fatalf("first run: %T, want float64 as on replay", firstMap["n"])
+	}
+	replayMap, replayRaw := run("a2")
+	if !reflect.DeepEqual(firstMap, replayMap) || !bytes.Equal(firstRaw, replayRaw) {
+		t.Fatalf("first %v %s, replay %v %s", firstMap, firstRaw, replayMap, replayRaw)
+	}
+	var failure *StepError
+	c := attempt(t, client, "a3")
+	_, err := Step(c, "f", ReadOnly, func(StepInfo) (int, error) { return 0, &StepFailure{Result: map[string]any{"n": 1}} })
+	if !errors.As(err, &failure) || string(failure.Result) != `{"n":1}` {
+		t.Fatalf("failure %v", err)
 	}
 }

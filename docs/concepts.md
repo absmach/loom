@@ -55,7 +55,10 @@ one concrete invocation, including an operation ID, generation, deadline and inp
 digest. A retry creates another attempt and retains the earlier evidence.
 
 A **journaled** operation records each model or tool call as a step journal entry.
-Later attempts of the step reuse recorded results, and a lost worker whose open
+Later attempts of the step reuse recorded results, and the attempt that makes a call
+gets back the same recorded value, not the one its code returned: JSON object keys in
+Loom's order, with no `undefined` fields, tuples or native number types left, so
+anything computed from it is the same on every attempt. A lost worker whose open
 entries are all safe to repeat is replaced automatically. Journaled code can also
 sleep or wait for a signal, or start declared child runs and join them: the attempt
 ends as `yielded`, frees its worker, and a new attempt resumes after the pause. A

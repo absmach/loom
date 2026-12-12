@@ -246,11 +246,17 @@ export class Context {
     return reply && "result" in reply ? { ...reply, result: await this.codec.decode(reply.result) } : reply;
   }
 
+  // Returns the result as Loom recorded it, which is what a later attempt reads
+  // back, so the first run and a replay see the same value: object keys in Loom's
+  // order, no undefined fields, dates as strings. A server before 0.5 does not
+  // send it back; then the value given is returned.
   async #commit(key, outcome, result) {
     const reply = await this.post("/v1/worker/journal_commit",
       { ...this.identity, key, outcome, result: await this.codec.encode(result ?? null) });
+    const recorded = reply && "result" in reply ? await this.codec.decode(reply.result) : (result ?? null);
     // A completed result the call's outputSchema refused is recorded as its failure.
-    if (outcome === "completed" && reply?.state === "failed") throw new StepError(key, reply.result ?? null);
+    if (outcome === "completed" && reply?.state === "failed") throw new StepError(key, recorded);
+    return recorded;
   }
 
   /**
@@ -351,18 +357,15 @@ export class Context {
       // A lost attempt left this uncertain effect open: ask the reconcile check.
       const answer = reconcile ? await reconcile({ idempotencyKey: reply.idempotency_key ?? null }) : null;
       if (answer && "completed" in answer) {
-        await this.#commit(key, "completed", answer.completed);
-        return answer.completed ?? null;
+        return this.#commit(key, "completed", answer.completed);
       }
       if (answer && "failed" in answer) {
-        await this.#commit(key, "failed", answer.failed);
-        throw new StepError(key, answer.failed ?? null);
+        throw new StepError(key, await this.#commit(key, "failed", answer.failed));
       }
       if (!answer?.notStarted) {
         if (reply.on_unresolved !== "surface") throw new UnresolvedEffect(key);
         const unknown = { reason: "outcome_unknown", idempotency_key: reply.idempotency_key ?? null };
-        await this.#commit(key, "uncertain", unknown);
-        throw new EffectUncertain(key, unknown);
+        throw new EffectUncertain(key, await this.#commit(key, "uncertain", unknown));
       }
     }
     let result;
@@ -372,14 +375,12 @@ export class Context {
       result = await fn({ idempotencyKey: reply.idempotency_key ?? null });
     } catch (error) {
       if (error instanceof StepFailure) {
-        await this.#commit(key, "failed", error.result);
-        throw new StepError(key, error.result);
+        throw new StepError(key, await this.#commit(key, "failed", error.result));
       }
       if (!retry || isYield(error) || this.signal?.aborted) throw error;
       return this.#retry(key, error);
     }
-    await this.#commit(key, "completed", result);
-    return result ?? null;
+    return this.#commit(key, "completed", result);
   }
 
   // Report that the call threw: wait out its backoff here, end the attempt for a
