@@ -63,6 +63,18 @@ Signed-off-by: Jane Doe <jane.doe@example.com>
 
 With `user.name` and `user.email` set in your Git configuration, `git commit -s` adds it.
 
+## Releasing
+
+Publishing a GitHub release for a tag runs `.github/workflows/release.yml`, which
+builds from the tag and publishes:
+
+- the durable server's image, `ghcr.io/absmach/loom-server:<tag>`;
+- the JavaScript SDK, attached to the release as `loom-sdk-<version>.tgz`, and on npm
+  as `loom-sdk` when the repository has an `NPM_TOKEN` secret.
+
+`packages/loom_js/package.json` must carry the tag's version. To publish an earlier
+tag, run the workflow by hand with that tag.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the

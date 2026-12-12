@@ -73,9 +73,12 @@ You need a PostgreSQL database with two roles: an administrative one that owns t
 schema, and a runtime one for the server that cannot create anything.
 [init.sh](../examples/postgres/init.sh) shows the SQL for the runtime role.
 
-Build the image once from a checkout of Loom:
+Pull a release's image, or build it from a checkout of Loom:
 
 ```sh
+docker pull ghcr.io/absmach/loom-server:v0.4.0
+docker tag ghcr.io/absmach/loom-server:v0.4.0 loom-server
+
 docker build -f docker/Dockerfile --target server -t loom-server .
 ```
 
