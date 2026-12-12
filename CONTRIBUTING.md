@@ -68,12 +68,19 @@ With `user.name` and `user.email` set in your Git configuration, `git commit -s`
 Publishing a GitHub release for a tag runs `.github/workflows/release.yml`, which
 builds from the tag and publishes:
 
-- the durable server's image, `ghcr.io/absmach/loom-server:<tag>`;
+- the durable server's image, `ghcr.io/absmach/loom-server:<tag>`, for linux/amd64
+  and linux/arm64, each built on a runner of its own architecture;
 - the JavaScript SDK, attached to the release as `loom-sdk-<version>.tgz`, and on npm
-  as `loom-sdk` when the repository has an `NPM_TOKEN` secret.
+  as `loom-sdk`;
+- the Python SDK, attached as a wheel and source archive, and on PyPI as `loom-worker`.
 
-`packages/loom_js/package.json` must carry the tag's version. To publish an earlier
-tag, run the workflow by hand with that tag.
+npm and PyPI are published to by trusted publishing, with no stored token: each
+registry trusts this repository's `release.yml` (on PyPI, in the `pypi`
+environment). The repository variables `PUBLISH_NPM` and `PUBLISH_PYPI` switch each
+on once that trust is configured. An `NPM_TOKEN` secret, if set, is used instead.
+
+`packages/loom_js/package.json` and `packages/loom_python/pyproject.toml` must carry
+the tag's version. To publish an earlier tag, run the workflow by hand with that tag.
 
 ## License
 
