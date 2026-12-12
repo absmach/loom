@@ -77,7 +77,7 @@ defmodule Loom.Workflow do
   end
 
   @doc """
-  Sleep durably for `duration_ms` (1 ms–7 days) without holding a worker or capacity.
+  Sleep durably for `duration_ms` (1 ms–1 year) without holding a worker or capacity.
   The absolute wake time commits when the step starts sleeping and is clamped to the
   workflow deadline. The step completes with `%{"woke_at_unix_ms" => ms}`.
   Options: `dependencies` and `run_if`.

@@ -576,7 +576,7 @@
                             "additionalProperties": false,
                             "properties": {
                               "max_wait_ms": {
-                                "maximum": 604800000,
+                                "maximum": 31536000000,
                                 "minimum": 1,
                                 "type": "integer"
                               },
@@ -659,7 +659,7 @@
                             "type": "integer"
                           },
                           "max_duration_ms": {
-                            "maximum": 604800000,
+                            "maximum": 31536000000,
                             "minimum": 1,
                             "type": "integer"
                           },
@@ -1537,7 +1537,7 @@
                                   "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
                                 },
                                 "timeout_ms": {
-                                  "maximum": 604800000,
+                                  "maximum": 31536000000,
                                   "minimum": 1,
                                   "type": "integer"
                                 }
@@ -1566,7 +1566,7 @@
                                   "type": "array"
                                 },
                                 "duration_ms": {
-                                  "maximum": 604800000,
+                                  "maximum": 31536000000,
                                   "minimum": 1,
                                   "type": "integer"
                                 },
@@ -13068,7 +13068,7 @@
                   "max_hold_ms": {
                     "type": "integer",
                     "minimum": 1000,
-                    "maximum": 604800000
+                    "maximum": 31536000000
                   },
                   "release_per_second": {
                     "type": "integer",
@@ -27510,7 +27510,7 @@
                   "duration_ms": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 604800000
+                    "maximum": 31536000000
                   },
                   "until_unix_ms": {
                     "type": "integer",
@@ -27526,7 +27526,7 @@
                   "timeout_ms": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 604800000
+                    "maximum": 31536000000
                   },
                   "child": {
                     "type": "string",
@@ -29647,7 +29647,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "max_wait_ms": {
-                    "maximum": 604800000,
+                    "maximum": 31536000000,
                     "minimum": 1,
                     "type": "integer"
                   },
@@ -29730,7 +29730,7 @@
                 "type": "integer"
               },
               "max_duration_ms": {
-                "maximum": 604800000,
+                "maximum": 31536000000,
                 "minimum": 1,
                 "type": "integer"
               },
@@ -30608,7 +30608,7 @@
                       "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
                     },
                     "timeout_ms": {
-                      "maximum": 604800000,
+                      "maximum": 31536000000,
                       "minimum": 1,
                       "type": "integer"
                     }
@@ -30637,7 +30637,7 @@
                       "type": "array"
                     },
                     "duration_ms": {
-                      "maximum": 604800000,
+                      "maximum": 31536000000,
                       "minimum": 1,
                       "type": "integer"
                     },

@@ -183,7 +183,7 @@
               "additionalProperties": false,
               "properties": {
                 "max_wait_ms": {
-                  "maximum": 604800000,
+                  "maximum": 31536000000,
                   "minimum": 1,
                   "type": "integer"
                 },
@@ -266,7 +266,7 @@
               "type": "integer"
             },
             "max_duration_ms": {
-              "maximum": 604800000,
+              "maximum": 31536000000,
               "minimum": 1,
               "type": "integer"
             },
@@ -1144,7 +1144,7 @@
                     "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
                   },
                   "timeout_ms": {
-                    "maximum": 604800000,
+                    "maximum": 31536000000,
                     "minimum": 1,
                     "type": "integer"
                   }
@@ -1173,7 +1173,7 @@
                     "type": "array"
                   },
                   "duration_ms": {
-                    "maximum": 604800000,
+                    "maximum": 31536000000,
                     "minimum": 1,
                     "type": "integer"
                   },
@@ -1908,7 +1908,7 @@
           "additionalProperties": false,
           "properties": {
             "max_wait_ms": {
-              "maximum": 604800000,
+              "maximum": 31536000000,
               "minimum": 1,
               "type": "integer"
             },
@@ -1991,7 +1991,7 @@
           "type": "integer"
         },
         "max_duration_ms": {
-          "maximum": 604800000,
+          "maximum": 31536000000,
           "minimum": 1,
           "type": "integer"
         },
@@ -2869,7 +2869,7 @@
                 "description": "Bounded native JSON, depth at most 24; native validation enforces byte and node limits."
               },
               "timeout_ms": {
-                "maximum": 604800000,
+                "maximum": 31536000000,
                 "minimum": 1,
                 "type": "integer"
               }
@@ -2898,7 +2898,7 @@
                 "type": "array"
               },
               "duration_ms": {
-                "maximum": 604800000,
+                "maximum": 31536000000,
                 "minimum": 1,
                 "type": "integer"
               },

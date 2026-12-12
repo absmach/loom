@@ -146,6 +146,62 @@ defmodule LoomClockTest do
     assert step(done, "nap").status == :completed
   end
 
+  # An Erlang timer reaches about 49 days: longer sleeps, waits and deadlines are
+  # armed a day at a time, and a run may last a year.
+  test "a run lasting most of a year sleeps 60 days and waits 200", %{i: i} do
+    long =
+      Loom.Workflow.new("long",
+        definition_version: "1",
+        policy_version: "1",
+        limits: %{
+          max_steps: 4,
+          max_attempts: 2,
+          max_duration_ms: 365 * @day,
+          max_output_bytes: 4096,
+          max_cost_microunits: 0
+        }
+      )
+      |> Loom.Workflow.sleep("nap", 60 * @day)
+      |> Loom.Workflow.wait("hold", "go", 200 * @day, ["nap"], on_timeout: :continue)
+      |> Loom.Workflow.operation("after", "fixture.record", "1",
+        dependencies: ["hold"],
+        input: %{"name" => "after"}
+      )
+
+    start = Loom.Clock.status().now_unix_ms
+    run = submit(i, long, "long")
+    {:ok, _} = await_step(i, run, "nap", :sleeping)
+    {:ok, _} = Loom.Clock.advance(60 * @day)
+    {:ok, _} = await_step(i, run, "hold", :waiting_signal)
+    refute_receive {:ran, "after", _}, 100
+    {:ok, _} = Loom.Clock.advance(200 * @day)
+    {:ok, _} = Loom.Testing.await_status(i, @context, run, :completed, timeout: 5_000)
+    assert_receive {:ran, "after", at}
+    assert at - start >= 260 * @day
+  end
+
+  test "a sleep longer than a year, or a run, is refused", %{i: i} do
+    too_long =
+      Loom.Workflow.new("too-long",
+        definition_version: "1",
+        policy_version: "1",
+        limits: %{
+          max_steps: 4,
+          max_attempts: 2,
+          max_duration_ms: 366 * @day,
+          max_output_bytes: 4096,
+          max_cost_microunits: 0
+        }
+      )
+      |> Loom.Workflow.sleep("nap", @day)
+
+    assert {:error, _} =
+             Loom.submit(i, @context, Loom.Workflow.submission(too_long, "x", "x", %{}))
+
+    sleepy = base("sleepy-year", [{:sleep, "nap", 366 * @day, []}])
+    assert {:error, _} = Loom.submit(i, @context, Loom.Workflow.submission(sleepy, "y", "y", %{}))
+  end
+
   test "advancing the clock ends a day-long sleep and an hour-long wait at once", %{i: i} do
     run = submit(i, base("sleepy", [{:sleep, "nap", @day, []}, {"after", ["nap"]}]), "sleepy")
     {:ok, _} = await_step(i, run, "nap", :sleeping)

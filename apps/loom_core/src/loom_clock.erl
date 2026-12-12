@@ -14,7 +14,9 @@
 %% every deadline, lease and timestamp Loom computed would be short by the whole
 %% sleep. For the same reason a real timer counts monotonic time, so the clock
 %% server watches for wall-clock jumps: after one, it delivers every timer that
-%% is now due and re-arms the rest for their remaining wall time. A development or test VM can switch
+%% is now due and re-arms the rest for their remaining wall time. An Erlang timer
+%% reaches about 49 days at most, so a timer due later than a day away is armed
+%% for a day at a time: each hop goes to the clock server, which arms the next. A development or test VM can switch
 %% the node to virtual time (`virtual/0`, used by the dev server): the clock then
 %% runs at real speed plus an offset that `advance/1` moves forward, and this
 %% server delivers every timer that an advance makes due at once, so a run that
@@ -32,6 +34,8 @@
 -define(TICK_MS, 1000).
 %% A wall-clock move against the monotonic clock beyond this is a jump.
 -define(JUMP_MS, 500).
+%% The longest single Erlang timer armed; a later time is reached in hops.
+-define(HOP_MS, 86400000).
 -define(MAX_ADVANCE_MS, 31536000000).
 
 child_spec() -> #{id => ?MODULE, start => {?MODULE, start_link, []}, type => worker}.
@@ -48,8 +52,8 @@ now_ms() ->
 send_at(AtMs, Pid, Message) ->
     case persistent_term:get(?KEY, undefined) of
         undefined ->
-            Timer = erlang:send_after(max(0, AtMs - now_ms()), Pid, Message),
             Key = make_ref(),
+            Timer = arm(Key, AtMs, Pid, Message),
             %% Recorded for the jump watcher; without the table (the clock server
             %% restarting) the timer still fires, only off by a jump.
             try ets:insert(?REAL, {Key, AtMs, Pid, Message, Timer}) catch error:badarg -> ok end,
@@ -59,8 +63,8 @@ send_at(AtMs, Pid, Message) ->
 
 cancel({real, Key, Timer}) ->
     case try ets:take(?REAL, Key) catch error:badarg -> [] end of
-        [{_, _, _, _, Current}] -> erlang:cancel_timer(Current);
-        [] -> erlang:cancel_timer(Timer)
+        [{_, _, _, _, Current}] -> erlang:cancel_timer(timer(Current));
+        [] -> erlang:cancel_timer(timer(Timer))
     end,
     ok;
 cancel({virtual, Ref}) -> gen_server:cast(?MODULE, {cancel, Ref});
@@ -113,7 +117,7 @@ handle_call({send_at, AtMs, Pid, Message}, _, Timers) ->
     %% Timers of a process that exits are dropped, so a skip never jumps to a
     %% deadline nothing waits for any more.
     Ref = erlang:monitor(process, Pid),
-    Real = erlang:send_after(max(0, AtMs - now_ms()), self(), {due, Ref}),
+    Real = erlang:send_after(hop(AtMs), self(), {due, Ref}),
     {reply, Ref, Timers#{Ref => {AtMs, Pid, Message, Real}}};
 handle_call({advance, Ms}, _, Timers) ->
     persistent_term:put(?KEY, persistent_term:get(?KEY, 0) + Ms),
@@ -159,6 +163,13 @@ handle_info({tick, Before}, Timers) ->
     sweep(),
     erlang:send_after(?TICK_MS, self(), {tick, Skew}),
     {noreply, Timers};
+%% A real timer's hop: arm the next, unless it was cancelled (or a jump re-armed it).
+handle_info({hop, Key}, Timers) ->
+    case ets:lookup(?REAL, Key) of
+        [{_, AtMs, Pid, Message, {hop, _}}] -> rearmed(Key, arm(Key, AtMs, Pid, Message));
+        _ -> ok
+    end,
+    {noreply, Timers};
 handle_info({'DOWN', Ref, process, _, _}, Timers) ->
     case maps:take(Ref, Timers) of
         {{_, _, _, Real}, Rest} -> erlang:cancel_timer(Real), {noreply, Rest};
@@ -179,7 +190,7 @@ fire_due(Timers) ->
 rearm(Timers) ->
     maps:map(fun(Ref, {AtMs, Pid, Message, Real}) ->
         erlang:cancel_timer(Real),
-        {AtMs, Pid, Message, erlang:send_after(max(0, AtMs - now_ms()), self(), {due, Ref})}
+        {AtMs, Pid, Message, erlang:send_after(hop(AtMs), self(), {due, Ref})}
     end, Timers).
 
 %% How far the wall clock is ahead of the monotonic clock: it grows when the
@@ -194,18 +205,37 @@ skew() -> os:system_time(millisecond) - erlang:monotonic_time(millisecond).
 jumped() ->
     Now = now_ms(),
     lists:foreach(fun({Key, AtMs, Pid, Message, Timer}) ->
-        case erlang:cancel_timer(Timer) of
+        case erlang:cancel_timer(timer(Timer)) of
+            %% A hop that fired is in this server's mailbox and arms the next itself.
+            false when element(1, Timer) =:= hop -> ok;
             false -> ets:delete(?REAL, Key);
             _ when AtMs =< Now -> ets:delete(?REAL, Key), Pid ! Message;
-            _ ->
-                Next = erlang:send_after(max(0, AtMs - Now), Pid, Message),
-                %% cancel/1 may have taken the entry meanwhile: then this one goes too.
-                case ets:update_element(?REAL, Key, {5, Next}) of
-                    true -> ok;
-                    false -> erlang:cancel_timer(Next)
-                end
+            _ -> rearmed(Key, arm(Key, AtMs, Pid, Message))
         end
     end, ets:tab2list(?REAL)).
+
+%% A real timer for `AtMs`: the message itself if it is due within a hop, else a
+%% hop to this server.
+arm(Key, AtMs, Pid, Message) ->
+    case AtMs - now_ms() > ?HOP_MS of
+        true -> {hop, erlang:send_after(?HOP_MS, ?MODULE, {hop, Key})};
+        false -> erlang:send_after(hop(AtMs), Pid, Message)
+    end.
+
+%% Record a re-armed timer; cancel/1 may have taken the entry meanwhile: then the
+%% new timer goes too.
+rearmed(Key, Timer) ->
+    case ets:update_element(?REAL, Key, {5, Timer}) of
+        true -> ok;
+        false -> erlang:cancel_timer(timer(Timer))
+    end.
+
+timer({hop, Timer}) -> Timer;
+timer(Timer) -> Timer.
+
+%% Milliseconds to arm for `AtMs`: what remains, at most one hop.
+hop(AtMs) -> min(?HOP_MS, max(0, AtMs - now_ms())).
+
 
 %% Entries of timers that fired normally, well past their time.
 sweep() ->

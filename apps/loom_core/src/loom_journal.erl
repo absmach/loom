@@ -26,7 +26,8 @@
 
 -define(MAX_ENTRIES, 256).
 -define(MAX_YIELDS, 64).
--define(MAX_PAUSE_MS, 604800000).
+%% The longest wait, sleep or pause: a year (loom_protocol's MAX_WAIT_MS).
+-define(MAX_PAUSE_MS, 31536000000).
 -define(SUBMIT_TRIES, 6).
 -define(MAX_VALUE_BYTES, 65536).
 -define(MAX_STEP_BYTES, 1048576).
@@ -322,8 +323,11 @@ fault(_, _, _, _) -> false.
 %% Sleep until an absolute time: the digest holds the time, so every attempt
 %% matches the recorded entry; the duration is fixed when it is first recorded.
 normalize(#{kind := sleep, until_unix_ms := U}) when is_integer(U), U >= 0, U =< 9007199254740991 ->
-    D = min(?MAX_PAUSE_MS, max(1, U - loom_clock:now_ms())),
-    {ok, sleep, read_only, #{<<"until_unix_ms">> => U}, #{duration_ms => D}};
+    case max(1, U - loom_clock:now_ms()) of
+        %% Further away than any run may last: refused, never cut short.
+        D when D > ?MAX_PAUSE_MS -> error;
+        D -> {ok, sleep, read_only, #{<<"until_unix_ms">> => U}, #{duration_ms => D}}
+    end;
 normalize(#{kind := sleep, duration_ms := D}) when is_integer(D), D >= 1, D =< ?MAX_PAUSE_MS ->
     {ok, sleep, read_only, #{<<"duration_ms">> => D}, #{duration_ms => D}};
 normalize(#{kind := wait, signal_name := _, timeout_ms := _, signal_schema := Schema} = R) when Schema =/= null ->

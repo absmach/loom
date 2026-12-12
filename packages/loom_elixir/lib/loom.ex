@@ -350,7 +350,7 @@ defmodule Loom do
     * `release_per_second` (1..1_000, default 10): after resume, held runs start in
       arrival order at this rate through normal admission; new submissions join the
       tail until the backlog drains.
-    * `max_hold_ms` (1_000..604_800_000): held runs older than this are cancelled
+    * `max_hold_ms` (1_000..31_536_000_000, a year): held runs older than this are cancelled
       with `hold_expired` instead of starting on stale input.
 
   A released run's deadline starts when it is released. Held runs can be cancelled

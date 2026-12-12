@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "packages/loom_server/priv/openapi.json"
 MAX = 9007199254740991
+MAX_WAIT_MS = 31536000000  # a year: the longest run, wait or sleep
 
 
 def integer(low=0, high=MAX):
@@ -272,7 +273,7 @@ def generate():
     add("definition_pause", "get", "/v1/definitions/{name}/pause", role="operator")
     add("set_definition_pause", "post", "/v1/definitions/{name}/pause",
         body=obj({**REV, "paused": BOOL, "reason": string(4096), "mode": enum("hold", "reject"),
-                  "max_held": integer(1, 10000), "max_hold_ms": integer(1000, 604800000),
+                  "max_held": integer(1, 10000), "max_hold_ms": integer(1000, MAX_WAIT_MS),
                   "release_per_second": integer(1, 1000)},
                  ["mode", "max_held", "max_hold_ms", "release_per_second"]), role="operator")
     for name in ["executors", "resources", "telemetry"]:
@@ -504,8 +505,8 @@ def generate():
                   "kind": enum("call", "sleep", "wait", "spawn", "join", "respond", "event", "continue", "token",
                                "receive", "rate_limit", "rate_limit_settle", "patch", "ask",
                                "memory_get", "memory_list", "memory_put", "memory_delete", "wait_any", "score"), "effect": effects,
-                  "input": JSON_VALUE, "duration_ms": integer(1, 604800000), "until_unix_ms": integer(),
-                  "signal_name": ID, "timeout_ms": integer(0, 604800000), "child": ID, "detached": BOOL, "output_schema": JSON_VALUE, "keys": array(ID, 1, 64),
+                  "input": JSON_VALUE, "duration_ms": integer(1, MAX_WAIT_MS), "until_unix_ms": integer(),
+                  "signal_name": ID, "timeout_ms": integer(0, MAX_WAIT_MS), "child": ID, "detached": BOOL, "output_schema": JSON_VALUE, "keys": array(ID, 1, 64),
                   # ask: a question for a person, answered with POST /v1/runs/{run}/answers.
                   "question": JSON_VALUE, "answer_schema": JSON_VALUE,
                   # wait: a signal whose value does not satisfy it is refused.
