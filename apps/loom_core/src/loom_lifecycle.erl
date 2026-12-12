@@ -12,7 +12,8 @@ request(Instance,A,C,Cmd)->
             O0=loom_instance:options(Instance),
             O=O0#{project_manager=>loom_instance:service(Instance,loom_project_sup_sup)},S=loom_services:store(O),Sc=maps:get(scope,C),
             case lists:member(A,[archive_prepare,archive_prune,archive_read,archive_list,
-                    restore_status,restore_begin,restore_reconcile,restore_open,restore_preview,restore_settle,scope_status,scope_retire,scope_expire,archive_gc_preview,archive_gc_prune]) of
+                    restore_status,restore_begin,restore_reconcile,restore_open,restore_preview,restore_settle,scope_status,scope_retire,scope_expire,archive_gc_preview,archive_gc_prune,
+                    retention_expire]) of
                 true->external(A,O,C,Cmd);
                 false->loom_store:authorized_transaction(S,
                     fun()->evidence(S,Sc,A,Cmd) end,
@@ -33,6 +34,7 @@ external(A,O,C,Cmd)->
                 _->global:trans({{loom_archive,maps:get(instance_id,O)},self()},fun()->
                     case A of
                         X when X=:=archive_gc_preview;X=:=archive_gc_prune->loom_archive_gc:run(A,O,C,Cmd);
+                        retention_expire->loom_retention:run(O,C,Cmd);
                         _->loom_archive:run(A,O,C,Cmd)
                     end end,[node()])
             end
@@ -161,7 +163,7 @@ valid(A,C,Cmd) when is_map(C),is_map(Cmd)->
     Fields=fields(A),
     Fields=/=invalid andalso element(1,loom_protocol:validate(context,C))=:=ok andalso
     lists:sort(maps:keys(Cmd))=:=lists:sort(Fields) andalso
-    (A=/=scope_expire orelse maps:get(limit,Cmd)=<8) andalso
+    (not lists:member(A,[scope_expire,retention_expire]) orelse maps:get(limit,Cmd)=<8) andalso
     (not lists:member(A,[archive_gc_preview,archive_gc_prune]) orelse maps:get(min_age_ms,Cmd)>=3600000) andalso
     lists:all(fun(K)->field(K,maps:get(K,Cmd)) end,Fields);
 valid(_,_,_)->false.
@@ -172,6 +174,7 @@ fields(restore_settle)->[command_id,workflow_id,expected_revision,expected_epoch
 fields(scope_status)->[];
 fields(scope_retire)->[command_id];
 fields(scope_expire)->[command_id,limit];
+fields(retention_expire)->[after_id,limit];
 fields(service_status)->[];
 fields(service_configure)->[command_id,expected_revision,state];
 fields(status)->[];

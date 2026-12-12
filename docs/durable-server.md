@@ -157,6 +157,7 @@ in `packages/loom_server`.
 | `LOOM_HTTP_IP`, `LOOM_HTTP_PORT` | Listen address: 127.0.0.1 and 4117; 0.0.0.0 in the image |
 | `LOOM_INSTANCE_ID` | Names this server's runs in the database, default `loom`. Another ID starts empty |
 | `LOOM_ARCHIVE_DIR` | Optional: a directory for [archived runs](storage-lifecycle.md). Keep it as carefully as the database |
+| `LOOM_RETENTION_DAYS` | Optional: delete finished runs older than this many days, in the background; with `LOOM_ARCHIVE_DIR`, each is archived first. See [rolling retention](storage-lifecycle.md#rolling-retention) |
 | `LOOM_PG_ADMIN_USERNAME`, `LOOM_PG_ADMIN_PASSWORD_FILE` | Only for the migration |
 
 The server speaks plain HTTP. Put a TLS proxy in front of it before tokens cross a
@@ -181,7 +182,7 @@ dashboard's storage page shows the connection as not encrypted.
 | A provider says "try again in 30 seconds" | That call waits at least that long, also across a restart; see [per-call retries](execution-primitives.md#per-call-retries) |
 
 A server keeps every run, up to 1,000,000; then it refuses new ones (`quota_exceeded`).
-Set `LOOM_ARCHIVE_DIR` and [archive old runs](storage-lifecycle.md#archive-verify-then-prune)
+Set `LOOM_RETENTION_DAYS` to delete finished runs after that many days. Or set `LOOM_ARCHIVE_DIR` and [archive old runs](storage-lifecycle.md#archive-verify-then-prune)
 to keep the database small; an operator can also set a lower limit. Archived runs still
 count toward the million, until their identities are
 [retired](service-operations.md#retire-identities-and-clean-archives). To page through many

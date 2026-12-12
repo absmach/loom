@@ -86,7 +86,7 @@ defmodule Loom.Server.ContractTest do
       for {f, _} <- Loom.Client.Lifecycle.__info__(:functions), do: "lifecycle_" <> to_string(f)
 
     assert Enum.sort(lifecycle_operations) == Enum.sort(lifecycle_client)
-    assert length(lifecycle_operations) == 27
+    assert length(lifecycle_operations) == 28
 
     dev_operations =
       for {_, path} <- spec["paths"],

@@ -2,7 +2,7 @@
 
 Loom supports verified archives, account retention quotas, historical accounting
 imports and controlled restore on the current schema **21** runtime. `Loom.Lifecycle` exposes the native contract;
-`Loom.Client.Lifecycle` exposes the same lifecycle contract (27 actions) over HTTP without an engine
+`Loom.Client.Lifecycle` exposes the same lifecycle contract (28 actions) over HTTP without an engine
 dependency. Each HTTP action is `POST /v1/lifecycle/<action>` with a JSON object.
 The [OpenAPI document](../packages/loom_server/priv/openapi.json) specifies request
 schemas. Responses remain extensible projections.
@@ -118,6 +118,23 @@ plus `next_after`. Persist the cursor in a normal scheduled maintenance workflow
 job receipt. Review errors and start another scan after completion. A stale successful
 prepare requires the explicit review/new-command path above. No background production
 pruner is enabled merely by starting Loom.
+
+## Rolling retention
+
+`retention_expire` deletes finished runs older than the policy's `min_age_ms`, in an
+open namespace: at most `limit` (1 to 8) a call, children before their parents,
+scanning run IDs after `after_id`; `next_after` says where the next call resumes, and
+is null when the scan is done. It needs `lifecycle_admin`, and PostgreSQL. A run the
+archive would refuse (see above) waits for a later call. With an archive configured,
+only runs archived and pruned are deleted, and their archives stay readable.
+
+A deleted run reads as not found, and a repeated submission starts it again. Its
+charges stay counted in the accounting history. An instance with an independent
+recovery authority refuses it (`recovery_configured`).
+
+The durable server runs it in the background when `LOOM_RETENTION_DAYS` is set: it
+sets the policy's age to that many days, archives and prunes first when
+`LOOM_ARCHIVE_DIR` is set, and repeats every five minutes.
 
 ## Historical accounting
 
@@ -240,5 +257,5 @@ machine-readable `error.code`. Never treat an error/timeout as proof of no prior
 
 The current runtime also supports explicit
 active-checkpoint closeout, independent permanent namespace retirement, safe
-identity expiry, and reviewed resumable archive GC. The complete lifecycle API contains 27 operations. See the [service operations
+identity expiry, and reviewed resumable archive GC. The complete lifecycle API contains 28 operations. See the [service operations
 runbook](service-operations.md) for the newer contract and limits.

@@ -4,7 +4,7 @@
 %% Retire independently before expiring local identities. Never reset a namespace.
 -module(loom_retirement).
 -include_lib("loom_store/include/loom_store.hrl").
--export([run/4]).
+-export([run/4, history/4]).
 run(_,O,_,_) when not is_map_key(recovery,O)->err(recovery_not_configured);
 run(scope_status,O,#{scope:=Sc},_)->loom_recovery:scope_status(O,Sc);
 run(scope_retire,O,C,Cmd)->

@@ -26,6 +26,7 @@ defmodule Loom.Server.Service do
   | `LOOM_HTTP_IP`, `LOOM_HTTP_PORT` | Listen address, default 127.0.0.1 and 4117 |
   | `LOOM_APPLICATION_NAME`, `LOOM_ENVIRONMENT` | What the dashboard and `GET /v1/resources` call this server, default `Loom` and `default` |
   | `LOOM_INSTANCE_ID` | Names the runs' namespace in the database, default `loom`. Changing it starts an empty one |
+  | `LOOM_RETENTION_DAYS` | Optional: delete finished runs older than this, archiving each first with `LOOM_ARCHIVE_DIR` (`Loom.Server.Retention`) |
 
   `migrate!/1` prepares the database, with `LOOM_PG_ADMIN_USERNAME` and
   `LOOM_PG_ADMIN_PASSWORD_FILE` (or `LOOM_PG_ADMIN_PASSWORD`). Run it before the first
@@ -305,11 +306,12 @@ defmodule Loom.Server.Service do
           executor_inventory: Loom.Server.SeenWorkers.inventory(Loom.Server.Service.Instance),
           authorization: %{module: Policy, options: %{scope: @scope}}
         ) ++ archive!(environment),
-      children: [
-        {Loom.Server.SeenWorkers,
-         instance: Loom.Server.Service.Instance, context: context("viewer")},
-        %{id: :limits, start: {__MODULE__, :raise_limits, [Loom.Server.Service.Instance]}}
-      ],
+      children:
+        [
+          {Loom.Server.SeenWorkers,
+           instance: Loom.Server.Service.Instance, context: context("viewer")},
+          %{id: :limits, start: {__MODULE__, :raise_limits, [Loom.Server.Service.Instance]}}
+        ] ++ retention!(environment),
       folder: [directory: directory, settings: settings, context: context("folder")],
       server: [
         workflows: %{},
@@ -448,6 +450,24 @@ defmodule Loom.Server.Service do
   end
 
   defp users!(_, _), do: nil
+
+  # Deletes finished runs older than LOOM_RETENTION_DAYS (Loom.Server.Retention),
+  # archiving each first when LOOM_ARCHIVE_DIR is set.
+  defp retention!(environment) do
+    case Map.get(environment, "LOOM_RETENTION_DAYS", "") do
+      "" ->
+        []
+
+      _ ->
+        [
+          {Loom.Server.Retention,
+           instance: Loom.Server.Service.Instance,
+           context: context("operator", "retention"),
+           days: integer!(environment, "LOOM_RETENTION_DAYS", nil, 1..3650),
+           archive: Map.get(environment, "LOOM_ARCHIVE_DIR", "") != ""}
+        ]
+    end
+  end
 
   defp archive!(environment) do
     case Map.get(environment, "LOOM_ARCHIVE_DIR", "") do
