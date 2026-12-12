@@ -214,6 +214,56 @@ defmodule Loom.Server.RemoteJournalTest do
     assert {:error, %{status: 403}} = Loom.Client.journal(c.worker, c.id, "draft")
   end
 
+  test "a commit answers with the result as a later begin reads it back, byte for byte", c do
+    first = claim(c, 1)
+    assert {:ok, _} = W.start(c.worker, first)
+    call = Map.merge(first, %{"key" => "plan", "effect" => "read_only", "input" => %{}})
+    assert {:ok, %{"state" => "new"}} = W.journal_begin(c.worker, call)
+
+    # Raw JSON, so the order of keys sent is the code's: reversed, nested, and an
+    # object larger than 32 keys (an Erlang map in hash order, not sorted).
+    wide = Enum.map_join(40..1//-1, ",", &~s("k#{&1}":#{&1}))
+    result = ~s({"z":{"y":1,"b":[{"d":1,"c":2}]},"wide":{#{wide}},"a":1.5})
+    identity = Enum.map_join(first, ",", fn {k, v} -> ~s("#{k}":"#{v}") end)
+
+    commit =
+      post(
+        c,
+        "/v1/worker/journal_commit",
+        ~s({#{identity},"key":"plan","outcome":"completed","result":#{result}})
+      )
+
+    begin =
+      post(
+        c,
+        "/v1/worker/journal_begin",
+        ~s({#{identity},"key":"plan","effect":"read_only","input":{}})
+      )
+
+    assert %{"state" => "completed", "result" => recorded} = commit
+    assert %{"state" => "completed", "result" => ^recorded} = begin
+    assert Jason.encode!(commit["result"]) == Jason.encode!(begin["result"])
+    # It is the value sent, in Loom's order.
+    assert Jason.decode!(Jason.encode!(recorded)) == Jason.decode!(result)
+  end
+
+  # A worker request with its raw JSON body; the reply's "result" keeps its key order.
+  defp post(c, path, body) do
+    {:ok, {{_, 200, _}, _, reply}} =
+      :httpc.request(
+        :post,
+        {String.to_charlist(c.worker.url <> path),
+         [{~c"authorization", ~c"Bearer " ++ String.to_charlist(c.worker.token)}],
+         ~c"application/json", body},
+        [],
+        body_format: :binary
+      )
+
+    reply
+    |> Jason.decode!(objects: :ordered_objects)
+    |> then(&%{"state" => &1["state"], "result" => &1["result"]})
+  end
+
   test "a remote worker yields on sleep and wait and resumes on later attempts", c do
     first = claim(c, 1)
     assert {:ok, _} = W.start(c.worker, first)

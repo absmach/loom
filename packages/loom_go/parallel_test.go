@@ -44,7 +44,8 @@ func TestMapRunsItemsAsJournaledCallsConcurrentlyInOrder(t *testing.T) {
 		"x": func(StepInfo) (any, error) { return 1, nil },
 		"y": func(StepInfo) (any, error) { return 2, nil },
 	})
-	if err != nil || res["x"] != 1 || res["y"] != 2 {
+	// Results come back as Loom recorded them, as on a replay: numbers in any are float64.
+	if err != nil || res["x"] != float64(1) || res["y"] != float64(2) {
 		t.Fatalf("parallel %v %v", res, err)
 	}
 }
@@ -119,7 +120,7 @@ func TestMapSettledAndFailFast(t *testing.T) {
 		t.Fatalf("unrecorded error %v", err)
 	}
 	res, err := ParallelSettled(c, ReadOnly, map[string]func(StepInfo) (any, error){"a": func(StepInfo) (any, error) { return 1, nil }})
-	if err != nil || !res["a"].OK || res["a"].Value != 1 {
+	if err != nil || !res["a"].OK || res["a"].Value != float64(1) {
 		t.Fatalf("parallel settled %+v %v", res, err)
 	}
 }

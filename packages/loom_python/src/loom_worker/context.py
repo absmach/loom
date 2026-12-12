@@ -264,15 +264,13 @@ class Context:
                 # attempts, for APIs that deduplicate.
                 result = fn(value) if _takes_argument(fn) else fn()
             except StepFailure as failure:
-                self._commit(key, "failed", failure.result)
-                raise StepError(key, failure.result) from None
+                raise StepError(key, self._commit(key, "failed", failure.result)) from None
             except Exception as error:
                 if retry is None:
                     raise
                 self._retry(key, error)
                 continue
-            self._commit(key, "completed", result)
-            return result
+            return self._commit(key, "completed", result)
 
     async def step_async(self, key: str, effect: str, fn: Callable[..., Any], input: Any = None,
                          reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]] = None,
@@ -291,15 +289,13 @@ class Context:
             try:
                 result = await (fn(value) if _takes_argument(fn) else fn())
             except StepFailure as failure:
-                await asyncio.to_thread(self._commit, key, "failed", failure.result)
-                raise StepError(key, failure.result) from None
+                raise StepError(key, await asyncio.to_thread(self._commit, key, "failed", failure.result)) from None
             except Exception as error:
                 if retry is None:
                     raise
                 await asyncio.to_thread(self._retry, key, error)
                 continue
-            await asyncio.to_thread(self._commit, key, "completed", result)
-            return result
+            return await asyncio.to_thread(self._commit, key, "completed", result)
 
     def _open(self, key: str, effect: str, input: Any,
               reconcile: Optional[Callable[[Optional[str]], Optional[Dict[str, Any]]]],
@@ -345,17 +341,14 @@ class Context:
         if state == "unknown":
             answer = reconcile(reply.get("idempotency_key")) if reconcile else None
             if answer and "completed" in answer:
-                self._commit(key, "completed", answer["completed"])
-                return "done", answer["completed"]
+                return "done", self._commit(key, "completed", answer["completed"])
             if answer and "failed" in answer:
-                self._commit(key, "failed", answer["failed"])
-                raise StepError(key, answer["failed"])
+                raise StepError(key, self._commit(key, "failed", answer["failed"]))
             if not (answer and answer.get("not_started")):
                 if reply.get("on_unresolved") != "surface":
                     raise UnresolvedEffect(key)
                 unknown = {"reason": "outcome_unknown", "idempotency_key": reply.get("idempotency_key")}
-                self._commit(key, "uncertain", unknown)
-                raise EffectUncertain(key, unknown)
+                raise EffectUncertain(key, self._commit(key, "uncertain", unknown))
         return "run", reply.get("idempotency_key")
 
     def _retry(self, key: str, error: Exception) -> None:
@@ -378,12 +371,18 @@ class Context:
         if self.cancelled.wait(ms / 1000):
             raise LoomError(0, "cancelled")
 
-    def _commit(self, key: str, outcome: str, result: Any) -> None:
+    def _commit(self, key: str, outcome: str, result: Any) -> Any:
+        """Record the call's outcome; returns the result as Loom recorded it, which is
+        what a later attempt reads back, so the first run and a replay see the same
+        value (dict keys in Loom's order, tuples as lists). A server before 0.5 does
+        not send it back; then the value given is returned."""
         reply = self._post("/v1/worker/journal_commit",
                                   {**self.identity, "key": key, "outcome": outcome, "result": self.codec.encode(result)})
+        recorded = self.codec.decode(reply["result"]) if isinstance(reply, dict) and "result" in reply else result
         # A completed result the call's output_schema refused is recorded as its failure.
         if outcome == "completed" and isinstance(reply, dict) and reply.get("state") == "failed":
-            raise StepError(key, reply.get("result"))
+            raise StepError(key, recorded)
+        return recorded
 
     def emit(self, channel: str, data: Any) -> int:
         """Append ``data`` (JSON) to the run's output stream; returns its sequence.

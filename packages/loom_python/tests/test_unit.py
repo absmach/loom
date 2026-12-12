@@ -29,6 +29,52 @@ class FakeClient:
 IDENTITY = {"workflow_id": "w", "attempt_id": "a", "claim_id": "c"}
 
 
+class RecordedResultTest(unittest.TestCase):
+    """The first run returns a call's result as Loom recorded it, as a replay will."""
+
+    def test_the_first_run_sees_what_a_replay_will(self):
+        # Loom sends back what it recorded: keys in its order, tuples as lists.
+        echo = json.loads(json.dumps({"a": [1, 2], "b": 1}))
+        client = FakeClient([{"state": "new"}, {"state": "completed", "result": echo}])
+        first = Context(client, IDENTITY, {}).step("plan", "read_only", lambda: {"b": 1, "a": (1, 2)})
+        replayed = Context(FakeClient([{"state": "completed", "result": echo}]), IDENTITY, {}).step(
+            "plan", "read_only", lambda: self.fail("ran again"))
+        self.assertEqual(json.dumps(first), json.dumps(replayed))
+        failing = FakeClient([{"state": "new"}, {"state": "failed", "result": {"code": [1]}}])
+        with self.assertRaises(StepError) as raised:
+            Context(failing, IDENTITY, {}).step("f", "read_only", lambda: (_ for _ in ()).throw(StepFailure({"code": (1,)})))
+        self.assertEqual(raised.exception.result, {"code": [1]})
+        # A server before 0.5 sends no result back: the value given is returned.
+        old = FakeClient([{"state": "new"}, {"state": "completed"}])
+        self.assertEqual(Context(old, IDENTITY, {}).step("p", "read_only", lambda: {"b": 1}), {"b": 1})
+
+    def test_an_offloaded_result_is_not_fetched_again(self):
+        from loom_worker import OffloadingCodec
+        gets = []
+
+        class Store:
+            blobs = {}
+
+            def put(self, key, data):
+                self.blobs[key] = data
+
+            def get(self, key):
+                gets.append(key)
+                return self.blobs[key]
+
+        class Echo(FakeClient):
+            def post(self, path, body):
+                self.calls.append((path, body))
+                return {"state": "new"} if path.endswith("begin") else {"state": "completed", "result": body["result"]}
+
+        client = Echo([])
+        ctx = Context(client, IDENTITY, {}, codec=OffloadingCodec(Store(), threshold_bytes=256))
+        big = {"text": "x" * 1000}
+        self.assertEqual(ctx.step("big", "read_only", lambda: big), big)
+        self.assertIn("loom:offloaded", client.calls[1][1]["result"])
+        self.assertEqual(gets, [])
+
+
 class RestartTest(unittest.TestCase):
     """Loom goes away while a call runs. Every request answers as if it were down."""
 

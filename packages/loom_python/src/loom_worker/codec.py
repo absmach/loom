@@ -174,6 +174,8 @@ class OffloadingCodec:
             return encoded
         key = hashlib.sha256(data).hexdigest()
         self.store.put(key, data)
+        # Reading it back right away (a step's recorded result) needs no fetch.
+        self._remember(key, json.loads(data))
         return {OFFLOADED: {"v": 1, "sha256": key, "size": len(data)}}
 
     def decode(self, value: Any) -> Any:
@@ -200,7 +202,11 @@ class OffloadingCodec:
         if hashlib.sha256(data).hexdigest() != key or len(data) != ref.get("size"):
             raise ValueError(f"offloaded value {key} does not match its digest")
         value = json.loads(data)
-        if len(self._cache) >= self._cache_entries:
-            self._cache.pop(next(iter(self._cache)))
-        self._cache[key] = value
+        self._remember(key, value)
         return value
+
+    def _remember(self, key: str, value: Any) -> None:
+        self._cache.pop(key, None)
+        if len(self._cache) >= self._cache_entries:
+            self._cache.pop(next(iter(self._cache)), None)
+        self._cache[key] = value

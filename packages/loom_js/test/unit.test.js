@@ -46,6 +46,42 @@ test("a new step runs once and commits its result", async () => {
   assert.deepEqual(client.calls[1], ["/v1/worker/journal_commit", { ...IDENTITY, key: "plan", outcome: "completed", result: [1, 2] }]);
 });
 
+test("the first run returns the result as Loom recorded it, as a replay will", async () => {
+  // Loom sends back what it recorded: keys in its order, no undefined fields.
+  const echo = (body) => ({ state: body.outcome, result: JSON.parse(JSON.stringify(body.result, Object.keys(body.result).sort())) });
+  const client = new FakeClient([{ state: "new" }], { "/v1/worker/journal_commit": echo });
+  const first = await new Context(client, IDENTITY, {}).step("plan", "read_only", () => ({ b: 1, a: 2, gone: undefined }));
+  assert.deepEqual(Object.keys(first), ["a", "b"]);
+  const replayed = await new Context(new FakeClient([{ state: "completed", result: echo(client.calls[1][1]).result }]), IDENTITY, {})
+    .step("plan", "read_only", () => assert.fail("ran again"));
+  assert.equal(JSON.stringify(replayed), JSON.stringify(first));
+  // A failure recorded by the code comes back as recorded too.
+  const failing = new FakeClient([{ state: "new" }], { "/v1/worker/journal_commit": () => ({ state: "failed", result: { code: 1 } }) });
+  await assert.rejects(new Context(failing, IDENTITY, {}).step("f", "read_only", () => { throw new StepFailure({ code: 1, extra: undefined }); }),
+    (e) => e instanceof StepError && JSON.stringify(e.result) === '{"code":1}');
+  // A server before 0.5 sends no result back: the value given is returned.
+  const old = new FakeClient([{ state: "new" }, { state: "completed" }]);
+  assert.deepEqual(await new Context(old, IDENTITY, {}).step("p", "read_only", () => ({ b: 1 })), { b: 1 });
+});
+
+test("with a codec, the recorded result is decoded; an offloaded one is not fetched again", async () => {
+  let gets = 0;
+  const blobs = new Map();
+  const store = { async put(k, v) { blobs.set(k, v); }, async get(k) { gets += 1; return blobs.get(k); } };
+  const codec = offloadingCodec({ store, thresholdBytes: 256, inner: aesGcmCodec({ keys: { k: new Uint8Array(32) }, current: "k" }) });
+  const big = { text: "x".repeat(1000), b: 1, a: 2 };
+  const client = new FakeClient([{ state: "new" }], { "/v1/worker/journal_commit": (body) => ({ state: "completed", result: body.result }) });
+  const ctx = new Context(client, IDENTITY, {});
+  ctx.codec = codec;
+  assert.deepEqual(await ctx.step("big", "read_only", () => big), big);
+  assert.ok(isOffloaded(client.calls[1][1].result));
+  assert.equal(gets, 0);
+  const small = new FakeClient([{ state: "new" }], { "/v1/worker/journal_commit": (body) => ({ state: "completed", result: body.result }) });
+  const smallCtx = new Context(small, IDENTITY, {});
+  smallCtx.codec = codec;
+  assert.deepEqual(await smallCtx.step("s", "read_only", () => ({ b: 1, a: 2 })), { b: 1, a: 2 });
+});
+
 test("a step failure is recorded and raised; other errors leave the entry open", async () => {
   const client = new FakeClient([{ state: "new" }, { state: "failed" }, { state: "new" }]);
   const ctx = new Context(client, IDENTITY, {});

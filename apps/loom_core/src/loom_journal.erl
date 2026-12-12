@@ -1376,7 +1376,7 @@ commit_current(Options, Store, Envelope, E, Key, Outcome, Result, Receipt, Size)
                 result := Refused}}} when Outcome =:= completed ->
             {ok, #{state => failed, result => Refused}};
         {ok, #journal_entry{data = #{status := Outcome, attempt_id := Attempt, result := Result, receipt_ref := Receipt}}} ->
-            {ok, #{state => Outcome}};
+            {ok, #{state => Outcome, result => Result}};
         {ok, _} -> err(journal_conflict);
         {error, not_found} -> err(journal_entry_missing)
     end.
@@ -1440,7 +1440,10 @@ commit_open(Options, Store, Envelope, Id, D, Key, Outcome, Result, Receipt, Size
                     loom_circuit_breaker:called(Options, Store, Breaker, {call, W, T, Key}, Outcome);
                 _ -> ok
             end,
-            {ok, #{state => Outcome}};
+            %% The result as a later attempt reads it back: SDKs return this, not
+            %% the value they sent, so the first run sees what a replay will
+            %% (JSON object keys come back in Loom's order, not the code's).
+            {ok, #{state => Outcome, result => Result}};
         false -> err(journal_limit_reached)
     end.
 

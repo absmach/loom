@@ -942,9 +942,11 @@ defmodule Loom.Journal do
   end
 
   # A completed result its output_schema refused is recorded, and returned, as a failure.
+  # Otherwise the result is returned as Loom recorded it, which is what a later
+  # attempt reads back.
   defp committed({:ok, %{state: :failed, result: refused}}, :completed, _), do: {:error, refused}
-  defp committed({:ok, _}, :completed, result), do: {:ok, result}
-  defp committed({:ok, _}, _, result), do: {:error, result}
+  defp committed({:ok, reply}, :completed, result), do: {:ok, Map.get(reply, :result, result)}
+  defp committed({:ok, reply}, _, result), do: {:error, Map.get(reply, :result, result)}
   defp committed(error, _, _), do: error
 
   # A call with its own retry policy: a raised exception is reported, and Loom

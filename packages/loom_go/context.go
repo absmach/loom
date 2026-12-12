@@ -346,10 +346,14 @@ func (c *Context) begin(fields map[string]any) (*reply, error) {
 	return &r, err
 }
 
-func (c *Context) commit(key, outcome string, result any) error {
+// commit records the call's outcome and returns the result as Loom recorded it,
+// which is what a later attempt reads back, so the first run and a replay decode
+// the same JSON (an int in a map[string]any is a float64 both times). A server
+// before 0.5 does not send it back; then it is the value given, as JSON.
+func (c *Context) commit(key, outcome string, result any) (json.RawMessage, error) {
 	encoded, err := c.encode(result)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	body := map[string]any{"key": key, "outcome": outcome, "result": encoded}
 	for k, v := range c.identity {
@@ -360,13 +364,21 @@ func (c *Context) commit(key, outcome string, result any) error {
 		Result json.RawMessage `json:"result"`
 	}
 	if err := c.post("/v1/worker/journal_commit", body, &r); err != nil {
-		return err
+		return nil, err
+	}
+	var recorded json.RawMessage
+	if len(r.Result) > 0 {
+		if recorded, err = c.decode(r.Result); err != nil {
+			return nil, err
+		}
+	} else if recorded, err = json.Marshal(result); err != nil {
+		return nil, err
 	}
 	// A completed result the call's OutputSchema refused is recorded as its failure.
 	if outcome == "completed" && r.State == "failed" {
-		return &StepError{Key: key, Result: r.Result}
+		return nil, &StepError{Key: key, Result: recorded}
 	}
-	return nil
+	return recorded, nil
 }
 
 func (c *Context) pause(fields map[string]any) (*reply, error) {
@@ -638,23 +650,24 @@ func tryStep[T any](c *Context, key string, fields map[string]any, fn func(StepI
 		}
 		switch {
 		case s != nil && s.Outcome == "completed":
-			if err := c.commit(key, "completed", s.Result); err != nil {
+			raw, err := c.commit(key, "completed", s.Result)
+			if err != nil {
 				return zero, false, err
 			}
-			v, err := roundTrip[T](s.Result)
+			v, err := decode[T](raw)
 			return v, false, err
 		case s != nil && s.Outcome == "failed":
-			if err := c.commit(key, "failed", s.Result); err != nil {
+			raw, err := c.commit(key, "failed", s.Result)
+			if err != nil {
 				return zero, false, err
 			}
-			raw, _ := json.Marshal(s.Result)
 			return zero, false, &StepError{Key: key, Result: raw}
 		case (s == nil || s.Outcome != "not_started") && r.OnUnresolved == "surface":
 			unknown := map[string]any{"reason": "outcome_unknown", "idempotency_key": r.IdempotencyKey}
-			if err := c.commit(key, "uncertain", unknown); err != nil {
+			raw, err := c.commit(key, "uncertain", unknown)
+			if err != nil {
 				return zero, false, err
 			}
-			raw, _ := json.Marshal(unknown)
 			return zero, false, uncertain(key, raw)
 		case s == nil || s.Outcome != "not_started":
 			return zero, false, &UnresolvedEffect{Key: key}
@@ -663,10 +676,10 @@ func tryStep[T any](c *Context, key string, fields map[string]any, fn func(StepI
 	value, err := callStep(c, key, fn, StepInfo{IdempotencyKey: r.IdempotencyKey})
 	var failure *StepFailure
 	if errors.As(err, &failure) {
-		if err := c.commit(key, "failed", failure.Result); err != nil {
+		raw, err := c.commit(key, "failed", failure.Result)
+		if err != nil {
 			return zero, false, err
 		}
-		raw, _ := json.Marshal(failure.Result)
 		return zero, false, &StepError{Key: key, Result: raw}
 	}
 	if err != nil {
@@ -675,10 +688,12 @@ func tryStep[T any](c *Context, key string, fields map[string]any, fn func(StepI
 		}
 		return zero, true, c.retry(key, err)
 	}
-	if err := c.commit(key, "completed", value); err != nil {
+	raw, err := c.commit(key, "completed", value)
+	if err != nil {
 		return zero, false, err
 	}
-	return value, false, nil
+	v, err := decode[T](raw)
+	return v, false, err
 }
 
 func decode[T any](raw json.RawMessage) (T, error) {
