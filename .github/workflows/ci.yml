@@ -164,9 +164,12 @@ jobs:
   durable-server:
     name: Durable server, killed in the middle of runs
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
+      # With the tags: the check first runs the latest release and upgrades from it.
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: erlef/setup-beam@v1
         with:
           otp-version: ${{ env.OTP_VERSION }}
@@ -178,7 +181,9 @@ jobs:
       # The check builds the server's release from packages/loom_service.
       - run: mix deps.get
         working-directory: packages/loom_service
-      - run: python3 scripts/check_durable_server.py --output "$RUNNER_TEMP/durable-server"
+      - run: |
+          python3 scripts/check_durable_server.py --output "$RUNNER_TEMP/durable-server" \
+            --upgrade-from "$(git describe --tags --abbrev=0 --match 'v*')"
       # Not the token and password files next to them.
       - if: failure()
         uses: actions/upload-artifact@v5

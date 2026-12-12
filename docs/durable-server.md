@@ -278,4 +278,7 @@ The folder is remembered, and changes to it are deployed as above.
 own PostgreSQL container, and kills the server, the workers and the database while
 runs are in the middle of a call. Every run has to complete, and no call may run again
 after its result was recorded. It also removes workflows in use and kills the server
-while it deploys: a deployment has to be there as a whole or not at all.
+while it deploys: a deployment has to be there as a whole or not at all. With
+`--upgrade-from v0.4.0` it first runs that release, leaves a run in the middle of a
+call, migrates and starts this one, which has to finish the run; CI upgrades from the
+latest release.

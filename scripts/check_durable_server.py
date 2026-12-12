@@ -9,7 +9,9 @@ Each scenario checks that its runs complete and that no call runs again once its
 was recorded. Needs Docker, Elixir and the loom_service dependencies. --image NAME tests
 a built Docker image (docker/Dockerfile, target server) instead of the release.
 --browser also uses its dashboard in Chromium (CHROMIUM_PATH), with Playwright from
-`npm ci` in packages/loom_dashboard.
+`npm ci` in packages/loom_dashboard. --upgrade-from REF first runs the release of an
+older version (a git tag such as v0.4.0), leaves a run in the middle of a call, and
+upgrades to this one: the migration, then the new server, which finishes the run.
 """
 import argparse
 import http.cookiejar
@@ -57,7 +59,7 @@ def until(condition, timeout=60, what="condition"):
 
 class Check:
     def __init__(self, output, image=None):
-        self.output, self.image = output, image
+        self.output, self.image, self.package = output, image, PACKAGE
         self.name = "loom-durable-check-" + secrets.token_hex(6)
         self.pg_port, self.port = free_port(), free_port()
         self.admin, self.runtime = secrets.token_hex(24), secrets.token_hex(24)
@@ -116,7 +118,7 @@ class Check:
     def command(self, *args, env=None):
         env = dict(self.env, **(env or {}))
         if not self.image:
-            return [str(PACKAGE / "_build/prod/rel/loom/bin" / args[0]), *args[1:]], env
+            return [str(self.package / "_build/prod/rel/loom/bin" / args[0]), *args[1:]], env
         flags = []
         for key, value in env.items():
             if key.startswith(("LOOM_", "ERL_")):
@@ -230,8 +232,13 @@ class Check:
         self.calling(run, "hold")
         self.kill_server()
         self.open("down")
-        time.sleep(4.5)  # Longer than one request retries, shorter than the lease.
+        finished = time.monotonic()
+        # The worker's report fails all its retries (0.2 + 0.4 + 0.8 s) and is kept
+        # for later; the server must be back within the step's 8 s lease.
+        time.sleep(2.5)
         self.start_server()
+        down = time.monotonic() - finished
+        assert down < 8, f"the server took {down:.1f} s to come back, past the step's 8 s lease"
         self.completed(run)
         assert all(len(self.made(run, key)) == 1 for key in ("plan", "hold", "summarize")), self.calls(run)
 
@@ -578,6 +585,27 @@ class Check:
                  workflow_version_added, version_removed_while_in_use, mistake_in_the_folder, deployed_over_the_api,
                  server_killed_while_deploying, storm]
 
+    def upgraded_in_the_middle_of_a_run(self, previous):
+        """The older version's runs, one finished and one in a call, survive the upgrade."""
+        new, self.package = self.package, previous
+        self.start_database()
+        self.migrate()
+        self.start_server()
+        self.start_worker()
+        before = self.submit("before-upgrade")
+        self.completed(before)
+        run = self.submit("upgraded", gate="upgraded")
+        self.calling(run, "hold")
+        self.kill_server()
+        self.package = new
+        print(self.migrate(), flush=True)
+        self.start_server()
+        self.open("upgraded")
+        self.completed(run)
+        assert all(len(self.made(run, key)) == 1 for key in ("plan", "hold", "summarize")), self.calls(run)
+        assert self.client.get_run(before)["status"] == "completed"
+        assert self.submit("before-upgrade") == before, "a repeated submission started another run"
+
     def cleanup(self):
         self.kill_workers()
         if self.server and self.server.poll() is None:
@@ -586,29 +614,54 @@ class Check:
         subprocess.run(["docker", "volume", "rm", self.name], capture_output=True)
 
 
+def build(package, log_path):
+    """The service's release, in its own folder."""
+    env = dict(os.environ, MIX_ENV="prod")
+    with open(log_path, "w") as log:
+        for command in (["mix", "deps.get"], ["mix", "release", "--overwrite"]):
+            subprocess.run(command, cwd=package, env=env, check=True, stdout=log, stderr=subprocess.STDOUT)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="New directory for logs and the report")
     parser.add_argument("--image", help="Test this Docker image instead of building the release")
     parser.add_argument("--browser", action="store_true", help="Also use the dashboard in a browser")
     parser.add_argument("--only", action="append", help="Run only this scenario (repeatable)")
+    parser.add_argument("--upgrade-from", metavar="REF", help="First run this older version, then upgrade")
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, mode=0o700)
+    if args.upgrade_from and args.image:
+        parser.error("--upgrade-from builds releases; it does not take --image")
     if not args.image:
-        env = dict(os.environ, MIX_ENV="prod")
-        with open(output / "build.log", "w") as log:
-            subprocess.run(["mix", "release", "--overwrite"], cwd=PACKAGE, env=env, check=True, stdout=log,
-                           stderr=subprocess.STDOUT)
+        build(PACKAGE, output / "build.log")
+    previous = None
+    if args.upgrade_from:
+        # A detached checkout of the older version, removed afterwards.
+        previous = output / "previous"
+        subprocess.run(["git", "worktree", "add", "--detach", str(previous), args.upgrade_from], cwd=ROOT,
+                       check=True, capture_output=True)
+        build(previous / "packages/loom_service", output / "build-previous.log")
     check = Check(output, args.image)
     report = {"result": "failed", "image": args.image, "scenarios": []}
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     try:
-        check.start_database()
-        print(check.migrate(), flush=True)
+        if previous:
+            print("START upgraded_in_the_middle_of_a_run from", args.upgrade_from, flush=True)
+            began = time.monotonic()
+            check.upgraded_in_the_middle_of_a_run(previous / "packages/loom_service")
+            report["upgraded_from"] = args.upgrade_from
+            report["scenarios"].append({"name": "upgraded_in_the_middle_of_a_run",
+                                        "seconds": round(time.monotonic() - began, 1)})
+            print(f"PASS  upgraded_in_the_middle_of_a_run {time.monotonic() - began:.1f}s", flush=True)
+        else:
+            check.start_database()
+            print(check.migrate(), flush=True)
         check.migrate()  # Repeating it is harmless.
-        check.start_server()
-        check.start_worker()
+        if not previous:
+            check.start_server()
+            check.start_worker()
         for scenario in Check.SCENARIOS:
             if args.only and scenario.__name__ not in args.only:
                 continue
@@ -622,6 +675,8 @@ def main():
         report["result"] = "passed"
     finally:
         check.cleanup()
+        if previous:
+            subprocess.run(["git", "worktree", "remove", "--force", str(previous)], cwd=ROOT, capture_output=True)
         (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print("Durable server check passed:", output / "report.json")
 
