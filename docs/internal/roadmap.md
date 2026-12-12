@@ -23,7 +23,7 @@ imply a production cutover.
 
 | Area | Current status and source of truth |
 | --- | --- |
-| Platform release | [v0.4.0](../releases/v0.4.0.md) is the latest tagged release; later `main` changes are not retroactive release evidence. |
+| Platform release | [v0.5.0](../releases/v0.5.0.md) is the latest tagged release; later `main` changes are not retroactive release evidence. |
 | Engine and persistence | PostgreSQL-only durable runtime, schema 21, explicit ETS fixtures, versioned commands/receipts and scoped authorization. [Configuration](../configuration.md) |
 | Workflow execution | Dependencies, approvals, loops, signals, children, effect recovery and accounting. Automatic step retry with exponential backoff for definite failures of read-only/idempotent operations, and of billable ones with host consent and settled usage, is on `main` after v0.1.0. [Execution primitives](../execution-primitives.md), [automatic retry](../../packages/loom_elixir/README.md#automatic-retry-with-backoff) |
 | Durable server | Runs a folder of workflows with no host code. Files, scripts and agents (over MCP) deploy to it while it runs. Named users, the API and the dashboard on one port; the Compose stack runs it. [Guide](../durable-server.md), [ADR 0014](decisions/0014-one-server-live-deployments.md) |

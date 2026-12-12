@@ -82,8 +82,8 @@ Kubernetes secrets are; a private bind-mounted file is not, and
 Pull a release's image, or build it from a checkout of Loom:
 
 ```sh
-docker pull ghcr.io/absmach/loom-server:v0.4.0
-docker tag ghcr.io/absmach/loom-server:v0.4.0 loom-server
+docker pull ghcr.io/absmach/loom-server:v0.5.0
+docker tag ghcr.io/absmach/loom-server:v0.5.0 loom-server
 
 docker build -f docker/Dockerfile --target server -t loom-server .
 ```

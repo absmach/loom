@@ -7,7 +7,7 @@ defmodule LoomStore.MixProject do
   def project do
     [
       app: :loom_store,
-      version: "0.4.0",
+      version: "0.5.0",
       compilers: [:erlang, :app],
       deps: [{:epgsql, "== 4.8.0"}, {:pooler, "== 1.7.0"}]
     ]

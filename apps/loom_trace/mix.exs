@@ -7,7 +7,7 @@ defmodule LoomTrace.MixProject do
   def project,
     do: [
       app: :loom_trace,
-      version: "0.4.0",
+      version: "0.5.0",
       compilers: [:erlang, :app],
       deps: [{:opentelemetry_api, "~> 1.5.0"}]
     ]

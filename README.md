@@ -150,7 +150,7 @@ The [documentation index](docs/README.md) lists every guide and package referenc
 ## 🚦 Status
 
 Loom is pre-1.0 and under active development; the latest release is
-[v0.4.0](docs/releases/v0.4.0.md). Guides in this repository track `main`, so read them
+[v0.5.0](docs/releases/v0.5.0.md). Guides in this repository track `main`, so read them
 from a tag to match that release. PostgreSQL is the only durable store.
 
 Packages are consumed from this repository by path, tag or pinned Git revision; they are
