@@ -1,6 +1,6 @@
 # PostgreSQL development fixtures
 
-PostgreSQL is Loom's only durable runtime. Current engine schema is **20**;
+PostgreSQL is Loom's only durable runtime. Current engine schema is **21**;
 explicit ETS remains available for isolated fixtures. Use [Getting started](../../docs/getting-started.md)
 for a persistent demo, [Configuration](../../docs/configuration.md) for connection
 settings and [Operations](../../docs/operations.md) for deployment and recovery.
@@ -13,6 +13,10 @@ settings and [Operations](../../docs/operations.md) for deployment and recovery.
   `synchronous_commit=on`; direct sessions, without transaction-mode proxies.
 - Separate migration and runtime roles. Runtime credentials have DML/schema-usage
   grants and cannot migrate. Reapply grants after migrations add objects.
+- [init.sh](init.sh) creates the runtime role with the password in
+  `LOOM_PG_RUNTIME_PASSWORD`, or in the file `LOOM_PG_RUNTIME_PASSWORD_FILE` names
+  (Docker and Kubernetes secrets; trailing newlines are dropped). Setting both is an
+  error.
 - Temporary TLS certificates and loopback ports for disposable functional tests.
   Remote hosts must verify certificates; plaintext is restricted to explicit
   literal-loopback development connections.
