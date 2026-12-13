@@ -48,7 +48,7 @@ inside itself first (inspect, then retry or resume the child) while its parent w
 the host then resumes the parent, which joins the child's output. A cancelling or
 terminal ancestor, or a passed ancestor deadline, stops descendant execution and
 budget admission; an attempt refused for that reason ends `cancelled` with reason
-`parent_stopped`, never `failed`, so a cancelled parent's children end cancelled. A suspended run cannot itself be cancelled; settle its uncertain
+`parent_stopped`, never `failed`, so a cancelled parent's children end cancelled. A suspended run cannot itself be cancelled (`incomplete_operation`); settle its uncertain
 effects first (inspection that finds an attempt safe to repeat settles it too, even
 when another failed step means it will never be retried, and so does a step that
 already failed with its attempt left uncertain, such as a journaled call lost while

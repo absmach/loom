@@ -48,13 +48,20 @@ dispatch(Options, #{workflow_id := W, name := Name} = Query) ->
             Id = binary:encode_hex(crypto:strong_rand_bytes(12), lowercase),
             Record = #{version => 1, workflow_id => W, attempts => Attempts, name => Name,
                 args => maps:get(args, Query, null), deadline => Now + Timeout, answer => none},
+            Tag = make_ref(),
+            Janitor = janitor(Store, W, Id, Timeout, Tag),
             Added = loom_store:transaction(Store, fun() ->
-                Index = [Q || Q <- index(Store, W), live(get(Store, {run_query, Q}), Now)],
-                case length(Index) >= ?MAX_PENDING of
-                    true -> err(query_limit_reached);
+                %% Queries past their deadline that nobody forgot: their asker went
+                %% away with its instance. An answer not read yet is kept.
+                {Kept, Gone} = prune(Store, index(Store, W), Now),
+                Live = [Q || Q <- Kept, live(get(Store, {run_query, Q}), Now)],
+                case length(Live) >= ?MAX_PENDING of
+                    true ->
+                        Gone =/= [] andalso put(Store, {run_query_index, W}, #{version => 1, ids => Kept}),
+                        err(query_limit_reached);
                     false ->
                         put(Store, {run_query, Id}, Record),
-                        put(Store, {run_query_index, W}, #{version => 1, ids => [Id | Index]}),
+                        put(Store, {run_query_index, W}, #{version => 1, ids => [Id | Kept]}),
                         ok
                 end
             end),
@@ -62,10 +69,28 @@ dispatch(Options, #{workflow_id := W, name := Name} = Query) ->
                 ok ->
                     Reply = await(Store, Id, Now + Timeout),
                     forget(Store, W, Id),
+                    Janitor ! {Tag, forgotten},
                     Reply;
-                Error -> Error
+                Error -> Janitor ! {Tag, forgotten}, Error
             end
     end.
+
+%% Forgets the query should its asker not: a caller that goes away (a dropped
+%% HTTP stream, a killed process) or fails while it waits would leave it kept.
+janitor(Store, W, Id, Timeout, Tag) ->
+    Asker = self(),
+    spawn(fun() ->
+        Ref = monitor(process, Asker),
+        receive
+            {Tag, forgotten} -> ok;
+            {'DOWN', Ref, process, _, _} -> quietly_forget(Store, W, Id)
+        after Timeout + 5000 -> quietly_forget(Store, W, Id)
+        end
+    end).
+
+%% A store that is gone (the instance stopped) leaves it to the run's next query.
+quietly_forget(Store, W, Id) ->
+    try forget(Store, W, Id) catch _:_ -> ok end.
 
 await(Store, Id, Deadline) ->
     case get(Store, {run_query, Id}) of
@@ -128,13 +153,15 @@ answer(Instance, Context, #{query_id := Id} = Command) when is_binary(Id) ->
                         end,
                         loom_store:transaction(Store, fun() ->
                             case get(Store, {run_query, Id}) of
-                                #{workflow_id := W, attempts := As, answer := none} = R ->
-                                    case lists:member(A, As) of
-                                        true -> put(Store, {run_query, Id}, R#{answer => Answer}),
+                                #{workflow_id := W, attempts := As} = R ->
+                                    %% Answered already, or past its deadline: the
+                                    %% asker has its reply.
+                                    case {lists:member(A, As), live(R, now_ms())} of
+                                        {false, _} -> err(not_found);
+                                        {true, true} -> put(Store, {run_query, Id}, R#{answer => Answer}),
                                             {ok, #{schema_version => 1, answered => true}};
-                                        false -> err(not_found)
+                                        {true, false} -> {ok, #{schema_version => 1, answered => false}}
                                     end;
-                                #{workflow_id := W} -> {ok, #{schema_version => 1, answered => false}};
                                 _ -> err(not_found)
                             end
                         end);
@@ -179,8 +206,8 @@ running(Store, W, Now) ->
 forget(Store, W, Id) ->
     loom_store:transaction(Store, fun() ->
         ok = loom_store:delete(Store, capacity_controls, {run_query, Id}),
-        Now = now_ms(),
-        case [Q || Q <- index(Store, W), Q =/= Id, live(get(Store, {run_query, Q}), Now)] of
+        {Kept, _} = prune(Store, [Q || Q <- index(Store, W), Q =/= Id], now_ms()),
+        case Kept of
             [] -> ok = loom_store:delete(Store, capacity_controls, {run_query_index, W});
             Ids -> put(Store, {run_query_index, W}, #{version => 1, ids => Ids})
         end
@@ -188,6 +215,18 @@ forget(Store, W, Id) ->
 
 live(#{deadline := D, answer := none}, Now) -> Now < D;
 live(_, _) -> false.
+
+%% Deletes the queries of `Ids` past their deadline (and a second for an asker
+%% reading its answer late); returns {Kept, Deleted}.
+prune(Store, Ids, Now) ->
+    {Kept, Gone} = lists:partition(fun(Q) ->
+        case get(Store, {run_query, Q}) of
+            #{deadline := D} -> Now =< D + 1000;
+            _ -> false
+        end
+    end, Ids),
+    [ok = loom_store:delete(Store, capacity_controls, {run_query, Q}) || Q <- Gone],
+    {Kept, Gone}.
 
 index(Store, W) ->
     case get(Store, {run_query_index, W}) of
