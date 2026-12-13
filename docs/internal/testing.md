@@ -77,9 +77,12 @@ Starts a disposable in-memory Loom host (`packages/loom_server/scripts/python_wo
 `MIX_ENV=test`) and runs the SDK's unit and integration tests against it, including the
 kill-a-worker-after-three-calls demo (about 30 seconds, one lease), then the
 JavaScript SDK's unit and integration tests (one `test/*.test.js` file at a time, with its
-own kill demo) when Node 18+ is installed. With `LOOM_AI_SDK_DIR` naming a directory
-where `ai` 7 is installed, the Vercel AI SDK adapter tests run too; CI installs it. Needs Python 3.9+ and the
-server's Mix dependencies. Unit tests alone need no host:
+own kill demo) when Node 18+ is installed, and the Go SDK's when Go is. The AI adapter
+tests run when their libraries are given: `LOOM_AI_SDK_DIR` (an npm prefix with `ai` 7
+and `@ai-sdk/mcp`) and `LOOM_OPENAI_AGENTS_DIR` (a `pip install --target` directory with
+`openai-agents` and `cryptography`); `scripts/release/prepare.py` installs both. With
+`--require-adapters`, as in CI and releases, a missing library, Node or Go fails the run
+instead of skipping its tests. Needs Python 3.9+ and the server's Mix dependencies. Unit tests alone need no host:
 `python3 -m unittest discover -s packages/loom_python/tests -p "test_unit.py"` and
 `npm test` in `packages/loom_js`.
 

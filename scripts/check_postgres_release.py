@@ -51,6 +51,9 @@ class PostgresRelease(Qualification):
         for name, path in [('sdk', 'packages/loom_elixir'), ('code', 'packages/loom_code'),
                            ('dashboard', 'packages/loom_dashboard'), ('remote', 'examples/remote_host'),
                            ('host', 'examples/dashboard_host'), ('embedded', 'examples/embedded_host')]:
+            # A lock file changed since the last fetch leaves the old dependencies,
+            # which Mix refuses: fetch what each project's lock names first.
+            self.run(name + '-deps', ['mix', 'deps.get'], cwd=ROOT / path)
             files = ['mix.exs'] + sorted(str(p.relative_to(ROOT / path))
                 for folder in ('lib', 'test', 'config', 'scripts') for p in (ROOT / path / folder).rglob('*')
                 if p.suffix in ('.ex', '.exs', '.heex'))

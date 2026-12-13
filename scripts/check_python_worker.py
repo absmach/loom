@@ -10,8 +10,16 @@ on scripts/fixtures/test_kit for the test kit tests (LOOM_DEV_URL), runs the Pyt
 when Node is installed, the JavaScript SDK's, and when Go is installed, the Go SDK's unit
 and integration tests, all with LOOM_URL set, and always
 stops the host. Exit status is non-zero if any suite fails.
+
+The AI adapter tests run only when their libraries are given: LOOM_AI_SDK_DIR (an npm
+prefix with ``ai`` 7 and ``@ai-sdk/mcp``) and LOOM_OPENAI_AGENTS_DIR (a ``pip install
+--target`` directory with ``openai-agents`` and ``cryptography``). With --require-adapters, a missing library,
+Node or Go fails the run instead of skipping its tests; scripts/release/prepare.py
+installs the libraries.
 """
 
+import argparse
+import importlib.util
 import os
 import pathlib
 import secrets
@@ -31,7 +39,30 @@ GO = ROOT / "packages" / "loom_go"
 KIT = ROOT / "scripts" / "fixtures" / "test_kit"
 
 
+def missing_adapters() -> list:
+    """What --require-adapters needs and this machine lacks."""
+    missing = [tool for tool in ("node", "go") if not shutil.which(tool)]
+    ai = pathlib.Path(os.environ.get("LOOM_AI_SDK_DIR") or "/nonexistent") / "node_modules"
+    missing += [f"{package} in LOOM_AI_SDK_DIR" for package in ("ai", "@ai-sdk/mcp")
+                if not (ai / package / "package.json").is_file()]
+    agents = pathlib.Path(os.environ.get("LOOM_OPENAI_AGENTS_DIR") or "/nonexistent") / "agents"
+    if not (agents / "__init__.py").is_file():
+        missing.append("openai-agents in LOOM_OPENAI_AGENTS_DIR")
+    # The encryption codec tests: cryptography from there or from this Python.
+    if not (agents.parent / "cryptography" / "__init__.py").is_file() and not importlib.util.find_spec("cryptography"):
+        missing.append("cryptography in LOOM_OPENAI_AGENTS_DIR")
+    return missing
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--require-adapters", action="store_true",
+                        help="fail, instead of skipping, when an AI adapter library, Node or Go is missing")
+    args = parser.parse_args()
+    if args.require_adapters and (missing := missing_adapters()):
+        sys.stderr.write("Missing for --require-adapters: " + ", ".join(missing) +
+                         "\nInstall the libraries with scripts/release/prepare.py and export what it prints.\n")
+        return 2
     # Free ports for the JavaScript and Python push endpoints, which the host
     # invokes, and the dev server: held open together, so they are distinct.
     probes = [socket.socket() for _ in range(3)]
@@ -78,8 +109,8 @@ def main() -> int:
         threading.Thread(target=keep, args=(dev.stdout, os.path.join(logs, "dev.log"), dev_lines), daemon=True).start()
         test_env = {**os.environ, "LOOM_URL": f"http://127.0.0.1:{port}", **push,
                     "LOOM_DEV_URL": f"http://127.0.0.1:{ports[2]}"}
-        # LOOM_OPENAI_AGENTS_DIR: a `pip install --target` directory with openai-agents,
-        # for the adapter tests (skipped without it).
+        # LOOM_OPENAI_AGENTS_DIR: a `pip install --target` directory with openai-agents and
+        # cryptography, for the adapter and encryption tests (skipped without them).
         agents_dir = os.environ.get("LOOM_OPENAI_AGENTS_DIR")
         python_env = {**test_env, "PYTHONPATH": os.pathsep.join(
             p for p in [str(SDK / "src"), agents_dir, test_env.get("PYTHONPATH")] if p)}
