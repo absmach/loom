@@ -968,7 +968,7 @@ defmodule Loom do
   Read one key of the caller's scope's durable memory (`:read_memory`): keyed
   JSON state that outlives runs, which journaled code reads and writes with
   `Loom.Journal.get_memory/4` and friends. Returns `%{store, key, value, revision,
-  updated_at_unix_ms, updated_by}`; an absent key has `revision: 0` and `value: nil`.
+  updated_at_unix_ms, updated_by}`; an absent key has `revision: 0` and `value: :null`.
   """
   @spec get_memory(instance(), context(), binary(), binary()) :: result()
   def get_memory(instance, context, store, key),

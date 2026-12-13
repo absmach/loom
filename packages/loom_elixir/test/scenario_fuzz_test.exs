@@ -71,6 +71,12 @@ defmodule LoomScenarioFuzzTest do
     end
   end
 
+  # What step code saw that it must never see, for the tester to report.
+  defmodule Violation do
+    def record(ledger, envelope, what),
+      do: :ets.insert(ledger, {{:violation, envelope.attempt_id}, envelope.workflow_id, what})
+  end
+
   defmodule Policy do
     @behaviour Loom.Authorization
     def authorize(_, _, _, _), do: :allow
@@ -179,7 +185,8 @@ defmodule LoomScenarioFuzzTest do
         for n <- 1..calls do
           if envelope.input["step"]["rate"],
             do:
-              {:ok, _} = Loom.Journal.rate_limit(options, "rate-#{n}", "fuzz-rate", wait_ms: 300)
+              {:ok, %{"units" => 1}} =
+                Loom.Journal.rate_limit(options, "rate-#{n}", "fuzz-rate", wait_ms: 300)
 
           {:ok, charge} =
             Loom.Journal.step(
@@ -202,8 +209,31 @@ defmodule LoomScenarioFuzzTest do
           charge
         end
 
+      # The units each call really used: the difference to the one taken is
+      # refunded or charged once, and a later attempt gets the same answer.
+      settled =
+        for n <- 1..calls,
+            envelope.input["step"]["rate"],
+            used = envelope.input["step"]["settle"],
+            is_integer(used) do
+          case Loom.Journal.settle_rate_limit(options, "settle-#{n}", "rate-#{n}", used) do
+            {:ok, %{"delta" => delta}} when delta == used - 1 ->
+              delta
+
+            other ->
+              Violation.record(
+                ledger,
+                envelope,
+                "settling rate-#{n} at #{used} gave #{inspect(other)}"
+              )
+          end
+        end
+
       unless options[:replay], do: :ets.insert(ledger, {{:result, envelope.attempt_id}, charges})
-      Loom.Operation.result(envelope, :completed, %{"charges" => charges}, receipt_ref: "r")
+
+      Loom.Operation.result(envelope, :completed, %{"charges" => charges, "settled" => settled},
+        receipt_ref: "r"
+      )
     end
 
     # The provider deduplicates, so a retry is safe whatever happened.
@@ -358,6 +388,57 @@ defmodule LoomScenarioFuzzTest do
 
       {:ok, %{"value" => read}} = Loom.Journal.get_memory(options, key <> ":read", "fuzz", note)
       %{"op" => "note", "key" => note, "read" => read}
+    end
+
+    # Write a scratch key, delete it, and read it back: gone. A later attempt
+    # gets the same three answers from the journal.
+    defp op(%{"op" => "forget"}, key, name, envelope, options) do
+      scratch = "scratch/#{envelope.workflow_id}/#{name}/#{key}"
+
+      {:ok, %{"written" => true, "revision" => written}} =
+        Loom.Journal.put_memory(options, key, "fuzz", scratch, %{"tmp" => true})
+
+      {:ok, deleted} = Loom.Journal.delete_memory(options, key <> ":del", "fuzz", scratch)
+      {:ok, read} = Loom.Journal.get_memory(options, key <> ":read", "fuzz", scratch)
+
+      %{
+        "op" => "forget",
+        "key" => scratch,
+        "written" => written,
+        "deleted" => deleted,
+        "read" => read
+      }
+    end
+
+    # Page through this run's notes, `limit` keys a page, each page recorded
+    # under its own key.
+    defp op(%{"op" => "list", "limit" => limit}, key, _, envelope, options) do
+      prefix = "note/#{envelope.workflow_id}/"
+
+      pages =
+        Stream.unfold({nil, 1}, fn
+          :done ->
+            nil
+
+          {cursor, page} ->
+            after_ = if cursor, do: [after: cursor], else: []
+
+            {:ok, %{"entries" => entries, "next" => next}} =
+              Loom.Journal.list_memory(
+                options,
+                "#{key}:page:#{page}",
+                "fuzz",
+                [prefix: prefix, limit: limit] ++ after_
+              )
+
+            {entries, if(next, do: {next, page + 1}, else: :done)}
+        end)
+        |> Enum.take(50)
+
+      listed =
+        for page <- pages, e <- page, do: %{"key" => e["key"], "value" => e["value"]}
+
+      %{"op" => "list", "prefix" => prefix, "pages" => length(pages), "listed" => listed}
     end
 
     defp op(%{"op" => "score"} = op, key, _, _, options) do
@@ -822,6 +903,12 @@ defmodule LoomScenarioFuzzTest do
       }
     ]
 
+    # One scenario in four starts with a roomy instance budget: work attempts
+    # reserve and settle usage from the first step, so they can be corrected.
+    # (Operations without a reservation are then denied.)
+    budget = if :rand.uniform(4) == 1, do: 1_000_000
+    spec = if budget, do: Keyword.put(spec, :budget_microunits, budget), else: spec
+
     # Each scenario has a scope of its own, so scenarios sharing a database
     # never see each other's runs or command IDs.
     resource = "fuzz-#{seed}-#{System.unique_integer([:positive])}"
@@ -880,7 +967,7 @@ defmodule LoomScenarioFuzzTest do
       # Run metadata as the tester set it (only the tester writes it).
       metadata: %{},
       # Every budget and outstanding-capacity limit in force at some point.
-      budgets: MapSet.new([:null]),
+      budgets: MapSet.new([budget || :null]),
       outstanding: MapSet.new([:null, 2]),
       max_rate: 3,
       submissions: [],
@@ -1005,13 +1092,21 @@ defmodule LoomScenarioFuzzTest do
             )
 
           :charge ->
+            # Units used, settled after each charge: a refund, none, or more.
+            settle =
+              case Enum.random([nil, nil, 0, 1, 2]) do
+                nil -> %{}
+                used -> %{"settle" => used}
+              end
+
             Loom.Workflow.operation(d, id, "charge", "1",
-              input: %{
-                "calls" => Enum.random(1..3),
-                "undo" => Enum.random([true, false]),
-                "rate" => Enum.random(1..3) == 1,
-                "breaker" => Enum.random(1..3) == 1
-              },
+              input:
+                Map.merge(settle, %{
+                  "calls" => Enum.random(1..3),
+                  "undo" => Enum.random([true, false]),
+                  "rate" => Enum.random(1..3) == 1,
+                  "breaker" => Enum.random(1..3) == 1
+                }),
               dependencies: deps
             )
 
@@ -1136,7 +1231,7 @@ defmodule LoomScenarioFuzzTest do
     ops =
       [:wait, :wait, :ask, :ask, :count, :count, :note, :score, :patch, :peek] ++
         [:par, :jmap, :until, :event, :event, :waitpoint, :waitpoint, :request, :request] ++
-        [:spawn, :fan, :any, :any]
+        [:spawn, :fan, :any, :any, :note, :forget, :list, :list]
 
     for _ <- 1..Enum.random(1..4) do
       case Enum.random(ops) do
@@ -1190,6 +1285,12 @@ defmodule LoomScenarioFuzzTest do
             %{"op" => "note"},
             %{"op" => "note", "ttl_ms" => 1_000}
           ])
+
+        :forget ->
+          %{"op" => "forget"}
+
+        :list ->
+          %{"op" => "list", "limit" => Enum.random([1, 2, 20])}
 
         :score ->
           %{"op" => "score", "value" => Enum.random(0..10) / 10}
@@ -1286,7 +1387,10 @@ defmodule LoomScenarioFuzzTest do
       {:backfill, 2},
       {:replay, 2},
       {:recover_build, 2},
-      {:stream, 2}
+      {:stream, 2},
+      {:memory, 2},
+      {:correct_usage, 4},
+      {:query, 3}
     ]
 
     weighted = if durable?(state.spec), do: [{:restart, 2} | weighted], else: weighted
@@ -2276,6 +2380,154 @@ defmodule LoomScenarioFuzzTest do
   end
 
   # Set or delete a metadata key of any run; a finished run refuses.
+  # Durable memory from outside a run: page through the agents' notes (a
+  # random prefix and page size), and now and then delete a listed note.
+  defp run_action(:memory, state, _n) do
+    prefix =
+      case Map.keys(state.runs) do
+        [] -> "note/"
+        runs -> Enum.random(["note/", "note/#{Enum.random(runs)}/", "scratch/"])
+      end
+
+    listed = list_memory(state, prefix, Enum.random(1..5))
+
+    notes = for %{"key" => "note/" <> _ = key} <- listed, do: key
+
+    if notes != [] and :rand.uniform(3) == 1 do
+      key = Enum.random(notes)
+      # Before the call: a reply lost to a fault still deleted it.
+      :ets.insert(state.ledger, {{:mem_deleted, key}})
+      result = Loom.delete_memory(state.i, state.ctx, "fuzz", key)
+
+      with {:ok, _} <- result,
+           {:ok, %{revision: r}} when r != 0 <- Loom.get_memory(state.i, state.ctx, "fuzz", key),
+           do: fail!(state, "deleted #{key} still has revision #{r}")
+
+      {result, state}
+    else
+      {{:ok, %{listed: length(listed)}}, state}
+    end
+  end
+
+  # Correct the settled usage of an attempt of a finished or suspended run. An
+  # exact repeat returns the receipt; the same command id with another total,
+  # or a command built before the run changed, is refused. The attempt then
+  # shows the new total and keeps the original.
+  defp run_action(:correct_usage, state, n) do
+    found =
+      for snap <- snapshots(state),
+          snap.status in [:suspended | @terminal],
+          step <- snap.steps,
+          Map.get(step, :reused) != true,
+          a <- step.attempts,
+          budget = Map.get(a, :budget, %{}),
+          budget[:reason] == :admitted and is_integer(budget[:usage_microunits]),
+          do: {snap, step, a}
+
+    case found do
+      [] ->
+        {:skip, state}
+
+      found ->
+        {snap, step, a} = Enum.random(found)
+        used = Enum.random(0..3)
+        before = a.budget[:correction_count] || 0
+
+        {:ok, command} =
+          Loom.Workflow.usage_correction(
+            snap,
+            step.id,
+            a.attempt_id,
+            "correct-#{n}",
+            used,
+            "fix-#{n}",
+            "fuzz"
+          )
+
+        result = Loom.correct_usage(state.i, state.ctx, command)
+        where = "correcting #{a.attempt_id} of #{snap.workflow_id}/#{step.id}"
+
+        with {:ok, reply} <- result do
+          unless reply.usage_microunits == used and reply.correction_count == before + 1,
+            do: fail!(state, "#{where} to #{used} (#{before} before) replied #{inspect(reply)}")
+
+          again = Loom.correct_usage(state.i, state.ctx, command)
+
+          unless again == result,
+            do: fail!(state, "#{where}: the repeat gave #{inspect(again)}")
+
+          changed = %{command | usage_microunits: used + 1}
+
+          case Loom.correct_usage(state.i, state.ctx, changed) do
+            {:error, %{code: :idempotency_conflict}} -> :ok
+            other -> fail!(state, "#{where}: a changed repeat gave #{inspect(other)}")
+          end
+
+          stale = %{command | command_id: "correct-#{n}-stale", receipt_ref: "fix-#{n}-stale"}
+
+          case Loom.correct_usage(state.i, state.ctx, stale) do
+            {:error, %{code: code}} when code in [:stale_revision, :stale_usage] -> :ok
+            other -> fail!(state, "#{where}: a stale correction gave #{inspect(other)}")
+          end
+
+          {:ok, now} =
+            Reads.read(fn ->
+              Loom.attempt(state.i, state.ctx, snap.workflow_id, step.id, a.attempt_id)
+            end)
+
+          original = a.budget[:original_usage_microunits] || a.budget.usage_microunits
+
+          unless now.budget.usage_microunits == used and now.budget.correction_count == before + 1 and
+                   now.budget.original_usage_microunits == original,
+                 do: fail!(state, "#{where} to #{used}: the attempt shows #{inspect(now.budget)}")
+        end
+
+        {result, state}
+    end
+  end
+
+  # Ask a run about its state, as a person or agent watching it does. A run
+  # with an attempt started on a worker the tester holds gets an answer from
+  # that worker (its attempt and the query's args), or `unknown_query` for a
+  # name it does not know; any other run has no code to ask.
+  defp run_action(:query, state, n) do
+    started =
+      for {attempt, command} <- state.claims,
+          :ets.lookup(state.ledger, {:started, attempt}) == [
+            {{:started, attempt}, command.claim_id}
+          ],
+          do: command
+
+    # No started attempt held: claim and start one, as a worker does.
+    {started, state} =
+      if started == [], do: claim_for_query(state, n), else: {started, state}
+
+    target =
+      case {started, Map.keys(state.runs)} do
+        {[], []} ->
+          nil
+
+        {[], runs} ->
+          Enum.random(runs)
+
+        {held, runs} ->
+          if :rand.uniform(5) == 1, do: Enum.random(runs), else: Enum.random(held).workflow_id
+      end
+
+    if target do
+      # A live worker heartbeats: its lease is current when the query comes.
+      held =
+        for c <- started,
+            c.workflow_id == target,
+            match?({:ok, _}, Loom.Workers.heartbeat(state.i, state.ctx, c)),
+            do: c
+
+      {query_round(state, target, held, n), state}
+    else
+      {:skip, state}
+    end
+  end
+
   defp run_action(:metadata, state, n) do
     case Map.keys(state.runs) do
       [] ->
@@ -3129,6 +3381,215 @@ defmodule LoomScenarioFuzzTest do
     end
   end
 
+  ## Durable memory
+
+  # Every key of the tester's store under `prefix`, `limit` a page. Keys come
+  # in order, each once, under the prefix, unexpired, with the value their
+  # writer gave them.
+  defp list_memory(state, prefix, limit) do
+    now = System.system_time(:millisecond)
+
+    listed =
+      Stream.unfold("", fn
+        nil ->
+          nil
+
+        cursor ->
+          after_ = if cursor == "", do: [], else: [after: cursor]
+
+          {:ok, page} =
+            Reads.read(fn ->
+              Loom.list_memory(
+                state.i,
+                state.ctx,
+                "fuzz",
+                [prefix: prefix, limit: limit] ++ after_
+              )
+            end)
+
+          if page.entries == [] and page.next not in [nil, :null],
+            do: fail!(state, "an empty memory page under #{prefix} has a next cursor")
+
+          {page.entries, if(page.next in [nil, :null], do: nil, else: page.next)}
+      end)
+      |> Enum.take(500)
+      |> List.flatten()
+
+    keys = Enum.map(listed, & &1["key"])
+
+    unless keys == Enum.sort(Enum.uniq(keys)) and
+             Enum.all?(keys, &String.starts_with?(&1, prefix)),
+           do: fail!(state, "memory under #{prefix} (#{limit} a page) listed #{inspect(keys)}")
+
+    for e <- listed do
+      expected =
+        case String.split(e["key"], "/") do
+          ["note", writer | _] -> %{"by" => writer}
+          ["scratch" | _] -> %{"tmp" => true}
+          _ -> :unknown
+        end
+
+      unless e["value"] == expected,
+        do: fail!(state, "memory #{e["key"]} holds #{inspect(e["value"])}")
+
+      expires = e["expires_at_unix_ms"]
+
+      if is_integer(expires) and expires < now - 1_000,
+        do: fail!(state, "memory #{e["key"]} expired at #{expires} is still listed at #{now}")
+    end
+
+    listed
+  end
+
+  ## Run queries
+
+  # One query to `run`, answered (or now and then left unanswered) by the
+  # worker holding the `held` attempts of it.
+  defp query_round(state, run, held, n) do
+    name = Enum.random(["status", "status", "nope"])
+    args = %{"n" => n}
+    timeout = Enum.random([400, 2_000])
+    t0 = System.monotonic_time(:millisecond)
+
+    task =
+      Task.async(fn -> Loom.query(state.i, state.ctx, run, name, args, timeout_ms: timeout) end)
+
+    answers =
+      if held != [] and :rand.uniform(4) > 1,
+        do: answer_queries(state, held, n, t0 + timeout),
+        else: []
+
+    result = Task.await(task, timeout + 10_000)
+    check_query(state, run, name, args, timeout, t0, held, answers, result)
+    result
+  end
+
+  defp claim_for_query(state, n) do
+    found =
+      for build <- [:null, "b1", "b2"],
+          {run, attempt} <- pending(state, build),
+          do: {run, attempt, build}
+
+    with [_ | _] <- found,
+         {run, attempt, build} = Enum.random(found),
+         command = %{workflow_id: run, attempt_id: attempt, claim_id: "query-#{n}"},
+         {:ok, _} <- Loom.Workers.claim(state.i, state.ctx, built(command, build)),
+         {:ok, _} = start <- Loom.Workers.start(state.i, state.ctx, command) do
+      :ets.insert(state.ledger, {{:claimed, attempt}, run, build})
+      started(state, command, start)
+      {[command], %{state | claims: Map.put(state.claims, attempt, command)}}
+    else
+      _ -> {[], state}
+    end
+  end
+
+  # The worker side: long-poll for queries to the attempts it holds and answer
+  # each. Every query offered is this action's own (earlier ones were all
+  # answered or past their timeout) and names one of the polled attempts.
+  defp answer_queries(state, held, n, deadline) do
+    ids = Map.new(held, &{&1.attempt_id, &1})
+    wait = max(0, min(deadline - System.monotonic_time(:millisecond), 1_500))
+
+    poll = %{
+      attempts: Enum.map(held, &Map.take(&1, [:workflow_id, :attempt_id, :claim_id])),
+      wait_ms: wait
+    }
+
+    case Loom.Workers.queries(state.i, state.ctx, poll) do
+      {:ok, %{queries: queries}} ->
+        for q <- queries do
+          unless q.args == %{"n" => n} and is_map_key(ids, q.attempt_id) and
+                   q.workflow_id == ids[q.attempt_id].workflow_id,
+                 do:
+                   fail!(
+                     state,
+                     "a worker polling #{inspect(Map.keys(ids))} was offered #{inspect(q)}"
+                   )
+
+          reply =
+            if q.name == "status",
+              do: %{result: %{"attempt" => q.attempt_id, "args" => q.args}},
+              else: %{error: "unknown_query"}
+
+          answer =
+            Map.merge(Map.take(ids[q.attempt_id], [:workflow_id, :attempt_id, :claim_id]), reply)
+            |> Map.put(:query_id, q.query_id)
+
+          result = Loom.Workers.query_answer(state.i, state.ctx, answer)
+          {q, result, System.monotonic_time(:millisecond)}
+        end
+
+      # The lease lapsed, or the attempt ended: nothing to answer.
+      {:error, %{code: code}} when code in [:forbidden, :unavailable] ->
+        []
+
+      other ->
+        fail!(state, "polling queries for #{inspect(Map.keys(ids))} gave #{inspect(other)}")
+    end
+  end
+
+  # What the asker got must match what the worker answered.
+  defp check_query(state, run, name, args, timeout, t0, held, answers, result) do
+    where = "query #{name} #{inspect(args)} to #{run}"
+    accepted = for {q, {:ok, %{answered: true}}, at} <- answers, do: {q, at}
+
+    case result do
+      {:ok, %{result: got}} ->
+        unless name == "status" and
+                 Enum.any?(accepted, fn {q, _} ->
+                   got == %{"attempt" => q.attempt_id, "args" => args}
+                 end),
+               do:
+                 fail!(
+                   state,
+                   "#{where} got #{inspect(got)}; the worker answered #{inspect(answers)}"
+                 )
+
+      {:error, %{code: :unknown_query}} ->
+        unless name == "nope" and accepted != [],
+          do: fail!(state, "#{where} got unknown_query; the worker answered #{inspect(answers)}")
+
+      {:error, %{code: :query_timeout}} ->
+        # An answer accepted well before the timeout reaches the asker.
+        for {_, at} <- accepted,
+            at - t0 < timeout - 300,
+            do: fail!(state, "#{where} timed out after #{timeout} ms; answered at #{at - t0} ms")
+
+      {:error, %{code: :query_unavailable}} ->
+        unless answers == [],
+          do:
+            fail!(
+              state,
+              "#{where} was unavailable, but a worker was offered it: #{inspect(answers)}"
+            )
+
+      {:error, %{code: code}} when code in [:query_limit_reached, :unavailable] ->
+        :ok
+
+      other ->
+        fail!(state, "#{where} (held #{length(held)}) gave #{inspect(other)}")
+    end
+  end
+
+  # Every query was answered or timed out, and its caller saw the reply:
+  # nothing of it is kept.
+  defp check_queries_kept(state) do
+    store = :loom_services.store(:loom_instance.options(state.i))
+
+    rows =
+      case :loom_store.list(store, :capacity_controls) do
+        {:ok, rows} -> rows
+        rows when is_list(rows) -> rows
+      end
+
+    kept =
+      for {:capacity_control, {kind, _} = id, _} <- rows,
+          kind in [:run_query, :run_query_index],
+          do: id
+
+    unless kept == [], do: fail!(state, "queries still kept: #{inspect(kept)}")
+  end
+
   ## Remote workers
 
   # Every attempt a worker may claim now, as {run, attempt_id}.
@@ -3223,8 +3684,15 @@ defmodule LoomScenarioFuzzTest do
           do: fail!(state, "a rival claim on #{attempt} gave #{inspect(rival)}")
 
         case :rand.uniform(4) do
-          1 -> {result, %{state | claims: Map.put(state.claims, attempt, command)}}
-          _ -> {finish(state, command, n), state}
+          1 ->
+            # Kept open, sometimes started: a started attempt answers queries.
+            if :rand.uniform(2) == 1,
+              do: started(state, command, Loom.Workers.start(state.i, state.ctx, command))
+
+            {result, %{state | claims: Map.put(state.claims, attempt, command)}}
+
+          _ ->
+            {finish(state, command, n), state}
         end
 
       other ->
@@ -3236,7 +3704,12 @@ defmodule LoomScenarioFuzzTest do
   # A worker back after its lease lapsed still reports: a start refused then
   # leaves the completion to be refused too, unless the attempt had started.
   defp finish(state, command, n) do
-    started(state, command, Loom.Workers.start(state.i, state.ctx, command))
+    start = Loom.Workers.start(state.i, state.ctx, command)
+    started(state, command, start)
+
+    # While it works, someone asks the run about it (not while settling).
+    if match?({:ok, _}, start) and n > 0 and :rand.uniform(2) == 1,
+      do: query_round(state, command.workflow_id, [command], n)
 
     {outcome, output, extra} =
       case :rand.uniform(10) do
@@ -3449,6 +3922,11 @@ defmodule LoomScenarioFuzzTest do
     case :ets.tab2list(state.crashes) |> Enum.reject(&expected_crash?/1) do
       [] -> :ok
       [{_, event} | _] -> fail!(state, "engine error report: #{format_event(event)}")
+    end
+
+    case :ets.match_object(state.ledger, {{:violation, :_}, :_, :_}) do
+      [] -> :ok
+      [{{_, attempt}, run, what} | _] -> fail!(state, "#{run} attempt #{attempt}: #{what}")
     end
   end
 
@@ -3873,14 +4351,33 @@ defmodule LoomScenarioFuzzTest do
               )
 
             :checked ->
-              if snap.continuation.retry.eligible,
-                do:
+              check = attempt.reconciliation
+
+              cond do
+                snap.continuation.retry.eligible ->
                   Loom.retry(
                     state.i,
                     state.ctx,
                     Loom.Workflow.retry(snap, step.id, attempt.attempt_id, id <> "-retry")
-                  ),
-                else: resume_or_cancel(state, snap, id)
+                  )
+
+                # A check that could not tell (an effect's cancellation, say):
+                # an operator asks again, as the host may know by now.
+                check.outcome == :uncertain and check.checks < check.limit ->
+                  Loom.reconcile(
+                    state.i,
+                    state.ctx,
+                    Loom.Workflow.reconciliation(
+                      snap,
+                      step.id,
+                      attempt.attempt_id,
+                      "#{id}-inspect-#{check.checks}"
+                    )
+                  )
+
+                true ->
+                  resume_or_cancel(state, snap, id)
+              end
 
             _ ->
               :ok
@@ -3944,6 +4441,7 @@ defmodule LoomScenarioFuzzTest do
     check_start_at(state, snaps)
     check_branches(state, snaps)
     check_agents(state, snaps)
+    check_queries_kept(state)
     check_remote(state, snaps)
     check_overrides(state, snaps)
     check_rate(state, snaps)
@@ -4478,16 +4976,42 @@ defmodule LoomScenarioFuzzTest do
           "note/" <> rest = key
           [writer | _] = String.split(rest, "/")
 
-          unless read == %{"by" => writer},
-            do: fail!(state, "#{where} read back #{inspect(read)} from #{key}")
+          unless read == %{"by" => writer} or
+                   (read in [nil, :null] and :ets.member(state.ledger, {:mem_deleted, key})),
+                 do: fail!(state, "#{where} read back #{inspect(read)} from #{key}")
 
-          # A note kept without a time to live is still there.
-          if planned["ttl_ms"] == nil do
+          # A note kept without a time to live is still there, unless the
+          # tester deleted it.
+          if planned["ttl_ms"] == nil and not :ets.member(state.ledger, {:mem_deleted, key}) do
             {:ok, held} = Loom.get_memory(state.i, state.ctx, "fuzz", key)
 
             unless held.value == %{"by" => writer},
               do: fail!(state, "#{where}: memory #{key} holds #{inspect(held)}")
           end
+
+        # Written, deleted and gone, then and now.
+        %{"op" => "forget", "key" => key} ->
+          unless is_integer(op["written"]) and op["written"] > 0 and
+                   op["deleted"] == %{"deleted" => true, "revision" => 0} and
+                   op["read"]["revision"] == 0 and op["read"]["value"] in [nil, :null],
+                 do: fail!(state, "#{where} forgot #{inspect(op)}")
+
+          case Loom.get_memory(state.i, state.ctx, "fuzz", key) do
+            {:ok, %{revision: 0}} -> :ok
+            other -> fail!(state, "#{where}: deleted #{key} reads #{inspect(other)}")
+          end
+
+        # In key order, each once, only this run's notes with what it wrote
+        # (a reused step shows the run it was copied from).
+        %{"op" => "list", "listed" => listed, "prefix" => "note/" <> rest = prefix} ->
+          keys = Enum.map(listed, & &1["key"])
+          writer = String.trim_trailing(rest, "/")
+
+          unless keys == Enum.sort(Enum.uniq(keys)) and
+                   Enum.all?(keys, &String.starts_with?(&1, prefix)) and
+                   Enum.all?(listed, &(&1["value"] == %{"by" => writer})) and
+                   writer in lineage(state, snap.workflow_id),
+                 do: fail!(state, "#{where} listed #{inspect(listed)} for #{prefix}")
 
         %{"op" => "par", "calls" => calls} ->
           for {_, charge} <- calls, do: check_provided(state, where, charge)
@@ -4572,6 +5096,7 @@ defmodule LoomScenarioFuzzTest do
 
     check_received_once(state, ops)
     check_scores(state, agents)
+    check_listed_notes(state, agents)
 
     # A step never takes the same event at two waits.
     for {snap, _, step} <- agents do
@@ -4584,6 +5109,52 @@ defmodule LoomScenarioFuzzTest do
       unless ids == Enum.uniq(ids),
         do: fail!(state, "#{snap.workflow_id}/#{step.id} took an event twice: #{inspect(ids)}")
     end
+  end
+
+  # A listing has every note its step wrote before it without a time to live,
+  # unless the tester deleted that note from outside.
+  defp check_listed_notes(state, agents) do
+    for {snap, def_step, step} <- agents do
+      Enum.zip(step.output["plan"], def_step.input["plan"])
+      |> Enum.reduce([], fn
+        {%{"op" => "note", "key" => key}, planned}, written
+        when not is_map_key(planned, "ttl_ms") ->
+          [key | written]
+
+        {%{"op" => "list", "listed" => listed}, _}, written ->
+          keys = MapSet.new(listed, & &1["key"])
+
+          for key <- written,
+              not MapSet.member?(keys, key),
+              not :ets.member(state.ledger, {:mem_deleted, key}),
+              do:
+                fail!(
+                  state,
+                  "#{snap.workflow_id}/#{step.id} wrote #{key}, a later list missed it: #{inspect(listed)}"
+                )
+
+          written
+
+        _, written ->
+          written
+      end)
+    end
+
+    # At the end, a listing from outside has every such note of every run.
+    kept =
+      for {_, def_step, step} <- agents,
+          {%{"op" => "note", "key" => key}, planned} <-
+            Enum.zip(step.output["plan"], def_step.input["plan"]),
+          not is_map_key(planned, "ttl_ms"),
+          not :ets.member(state.ledger, {:mem_deleted, key}),
+          into: MapSet.new(),
+          do: key
+
+    listed = MapSet.new(list_memory(state, "note/", Enum.random([1, 7, 100])), & &1["key"])
+    missing = MapSet.difference(kept, listed)
+
+    unless MapSet.size(missing) == 0,
+      do: fail!(state, "the notes #{inspect(MapSet.to_list(missing))} are not listed")
   end
 
   defp event_taken(%{"op" => "event", "got" => id}), do: id
@@ -4956,6 +5527,7 @@ defmodule LoomScenarioFuzzTest do
     whole = own_count == length(own)
     used = for a <- own, is_integer(a.budget.usage_microunits), do: a.budget.usage_microunits
     verified = if used == [], do: :null, else: Enum.sum(used)
+    corrections = for a <- own, n = Map.get(a.budget, :correction_count, 0), n > 0, do: n
 
     for {what, got, expected} <- [
           {"aggregate total", all.total, map_size(runs)},
@@ -4963,6 +5535,11 @@ defmodule LoomScenarioFuzzTest do
           {"aggregate attempts", all.usage[:total_attempts], own_count},
           {"aggregate usage",
            if(whole, do: all.usage[:verified_usage_microunits], else: verified), verified},
+          {"aggregate corrections",
+           if(whole,
+             do: {all.usage[:corrected_count], all.usage[:correction_count]},
+             else: {length(corrections), Enum.sum(corrections)}
+           ), {length(corrections), Enum.sum(corrections)}},
           {"history total", history.summary.total, length(finished)},
           {"history by_status", count.(history.summary.by_status), by_status},
           {"history buckets", Enum.sum(Enum.map(history.buckets, & &1.total)), length(finished)},
