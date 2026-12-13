@@ -10,6 +10,7 @@ This directory contains current contributor references and stable qualification 
 | [Execution accounting and Airlock](execution-accounting.md) | Session/call lifecycles, reservations, usage, product acknowledgement and billing boundaries |
 | [Extending operations](adapters.md) | Host operations, authorization, effects and coding adapter boundaries |
 | [Testing](testing.md) | Current commands and selection of focused versus qualification checks |
+| [Releasing](releasing.md) | Release steps, qualification record, tags and registry publishing |
 | [Status and roadmap](roadmap.md) | Shipped scope, open evidence gates and future work |
 | [Agent step contract](design/agent-step-contract.md) | Proposed journaled sub-steps, automatic recovery, in-code waits and runtime children |
 | [Architecture decisions](decisions/README.md) | Accepted decisions and explicitly superseded records |

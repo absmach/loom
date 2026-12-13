@@ -106,12 +106,15 @@ jobs:
         run: python3.9 -m unittest discover -s packages/loom_python/tests -p "test_unit.py" -v
       - run: mix deps.get && mix compile
         working-directory: packages/loom_server
-      - name: Vercel AI SDK for the adapter tests (not a loom-sdk dependency)
-        run: npm install --prefix "$RUNNER_TEMP/ai-sdk" --ignore-scripts --no-audit --no-fund ai@7
-      - name: Both SDKs against a disposable host
-        run: python3.13 scripts/check_python_worker.py
+      - name: AI libraries for the adapter tests (no dependency of the SDKs)
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ai-sdk" --ignore-scripts --no-audit --no-fund ai@7 @ai-sdk/mcp
+          python3.13 -m pip install --quiet --target "$RUNNER_TEMP/agents-sdk" openai-agents cryptography
+      - name: The SDKs against a disposable host
+        run: python3.13 scripts/check_python_worker.py --require-adapters
         env:
           LOOM_AI_SDK_DIR: ${{ runner.temp }}/ai-sdk
+          LOOM_OPENAI_AGENTS_DIR: ${{ runner.temp }}/agents-sdk
 
   go:
     name: Go SDK
