@@ -208,7 +208,7 @@ defmodule LoomRemoteLapseTest do
     snap = inspect_attempt(i, run, attempt, "inspect")
     assert hd(hd(snap.steps).attempts).reconciliation.outcome == :uncertain
 
-    assert {:error, %{code: :workflow_not_active}} =
+    assert {:error, %{code: :incomplete_operation}} =
              Loom.cancel(i, @context, Loom.Workflow.cancellation(snap, "stop", "operator"))
 
     assert {:error, %{code: :step_not_resolvable}} = resolve(i, run, :skipped)
@@ -231,7 +231,12 @@ defmodule LoomRemoteLapseTest do
     i: i,
     run: run
   } do
-    lost(i, run)
+    {_, suspended} = lost(i, run)
+
+    # Not yet: the refusal names what blocks it, an operation still unknown.
+    assert {:error, %{code: :incomplete_operation}} =
+             Loom.cancel(i, @context, Loom.Workflow.cancellation(suspended, "early", "operator"))
+
     assert {:ok, _} = resolve(i, run, :failed, %{output: %{"reason" => "worker gone"}})
     {:ok, snap} = Loom.get(i, @context, run)
     assert hd(snap.steps).status == :failed

@@ -532,6 +532,9 @@ prepare_fresh(Type, Project, Command, Digest, Options) ->
     case {Expected =:= maps:get(revision, W), Project#project.status =:= active orelse MayCancelHold orelse MayResolve} of
         {false, _} -> error_result(stale_revision);
         {true, true} -> accepted(Type, Project, Command, Digest, Options);
+        %% A suspended run is cancelled once every effect is settled: say what
+        %% blocks it (inspect, resolve or retry the attempt), not that it ended.
+        _ when Type =:= cancel, Project#project.status =:= suspended -> error_result(incomplete_operation);
         _ -> error_result(workflow_not_active)
     end.
 
